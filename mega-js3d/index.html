@@ -103,27 +103,86 @@ function box(cx,cy,cz,sx,sy,sz,hex,ry,rz,a){ry=ry||0;rz=rz||0;const cc=col(hex,a
  [[0,-1,0],[-hx,-hy,-hz],[hx,-hy,-hz],[hx,-hy,hz],[-hx,-hy,hz]]];
  for(const f of F){const n=xf(f[0][0],f[0][1],f[0][2],0,0,0,ry,rz);
   quad(...f.slice(1).map(p=>xf(p[0],p[1],p[2],cx,cy,cz,ry,rz)),n,cc)}}
-function cone(cx,cy,cz,r,h,hex,ry,rz,a,seg){seg=seg||14;const cc=col(hex,a);
+const MODELS2026=true;
+function triN(a,b,c,na,nb,nc,cc){const vs=[a,b,c],ns=[na,nb,nc];
+ for(let i=0;i<3;i++)V.push(vs[i][0],vs[i][1],vs[i][2],ns[i][0],ns[i][1],ns[i][2],cc[0],cc[1],cc[2],cc[3])}
+function quadN(a,b,c,d,na,nb,nc,nd,cc){triN(a,b,c,na,nb,nc,cc);triN(a,c,d,na,nc,nd,cc)}
+function nrm(v){const l=Math.hypot(v[0],v[1],v[2])||1;return[v[0]/l,v[1]/l,v[2]/l]}
+function cone(cx,cy,cz,r,h,hex,ry,rz,a,seg){seg=seg||16;const cc=col(hex,a);
+ const slope=r/Math.max(h,.01);
  for(let i=0;i<seg;i++){const t1=i/seg*6.283,t2=(i+1)/seg*6.283;
   const p1=xf(Math.cos(t1)*r,-h/2,Math.sin(t1)*r,cx,cy,cz,ry||0,rz||0);
   const p2=xf(Math.cos(t2)*r,-h/2,Math.sin(t2)*r,cx,cy,cz,ry||0,rz||0);
   const tp=xf(0,h/2,0,cx,cy,cz,ry||0,rz||0);
-  const n=xf(Math.cos((t1+t2)/2),0.45,Math.sin((t1+t2)/2),0,0,0,ry||0,rz||0);
-  quad(p1,p2,tp,tp,n,cc)}}
-function sph(cx,cy,cz,r,hex,sy,a){sy=sy||1;const cc=col(hex,a),seg=14,rings=10;
- for(let j=0;j<rings;j++){const p1=j/rings*Math.PI,p2=(j+1)/rings*Math.PI;
-  for(let i=0;i<seg;i++){const t1=i/seg*6.283,t2=(i+1)/seg*6.283;
-   const pt=(p,t)=>[cx+Math.sin(p)*Math.cos(t)*r,cy+Math.cos(p)*r*sy,cz+Math.sin(p)*Math.sin(t)*r];
-   const n=[Math.sin((p1+p2)/2)*Math.cos((t1+t2)/2),Math.cos((p1+p2)/2),Math.sin((p1+p2)/2)*Math.sin((t1+t2)/2)];
-   quad(pt(p1,t1),pt(p1,t2),pt(p2,t2),pt(p2,t1),n,cc)}}}
-function cyl(cx,cy,cz,r,h,hex,ry,rz,a){const cc=col(hex,a),seg=14;
+  const n1=nrm(xf(Math.cos(t1),slope,Math.sin(t1),0,0,0,ry||0,rz||0));
+  const n2=nrm(xf(Math.cos(t2),slope,Math.sin(t2),0,0,0,ry||0,rz||0));
+  const nt=nrm(xf(0,1,0,0,0,0,ry||0,rz||0));
+  quadN(p1,p2,tp,tp,n1,n2,nt,nt,cc)}}
+function ell(cx,cy,cz,rx,ry2,rz2,hex,ry,rz,a,seg,rings){
+ seg=seg||10;rings=rings||7;const cc=col(hex,a),P=[],N=[];
+ for(let j=0;j<=rings;j++){const ph=j/rings*Math.PI,sp=Math.sin(ph),cp=Math.cos(ph);
+  P.push([]);N.push([]);
+  for(let i=0;i<=seg;i++){const th=i/seg*6.283,ct=Math.cos(th),st=Math.sin(th);
+   P[j].push(xf(sp*ct*rx,cp*ry2,sp*st*rz2,cx,cy,cz,ry||0,rz||0));
+   N[j].push(nrm(xf(sp*ct/Math.max(rx,.01),cp/Math.max(ry2,.01),
+     sp*st/Math.max(rz2,.01),0,0,0,ry||0,rz||0)))}}
+ for(let j=0;j<rings;j++)for(let i=0;i<seg;i++)
+  quadN(P[j][i],P[j][i+1],P[j+1][i+1],P[j+1][i],
+   N[j][i],N[j][i+1],N[j+1][i+1],N[j+1][i],cc)}
+function sph(cx,cy,cz,r,hex,sy,a){ell(cx,cy,cz,r,r*(sy||1),r,hex,0,0,a,10,7)}
+function cyl(cx,cy,cz,r,h,hex,ry,rz,a){const cc=col(hex,a),seg=16;
  for(let i=0;i<seg;i++){const t1=i/seg*6.283,t2=(i+1)/seg*6.283;
   const b1=xf(Math.cos(t1)*r,-h/2,Math.sin(t1)*r,cx,cy,cz,ry||0,rz||0);
   const b2=xf(Math.cos(t2)*r,-h/2,Math.sin(t2)*r,cx,cy,cz,ry||0,rz||0);
   const u1=xf(Math.cos(t1)*r,h/2,Math.sin(t1)*r,cx,cy,cz,ry||0,rz||0);
   const u2=xf(Math.cos(t2)*r,h/2,Math.sin(t2)*r,cx,cy,cz,ry||0,rz||0);
-  const n=xf(Math.cos((t1+t2)/2),0,Math.sin((t1+t2)/2),0,0,0,ry||0,rz||0);
-  quad(b1,b2,u2,u1,n,cc)}}
+  const n1=nrm(xf(Math.cos(t1),0,Math.sin(t1),0,0,0,ry||0,rz||0));
+  const n2=nrm(xf(Math.cos(t2),0,Math.sin(t2),0,0,0,ry||0,rz||0));
+  quadN(b1,b2,u2,u1,n1,n2,n2,n1,cc)}}
+/* tapered capsule tube between two points, rounded caps, smooth normals */
+function tube(a,b,r1,r2,hex,alpha,seg){seg=seg||8;const cc=col(hex,alpha);
+ const ax=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],len=Math.hypot(...ax)||.01;
+ const d=[ax[0]/len,ax[1]/len,ax[2]/len];
+ const ref=Math.abs(d[1])>.9?[1,0,0]:[0,1,0];
+ let u=nrm([d[1]*ref[2]-d[2]*ref[1],d[2]*ref[0]-d[0]*ref[2],d[0]*ref[1]-d[1]*ref[0]]);
+ const v=[d[1]*u[2]-d[2]*u[1],d[2]*u[0]-d[0]*u[2],d[0]*u[1]-d[1]*u[0]];
+ const st=[[-r1*.95,0],[-r1*.55,r1*.82],[0,r1],[len,r2],[len+r2*.55,r2*.82],[len+r2*.95,0]];
+ const ring=(si,th)=>{const[off,rr]=st[si],co=Math.cos(th),si2=Math.sin(th);
+  const rad=[u[0]*co+v[0]*si2,u[1]*co+v[1]*si2,u[2]*co+v[2]*si2];
+  const p=[a[0]+d[0]*off+rad[0]*rr,a[1]+d[1]*off+rad[1]*rr,a[2]+d[2]*off+rad[2]*rr];
+  const cap=si<2?-0.75:si>3?0.75:0;
+  return[p,nrm([rad[0]+d[0]*cap,rad[1]+d[1]*cap,rad[2]+d[2]*cap])]};
+ for(let j=0;j<st.length-1;j++)for(let i=0;i<seg;i++){
+  const t1=i/seg*6.283,t2=(i+1)/seg*6.283;
+  const A=ring(j,t1),B=ring(j,t2),C=ring(j+1,t2),D=ring(j+1,t1);
+  quadN(A[0],B[0],C[0],D[0],A[1],B[1],C[1],D[1],cc)}}
+function curveTube(pts,r0,r1,hex,alpha){
+ for(let i=0;i<pts.length-1;i++){const f0=i/(pts.length-1),f1=(i+1)/(pts.length-1);
+  tube(pts[i],pts[i+1],r0+(r1-r0)*f0,r0+(r1-r0)*f1,hex,alpha,7)}}
+/* lathe profile [[radius,y],...] bottom to top: dresses, robes, ghost tails */
+function lathe(cx,cy,cz,prof,hex,face,alpha,seg,squash,sway){
+ seg=seg||18;squash=squash||1;sway=sway||0;const cc=col(hex,alpha),P=[],N=[];
+ for(let j=0;j<prof.length;j++){const[r,yy]=prof[j];
+  const j0=Math.max(0,j-1),j1=Math.min(prof.length-1,j+1);
+  const slope=(prof[j1][0]-prof[j0][0])/Math.max(prof[j1][1]-prof[j0][1],.01);
+  P.push([]);N.push([]);
+  for(let i=0;i<=seg;i++){const th=i/seg*6.283,ct=Math.cos(th),st=Math.sin(th);
+   P[j].push([cx+ct*r+sway*(1-j/(prof.length-1)),cy+yy,cz+st*r*squash]);
+   N[j].push(nrm([ct,-slope,st/squash]))}}
+ for(let j=0;j<prof.length-1;j++)for(let i=0;i<seg;i++)
+  quadN(P[j][i],P[j][i+1],P[j+1][i+1],P[j+1][i],
+   N[j][i],N[j][i+1],N[j+1][i+1],N[j+1][i],cc)}
+function torus(cx,cy,cz,R,r,hex,face,tilt,alpha,seg,tseg){
+ seg=seg||18;tseg=tseg||7;const cc=col(hex,alpha),P=[],N=[];
+ for(let i=0;i<=seg;i++){const th=i/seg*6.283,ct=Math.cos(th),st=Math.sin(th);
+  P.push([]);N.push([]);
+  for(let j=0;j<=tseg;j++){const ph=j/tseg*6.283,cp=Math.cos(ph),sp=Math.sin(ph);
+   const rr=R+r*cp;
+   P[i].push(xf(ct*rr,r*sp,st*rr,cx,cy,cz,face||0,tilt||0));
+   N[i].push(nrm(xf(ct*cp,sp,st*cp,0,0,0,face||0,tilt||0)))}}
+ for(let i=0;i<seg;i++)for(let j=0;j<tseg;j++)
+  quadN(P[i][j],P[i+1][j],P[i+1][j+1],P[i][j+1],
+   N[i][j],N[i+1][j],N[i+1][j+1],N[i][j+1],cc)}
 /* ---------- dungeon (Isaac rooms) ---------- */
 const GW=5,GH=5;let rooms=[],lockEdge=null;
 const at=(gx,gy)=>(gx<0||gy<0||gx>=GW||gy>=GH)?null:rooms[gy*GW+gx];
@@ -1068,66 +1127,224 @@ function update(dt){t+=dt;
   else{joy.dx=0;joy.dy=-1}
   if(demoT>1.4&&P.y===0)jump(),demoT=0}}
 /* ---------- 3D scene ---------- */
-function hero(x,y,z,face,alpha,ghostMode){const bob=Math.abs(Math.sin(t*11))*.09*P.moving;
- const sw=Math.sin(t*11)*.55*P.moving,cy=y+bob;
+function hero(x,y,z,face,alpha,ghostMode){
+ const mv=ghostMode?.6:P.moving,bob=Math.abs(Math.sin(t*11))*.1*mv;
+ const sw=Math.sin(t*11)*mv,cy=y+bob,sq=1+Math.sin(t*22)*.035*mv;
  const dress=ghostMode?0x9be7ff:eqHex('dress'),skin=ghostMode?0xbfefff:0xffd9b3,
-  hair=ghostMode?0x7fd4ff:0x5a3428;
- cone(x,cy+.52,z,.54,1,dress,face,0,alpha,10);                 /* dress */
- box(x,cy+1.08,z,.44,.42,.3,ghostMode?0x9be7ff:0xfff1f6,face,0,alpha); /* torso */
- const hx=x+Math.sin(face)*.05,hz=z+Math.cos(face)*.05;
- sph(hx,cy+1.52,hz,.31,skin,1,alpha);                            /* head */
- sph(hx-Math.sin(face)*.1,cy+1.62,hz-Math.cos(face)*.1,.33,hair,.92,alpha); /* hair */
- for(const s of[-1,1]){const ex=x+Math.cos(face)*.2*s,ez=z-Math.sin(face)*.2*s;
-  cone(ex,cy+1.98,ez,.16,.52,ghostMode?0x9be7ff:eqHex('ears'),face,s*.22,alpha,6); /* ears */
-  cone(ex,cy+1.9,ez,.07,.26,0xffe3ec,face,s*.22,alpha,6);
-  const ax=x+Math.cos(face)*.34*s+Math.sin(face)*sw*.3*s,
-        az=z-Math.sin(face)*.34*s+Math.cos(face)*sw*.3*s;
-  box(ax,cy+1.02,az,.15,.52,.15,skin,face,s*(.25+sw*.5),alpha);  /* arms */
-  box(x+Math.cos(face)*.16*s+Math.sin(face)*-sw*.28*s,.24+y,
-      z-Math.sin(face)*.16*s+Math.cos(face)*-sw*.28*s,.17,.5,.17,
-      ghostMode?0x9be7ff:0x333a5e,face,s*sw*.6,alpha)}            /* legs */
- box(hx,cy+1.9,hz,.46,.17,.17,ghostMode?0x9be7ff:eqHex('bow'),face,0,alpha); /* bow */
- box(x-Math.sin(face)*.3,cy+1.28,z-Math.cos(face)*.3,.5,.14,.12,ghostMode?0x9be7ff:eqHex('bow'),face,0,alpha); /* scarf */
- cone(x-Math.sin(face)*.48,cy+.72+Math.sin(t*7)*.06,z-Math.cos(face)*.48,
-      .13,.62,ghostMode?0x9be7ff:eqHex('ears'),face,2.35,alpha,6);      /* tail */
- if(!ghostMode){const ex2=Math.cos(face)*.12,ez2=-Math.sin(face)*.12;
-  for(const s of[-1,1])box(hx+Math.sin(face)*.27+ex2*s,cy+1.54,hz+Math.cos(face)*.27+ez2*s,
-   .07,.11,.04,0x241428,face,0,alpha)}}                            /* eyes */
+  hair=ghostMode?0x7fd4ff:0x6b3a2a,earC=ghostMode?0x9be7ff:eqHex('ears'),
+  bowC=ghostMode?0x9be7ff:eqHex('bow'),A=alpha;
+ const fx=Math.sin(face),fz=Math.cos(face),rx=Math.cos(face),rz=-Math.sin(face);
+ const pt=(sd,up,fw)=>[x+rx*sd+fx*fw,cy+up,z+rz*sd+fz*fw];
+ const wag=Math.sin(t*7)*.14,blink=(t%3.4)<.12;
+ /* tail: curved tapered tube, wagging */
+ curveTube([pt(0,.62,-.3),pt(wag,.55,-.62),pt(wag*1.8,.78,-.88),
+   pt(wag*2.4,1.05,-.95)],.11,.045,earC,A);
+ ell(...pt(wag*2.4,1.08,-.95),.09,.12,.09,0xfff1f6,face,0,A,10,8);
+ /* legs: stocking capsules, stride, rounded shoes */
+ for(const sd of[-1,1]){const st=sw*sd*.34;
+  tube(pt(sd*.15,.52,0),pt(sd*.17,.3,st*.6),.105,.09,0xfff6fa,A);
+  tube(pt(sd*.17,.3,st*.6),pt(sd*.17,.1,st),.09,.08,0xfff6fa,A);
+  const sh=pt(sd*.17,.07,st+.08);
+  ell(sh[0],y+.07,sh[2],.11,.075,.19,dress,face,0,A,10,7)}
+ /* dress: smooth lathe skirt, sway, scalloped hem, apron, belt */
+ lathe(x,cy,z,[[.6,.16],[.56,.34],[.44,.62],[.32,.88],[.27,1.06]],
+   dress,face,A,22,.88,Math.sin(t*11)*.05*mv);
+ for(let i=0;i<10;i++){const a=i/10*6.283+Math.sin(t*11)*.05*mv;
+  ell(x+Math.cos(a)*.58,cy+.17,z+Math.sin(a)*.51,.1,.07,.1,0xfff1f6,face,0,A,10,7)}
+ const ap=pt(0,.66,.34);ell(ap[0],ap[1],ap[2],.24,.3,.1,0xfff8fb,face,0,A,11,8);
+ torus(x,cy+1.04,z,.28,.055,bowC,face,0,A,20,7);
+ /* torso, collar, scarf with flowing tails */
+ ell(x,cy+1.22*sq,z,.28,.32,.23,0xfff1f6,face,0,A,10,7);
+ torus(x,cy+1.46,z,.2,.07,bowC,face,0,A,18,7);
+ const knot=pt(.16,1.42,.2);ell(knot[0],knot[1],knot[2],.1,.1,.1,bowC,face,0,A,10,8);
+ curveTube([pt(.16,1.4,.16),pt(.34,1.14,-.08),pt(.4+wag,.86,-.34)],.075,.04,bowC,A);
+ /* arms: puff sleeves, bent capsules, hands; right arm slashes */
+ const slashP=(!ghostMode&&slashFx>0)?clamp(1-slashFx/.42,0,1):0;
+ for(const sd of[-1,1]){const isR=sd>0;
+  const raise=isR?Math.sin(slashP*Math.PI):0;
+  const sh2=pt(sd*.3,1.34,0);
+  ell(sh2[0],sh2[1],sh2[2],.16,.15,.16,dress,face,0,A,10,7);
+  const el=pt(sd*(.44+raise*.18),1.08+raise*.34,-sw*sd*.18+raise*.22);
+  const hd=pt(sd*(.4+raise*.34),.82+raise*.72,-sw*sd*.34+raise*.5);
+  tube(sh2,el,.095,.082,skin,A);tube(el,hd,.082,.07,skin,A);
+  ell(hd[0],hd[1],hd[2],.085,.09,.085,skin,face,0,A,10,8);
+  if(isR&&!ghostMode){ /* smooth sword in right hand */
+   const tip=pt(sd*(.68+raise*.34),1.62+raise*.5,.3+raise*.66);
+   tube(hd,tip,.045,.008,0xdfe8ff,A,8);
+   tube(hd,pt(sd*.42,.98+raise*.72,.14+raise*.5),.07,.07,0xffd166,A,8);
+   ell(hd[0],hd[1],hd[2],.1,.05,.1,0xffd166,face,0,A,10,7)}}
+ /* head, cheeks, face */
+ const hc=pt(0,1.72,.02);
+ ell(hc[0],hc[1],hc[2],.34,.36,.32,skin,face,0,A,11,8);
+ for(const sd of[-1,1]){const ch=pt(sd*.2,1.62,.27);
+  ell(ch[0],ch[1],ch[2],.09,.055,.04,0xffa8c0,face,0,A*.85,10,7)}
+ if(!ghostMode){for(const sd of[-1,1]){const e=pt(sd*.13,1.76,.3);
+   ell(e[0],e[1],e[2],.05,blink?.012:.085,.035,0x2a1638,face,0,A,10,8);
+   if(!blink){const hl=pt(sd*.13+.02,1.8,.335);
+    ell(hl[0],hl[1],hl[2],.018,.025,.012,0xffffff,face,0,A,8,6)}}
+  const no=pt(0,1.66,.34);ell(no[0],no[1],no[2],.035,.028,.03,0xe88aa0,face,0,A,8,6);
+  const mo=pt(0,1.57,.32);ell(mo[0],mo[1],mo[2],.045,.02,.02,0xa84a62,face,0,A,8,6)}
+ /* hair: cap, fringe bumps, long side locks with lag */
+ const hb=pt(0,1.86,-.1);ell(hb[0],hb[1],hb[2],.37,.34,.35,hair,face,0,A,11,8);
+ for(const[sd,up]of[[-.2,1.94],[0,2.0],[.2,1.94]]){const fr=pt(sd,up,.2);
+  ell(fr[0],fr[1],fr[2],.16,.15,.14,hair,face,0,A,10,7)}
+ for(const sd of[-1,1])
+  curveTube([pt(sd*.32,1.86,-.02),pt(sd*.42,1.5,-.12+wag*.4),
+    pt(sd*.4,1.14,-.2+wag*.8),pt(sd*.34,.92,-.24+wag)],.13,.055,hair,A);
+ curveTube([pt(0,1.9,-.3),pt(wag*.6,1.45,-.44),pt(wag,1.05,-.46)],.17,.07,hair,A);
+ /* puppy ears: flattened ellipsoids, inner ear, flop */
+ for(const sd of[-1,1]){const flop=sd*.2+Math.sin(t*9+sd)*.06*(.4+mv);
+  const e=pt(sd*.24,2.18,-.02);
+  ell(e[0],e[1],e[2],.15,.34,.075,earC,face,flop,A,10,8);
+  const ei=pt(sd*.24,2.16,.045);
+  ell(ei[0],ei[1],ei[2],.07,.19,.035,0xffe3ec,face,flop,A,10,8)}
+ /* bow: two smooth wings + knot, side of head */
+ for(const sd of[-1,1]){const bw=pt(.3+sd*.15,2.08,.14);
+  ell(bw[0],bw[1],bw[2],.15,.09,.06,bowC,face,sd*.5,A,10,7)}
+ const bk=pt(.3,2.08,.16);ell(bk[0],bk[1],bk[2],.07,.07,.07,bowC,face,0,A,10,8)}
+
 function guardian(e){const bob=Math.abs(Math.sin(e.ph))*.12+(e.y||0),fl=e.flash>0;
  const body=fl?0xffffff:(e.boss?0xf4ecff:e.wisp?0x2ec4b6:e.brute?0x7a2436:e.splitter?0x3fae6a:e.orbiter?0x9b4dff:e.mimic?0x7c4dff:e.shooter?0x6c3fb5:e.charger?0xa8324a:0x3b2b58);
- const s=e.boss?1.5:1,face=Math.atan2(P.x-e.x,P.z-e.z);
- if(e.boss){cone(e.x,.95*s+bob,e.z,.62*s,1.9*s,body,face,0,1,10);
-  sph(e.x,2.15*s+bob,e.z,.34*s,0xffe9d6);
-  sph(e.x-Math.sin(face)*.1,2.28*s+bob,e.z-Math.cos(face)*.1,.36*s,0xe8ddff,.9);
-  for(let i=0;i<12;i++){const a=i/12*6.283;
-   box(e.x+Math.cos(a)*.42*s,2.72*s+bob,e.z+Math.sin(a)*.42*s,.13,.07,.13,(e.phase||1)===3?0xff3344:(e.phase||1)===2?0xff8833:0xffd166,a)} /* halo */
-  for(const sd of[-1,1]){const wx=e.x+Math.cos(face)*.85*s*sd-Math.sin(face)*.3,
-    wz=e.z-Math.sin(face)*.85*s*sd-Math.cos(face)*.3;
-   box(wx,1.75*s+bob+Math.sin(t*4)*.08,wz,.8*s,.48*s,.08,0xffe9f4,face,sd*.55)} /* wings */
-  for(const sd of[-1,1])box(e.x+Math.sin(face)*.3+Math.cos(face)*.13*sd,2.16*s+bob,
-    e.z+Math.cos(face)*.3-Math.sin(face)*.13*sd,.08,.13,.04,0xff2244,face);
+ const face=Math.atan2(P.x-e.x,P.z-e.z);
+ const fx=Math.sin(face),fz=Math.cos(face),rx=Math.cos(face),rz=-Math.sin(face);
+ const pt=(sd,up,fw)=>[e.x+rx*sd+fx*fw,up+bob,e.z+rz*sd+fz*fw];
+ if(e.boss){const s=1.5,flap=Math.sin(t*3.2)*.12;
+  /* layered feather wings */
+  for(const sd of[-1,1])for(let row=0;row<3;row++)
+   for(let i=0;i<4-row;i++){const w=pt(sd*(.75+i*.34)*s,(2.15-row*.34-i*.1+flap*(i+1)*.4)*s,-.34*s);
+    ell(w[0],w[1],w[2],.34*s,.13*s,.07*s,row?0xffd6e7:0xfff4fa,face,sd*(.55-row*.18),1,10,7)}
+  /* robe: smooth lathe, gold hem and collar, sash */
+  lathe(e.x,bob,e.z,[[.95*s,.05],[.82*s,.55*s],[.58*s,1.25*s],[.42*s,1.8*s],[.36*s,2.05*s]],
+    body,face,1,24,.9,Math.sin(t*2)*.04);
+  torus(e.x,.16*s+bob,e.z,.9*s,.06*s,0xffd166,face,0,1,24,7);
+  torus(e.x,2.02*s+bob,e.z,.34*s,.07*s,0xffd166,face,0,1,20,7);
+  curveTube([pt(-.34*s,1.95*s,.34*s),pt(0,1.55*s,.46*s),pt(.36*s,1.12*s,.4*s)],
+    .09*s,.09*s,0xff5d8f,1);
+  ell(e.x,1.92*s+bob,e.z,.4*s,.42*s,.34*s,body,face,0,1,10,7);
+  /* sleeves, arms, hands, rose staff */
+  for(const sd of[-1,1]){const sh=pt(sd*.42*s,1.98*s,0);
+   ell(sh[0],sh[1],sh[2],.24*s,.3*s,.24*s,body,face,sd*.3,1,10,7);
+   const hd=pt(sd*.78*s,1.42*s+Math.sin(t*2.4+sd)*.08*s,.3*s);
+   tube(sh,hd,.15*s,.1*s,body,1);ell(hd[0],hd[1],hd[2],.11*s,.12*s,.11*s,0xffe9d6,face,0,1,10,8);
+   if(sd>0){tube(pt(.78*s,.25*s,.34*s),pt(.84*s,2.5*s,.36*s),.045*s,.045*s,0xc9973f,1,8);
+    const rp=pt(.85*s,2.62*s,.36*s);
+    ell(rp[0],rp[1],rp[2],.17*s,.19*s,.17*s,0xff3b5c,face,0,1,10,7);
+    ell(rp[0],rp[1]+.08*s,rp[2],.11*s,.12*s,.11*s,0xff8fab,face,0,1,10,8)}}
+  /* head, long hair, face */
+  const hc=pt(0,2.48*s,.02);
+  ell(hc[0],hc[1],hc[2],.34*s,.38*s,.32*s,0xffe9d6,face,0,1,11,8);
+  const hb=pt(0,2.62*s,-.12*s);ell(hb[0],hb[1],hb[2],.37*s,.36*s,.35*s,0xe8ddff,face,0,1,11,8);
+  for(const sd of[-1,1])curveTube([pt(sd*.32*s,2.6*s,-.05),pt(sd*.46*s,2.1*s,-.2*s),
+    pt(sd*.42*s,1.62*s,-.26*s)],.13*s,.05*s,0xe8ddff,1);
+  for(const sd of[-1,1]){const e2=pt(sd*.13*s,2.5*s,.3*s);
+   ell(e2[0],e2[1],e2[2],.05*s,.09*s,.035*s,0xff2244,face,0,1,10,8)}
+  const mo=pt(0,2.32*s,.31*s);ell(mo[0],mo[1],mo[2],.05*s,.025*s,.02*s,0xa84a62,face,0,1,8,6);
+  /* halo: real torus + gems, phase colour */
+  const haloC=(e.phase||1)===3?0xff3344:(e.phase||1)===2?0xff8833:0xffd166;
+  torus(e.x,3.12*s+bob+Math.sin(t*2.6)*.05,e.z,.46*s,.055*s,haloC,face,.16,1,26,8);
+  for(let i=0;i<8;i++){const a=i/8*6.283+t*.8;
+   ell(e.x+Math.cos(a)*.46*s,3.12*s+bob+Math.sin(t*2.6)*.05,e.z+Math.sin(a)*.46*s,
+     .06*s,.06*s,.06*s,0xfff1f6,face,0,1,8,6)}
   return}
- if(e.mimic&&!e.awake){box(e.x,.45,e.z,.85,.75,.85,0x7c4dff,t*.4);
-  box(e.x,.9,e.z,.95,.16,.95,0xff5d8f,t*.4);box(e.x,.45,e.z,.18,.8,.9,0xffd166,t*.4);return}
+ if(e.mimic&&!e.awake){ /* rounded chest, domed lid */
+  ell(e.x,.42,e.z,.48,.42,.46,0x7c4dff,t*.4,0,1,10,7);
+  ell(e.x,.82,e.z,.52,.24,.5,0xff5d8f,t*.4,0,1,16,10);
+  torus(e.x,.68,e.z,.5,.06,0xffd166,t*.4,0,1,20,7);
+  ell(e.x,.55,e.z+.46,.11,.15,.06,0xffd166,0,0,1,10,8);return}
  const gs=e.elite?1.55:e.brute?1.45:e.wisp?.72:1;
- if(e.elite)for(let i=0;i<10;i++){const a=i/10*6.283+t*2.4;
-  box(e.x+Math.cos(a)*.72,2.35+bob,e.z+Math.sin(a)*.72,.17,.17,.17,0xffd166,a)}
+ const wag=Math.sin(e.ph*1.7)*.16,sq=1+Math.sin(e.ph*2)*.05;
  if(e.orbiter)for(let i=0;i<6;i++){const a=t*3+i/6*6.283;
-  sph(e.x+Math.cos(a)*.85,.9+bob,e.z+Math.sin(a)*.85,.13,0xffd6fb)}
- if(e.splitter)sph(e.x-.3,.95+bob,e.z,.28,0x7be495),sph(e.x+.3,.95+bob,e.z,.28,0x7be495);
- sph(e.x,.62*gs+bob,e.z,.52*gs,body,.92);
- sph(e.x+Math.sin(face)*.18*gs,1.12*gs+bob,e.z+Math.cos(face)*.18*gs,.38*gs,body);
- if(e.wisp)sph(e.x,1.05+bob,e.z,.16,0xd8fff8);
- if(e.brute)for(const sd of[-1,1])cone(e.x+Math.cos(face)*.55*sd,1.55+bob,e.z-Math.sin(face)*.55*sd,.13,.62,0xffd166,face,sd*.9);
- for(const sd of[-1,1]){cone(e.x+Math.cos(face)*.24*gs*sd,1.58*gs+bob,e.z-Math.sin(face)*.24*gs*sd,
-   .14*gs,.42*gs,body,face,sd*.25);
-  cone(e.x+Math.cos(face)*.3*gs*sd,1.5*gs+bob,e.z-Math.sin(face)*.3*gs*sd,.07*gs,.3*gs,0xffd166,face,sd*.7);
-  box(e.x+Math.sin(face)*.5*gs+Math.cos(face)*.15*gs*sd,1.16*gs+bob,
-   e.z+Math.cos(face)*.5*gs-Math.sin(face)*.15*gs*sd,.11*gs,.15*gs,.05,0xffee55,face)}
- box(e.x+Math.sin(face)*.52*gs,.92*gs+bob,e.z+Math.cos(face)*.52*gs,.32*gs,.1*gs,.05,0xffffff,face);
- if(e.tele>0)box(e.x,.06,e.z,1.3,.05,1.3,0xff3344,t*4,0,.55);
- if(e.maxhp==null)e.maxhp=e.hp;const pips=hpPips(e.hp,e.maxhp);
- for(let i=0;i<pips;i++)box(e.x-(pips-1)*.14+i*.28,2.05*gs+bob,e.z,.2,.13,.08,e.hp<=2?0xff3344:0xffd166)}
+  ell(e.x+Math.cos(a)*.85,.95+bob+Math.sin(t*5+i)*.08,e.z+Math.sin(a)*.85,
+    .13,.13,.13,0xffd6fb,0,0,1,10,8)}
+ if(e.wisp){ /* ghost: lathe body, wavy hem, arms */
+  lathe(e.x,bob,e.z,[[.42,.25],[.5,.6],[.44,1.0],[.3,1.35]],body,face,.92,20,.92,wag*.4);
+  for(let i=0;i<7;i++){const a=i/7*6.283;
+   ell(e.x+Math.cos(a)*.4,.3+bob+Math.sin(t*6+i)*.06,e.z+Math.sin(a)*.37,
+     .11,.14,.11,body,face,0,.92,10,7)}
+  for(const sd of[-1,1])curveTube([pt(sd*.4*gs,1.05*gs,.05),pt(sd*.66*gs,.88*gs,.24)],
+    .1*gs,.05*gs,body,.92)}
+ else{
+  /* cat guardian body, belly, feet, tail, paws */
+  curveTube([pt(0,.55*gs,-.42*gs),pt(wag,.5*gs,-.78*gs),
+    pt(wag*1.9,.82*gs,-.95*gs)],.1*gs,.04*gs,body,1);
+  ell(e.x,.66*gs+bob,e.z,.54*gs,.58*gs*sq,.5*gs,body,face,0,1,10,7);
+  const be=pt(0,.58*gs,.4*gs);
+  ell(be[0],be[1],be[2],.34*gs,.4*gs,.18*gs,0xfff1f6,face,0,1,11,8);
+  for(const sd of[-1,1]){const ft=pt(sd*.28*gs,.1*gs,.34*gs);
+   ell(ft[0],.1*gs,ft[2],.16*gs,.1*gs,.24*gs,body,face,0,1,10,7);
+   const paw=pt(sd*.5*gs,.78*gs+Math.sin(e.ph*2+sd)*.09,.3*gs);
+   tube(pt(sd*.42*gs,1.0*gs,.12*gs),paw,.12*gs,.1*gs,body,1);
+   ell(paw[0],paw[1],paw[2],.13*gs,.12*gs,.13*gs,0xfff1f6,face,0,1,10,8)}
+  torus(e.x,1.08*gs+bob,e.z,.36*gs,.055*gs,e.elite?0xffd166:0xff5d8f,face,0,1,20,7);
+  const bell=pt(0,1.02*gs,.4*gs);
+  ell(bell[0],bell[1],bell[2],.09*gs,.09*gs,.09*gs,0xffd166,face,0,1,10,8)}
+ if(e.splitter)for(const sd of[-1,1]){
+  ell(e.x+rx*.34*sd,1.32*gs+bob,e.z+rz*.34*sd,.3*gs,.3*gs,.28*gs,0x7be495,face,0,1,11,8)}
+ /* head, muzzle, ears, eyes, fangs */
+ const hc=pt(0,1.42*gs,.14*gs);
+ ell(hc[0],hc[1],hc[2],.42*gs,.4*gs,.38*gs,body,face,0,1,11,8);
+ const mz=pt(0,1.3*gs,.48*gs);
+ ell(mz[0],mz[1],mz[2],.22*gs,.16*gs,.14*gs,0xfff1f6,face,0,1,10,7);
+ const no=pt(0,1.38*gs,.6*gs);
+ ell(no[0],no[1],no[2],.06*gs,.045*gs,.04*gs,0xff5d8f,face,0,1,8,6);
+ for(const sd of[-1,1]){
+  const ear=pt(sd*.27*gs,1.86*gs,.02);
+  ell(ear[0],ear[1],ear[2],.14*gs,.27*gs,.07*gs,body,face,sd*.24,1,10,8);
+  const ei=pt(sd*.27*gs,1.84*gs,.08*gs);
+  ell(ei[0],ei[1],ei[2],.07*gs,.16*gs,.035*gs,0xff8fab,face,sd*.24,1,10,8);
+  const ey=pt(sd*.16*gs,1.5*gs,.48*gs);
+  ell(ey[0],ey[1],ey[2],.065*gs,.1*gs,.04*gs,fl?0x241428:0xffee55,face,0,1,10,8);
+  const fg=pt(sd*.11*gs,1.18*gs,.56*gs);
+  cone(fg[0],fg[1],fg[2],.045*gs,.16*gs,0xffffff,face,Math.PI,1,8)}
+ if(e.brute||e.charger)for(const sd of[-1,1]){
+  curveTube([pt(sd*.4*gs,1.72*gs,0),pt(sd*.66*gs,1.95*gs,-.05),
+    pt(sd*.68*gs,2.08*gs,.08)],.08*gs,.025*gs,0xffd166,1)}
+ if(e.shooter){const hood=pt(0,1.62*gs,-.14*gs);
+  ell(hood[0],hood[1],hood[2],.48*gs,.46*gs,.42*gs,0x4a2a7a,face,0,1,10,7);
+  const orb=pt(.62*gs,1.25*gs,.42*gs);
+  ell(orb[0],orb[1]+Math.sin(t*5)*.07,orb[2],.15,.15,.15,0xff8fab,0,0,1,10,7)}
+ if(e.elite){ /* crown: torus + smooth points + gem */
+  torus(e.x,1.9*gs+bob,e.z,.32*gs,.06*gs,0xffd166,face,0,1,18,7);
+  for(let i=0;i<6;i++){const a=i/6*6.283;
+   ell(e.x+Math.cos(a)*.32*gs,2.02*gs+bob,e.z+Math.sin(a)*.34*gs,
+     .06*gs,.11*gs,.06*gs,0xffd166,face,0,1,10,8)}
+  const gem=pt(0,2.02*gs,.38*gs);
+  ell(gem[0],gem[1],gem[2],.09,.11,.06,0xff3b5c,face,0,1,10,8)}
+ if(e.maxhp==null)e.maxhp=e.hp;const pips=typeof hpPips==='function'?hpPips(e.hp,e.maxhp):0;
+ for(let i=0;i<pips;i++)ell(e.x-(pips-1)*.14+i*.28,2.12*gs+bob,e.z,
+   .09,.07,.06,e.hp<=2?0xff3344:0xffd166,face,0,1,8,6);
+ if(e.tele>0)torus(e.x,.07,e.z,.68,.05,0xff3344,t*4,0,.65,18,6)}
+
+function mochi(){const fb=Math.abs(Math.sin(t*9))*.07;
+ const face=fam.face,fx=Math.sin(face),fz=Math.cos(face),
+  rx=Math.cos(face),rz=-Math.sin(face);
+ const pt=(sd,up,fw)=>[fam.x+rx*sd+fx*fw,up+fb,fam.z+rz*sd+fz*fw];
+ const wag=Math.sin(t*10)*.13;
+ curveTube([pt(0,.52,-.4),pt(wag,.62,-.72),pt(wag*1.9,.92,-.82)],
+   .09,.035,0xfff6ff,1);
+ ell(fam.x,.52+fb,fam.z,.46,.4,.52,0xfff6ff,face,0,1,10,7);
+ const be=pt(0,.46,.42);ell(be[0],be[1],be[2],.3,.3,.16,0xffe3ec,face,0,1,10,7);
+ for(const sd of[-1,1])for(const fw of[-.3,.32]){
+  const trot=Math.sin(t*12+(sd>0?0:3.14)+(fw>0?3.14:0))*.12;
+  const paw=pt(sd*.3,.1,fw+trot);
+  tube(pt(sd*.3,.42,fw),paw,.09,.08,0xffffff,1);
+  ell(paw[0],.09,paw[2],.11,.07,.15,0xffe3ec,face,0,1,10,7)}
+ const hc=pt(0,.88,.42);ell(hc[0],hc[1],hc[2],.36,.34,.33,0xffffff,face,0,1,11,8);
+ const mz=pt(0,.78,.72);ell(mz[0],mz[1],mz[2],.19,.14,.12,0xfff1f6,face,0,1,10,7);
+ for(const sd of[-1,1]){
+  const ear=pt(sd*.22,1.28,.36);
+  ell(ear[0],ear[1],ear[2],.12,.23,.06,0xff5d8f,face,sd*.22,1,10,8);
+  const ei=pt(sd*.22,1.26,.42);
+  ell(ei[0],ei[1],ei[2],.06,.13,.03,0xffd6e7,face,sd*.22,1,10,8);
+  const ey=pt(sd*.14,.94,.72);
+  ell(ey[0],ey[1],ey[2],.05,.08,.035,0x241428,face,0,1,10,8);
+  const hl=pt(sd*.14+.02,.98,.75);
+  ell(hl[0],hl[1],hl[2],.016,.022,.01,0xffffff,face,0,1,8,6);
+  for(let w=0;w<2;w++)tube(pt(sd*.16,.8-w*.07,.74),
+    pt(sd*.46,.84-w*.1,.86),.012,.006,0xd9d2ff,1,5)}
+ const no=pt(0,.84,.84);ell(no[0],no[1],no[2],.045,.035,.03,0xff5d8f,face,0,1,8,6);
+ torus(fam.x+fx*.34,.62+fb,fam.z+fz*.34,.27,.045,0xff5d8f,face,0,1,18,7);
+ const bell=pt(0,.52,.62);ell(bell[0],bell[1],bell[2],.09,.09,.09,0xffd166,face,0,1,10,8)}
 function pickup3d(pk){const y=.85+Math.sin(pk.ph)*.16,ry=t*2.4;
  if(pk.kind==='key'){for(let i=0;i<8;i++){const a=i/8*6.283;
    box(pk.x+Math.cos(a)*.24,y+.22,pk.z+Math.sin(a)*.05,.13,.13,.09,0xffd166,ry)}
@@ -1417,9 +1634,14 @@ function scene(){V=[];
    box(ob.x,1.16,ob.z,.88,.12,.88,theme[3])}}
  if(room.kind==='shop'){ /* keeper cat behind counter, rose sign */
   box(0,.5,-4.35,4.6,1,.8,0x5b3a7a);box(0,1.06,-4.35,4.8,.14,.95,0xd93a4e);
-  sph(0,1.75,-4.7,.42,0x3b2b58);sph(0,1.62,-4.42,.3,0xffe9d6);
-  for(const sd of[-1,1])cone(sd*.3,2.25,-4.7,.15,.45,0x3b2b58,0,sd*.25);
-  for(const sd of[-1,1])box(sd*.14,1.68,-4.18,.09,.13,.05,0xffee55);
+  ell(0,1.55,-4.75,.5,.55,.42,0x3b2b58,0,0,1,10,7);
+  ell(0,2.12,-4.68,.4,.38,.36,0x3b2b58,0,0,1,11,8);
+  ell(0,2.0,-4.36,.22,.17,.14,0xffe9d6,0,0,1,10,7);
+  for(const sd of[-1,1]){ell(sd*.26,2.56,-4.7,.13,.26,.07,0x3b2b58,0,sd*.24,1,10,8);
+   ell(sd*.26,2.54,-4.62,.06,.15,.03,0xff8fab,0,sd*.24,1,10,8);
+   ell(sd*.15,2.2,-4.34,.06,.1,.04,0xffee55,0,0,1,10,8)}
+  ell(0,2.08,-4.24,.05,.04,.03,0xff5d8f,0,0,1,8,6);
+  torus(0,1.78,-4.68,.34,.05,0xff5d8f,0,0,1,20,7);
   sph(0,2.75,-4.6,.34,0xff5d8f,.9);cyl(0,2.3,-4.6,.05,.6,0x3fae6a);
   torii(0,-4.9,0,false,false,.8)}
  /* Zelda props: switch, push block, gate, cracks, posts, pots, eye */
@@ -1531,9 +1753,9 @@ function scene(){V=[];
  if(shield>0&&state==='play')sph(P.x,1+P.y,P.z,.88,0x9be7ff,1.08,.16);
  if(blocking&&state==='play'){const bx=P.x+Math.sin(P.face)*.62,
    bz=P.z+Math.cos(P.face)*.62;
-  box(bx,1+P.y,bz,.78,1.05,.14,0x4db8ff,P.face);
-  box(bx,1+P.y,bz,.56,.82,.18,0xdff4ff,P.face);
-  sph(bx+Math.sin(P.face)*.12,1.12+P.y,bz+Math.cos(P.face)*.12,.16,0xffd166)}
+  ell(bx,1+P.y,bz,.42,.56,.1,0x4db8ff,P.face,0,1,10,7);
+  ell(bx+Math.sin(P.face)*.06,1+P.y,bz+Math.cos(P.face)*.06,.3,.43,.09,0xdff4ff,P.face,0,1,11,8);
+  ell(bx+Math.sin(P.face)*.14,1.12+P.y,bz+Math.cos(P.face)*.14,.15,.15,.1,0xffd166,P.face,0,1,10,7)}
  /* biome weather: falling petals/rain/snow/embers/sand/stars over the room */
  for(let i=0;i<38;i++){const fall=(t*(.55+(i%5)*.14)+i*1.37)%4.6;
   const wx=((i*73)%88)/10-4.4+Math.sin(t*1.3+i)*.32,wy=4.6-fall,wz=((i*41)%110)/10-5.5;
@@ -1544,18 +1766,7 @@ function scene(){V=[];
   else if(w==='ember')box(wx,wy,wz,.11,.11,.11,biome.whex,t*6+i,0,.95);
   else if(w==='sand')box(wx,wy,wz,.16,.05,.05,biome.whex,0,.5,.8);
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
- /* MOCHI cat familiar, 3D */
- if(state==='play'||state==='title'){const fb=Math.abs(Math.sin(t*9))*.07;
-  sph(fam.x,.5+fb,fam.z,.44,0xfff6ff,.82);
-  sph(fam.x+Math.sin(fam.face)*.38,.82+fb,fam.z+Math.cos(fam.face)*.38,.33,0xffffff,.92);
-  for(const sd of[-1,1])cone(fam.x+Math.sin(fam.face)*.38+Math.cos(fam.face)*.2*sd,
-   1.22+fb,fam.z+Math.cos(fam.face)*.38-Math.sin(fam.face)*.2*sd,.16,.38,0xff5d8f,fam.face,0,1,5);
-  for(let i=0;i<3;i++)box(fam.x-Math.sin(fam.face)*(.34+i*.16),
-   .5+fb+i*.17,fam.z-Math.cos(fam.face)*(.34+i*.16),.13,.13,.13,
-   i===2?0xff8fab:0xfff6ff,t*4);
-  sph(fam.x+Math.sin(fam.face)*.52,.5+fb,fam.z+Math.cos(fam.face)*.52,.1,0xffd166);
-  for(const sd of[-1,1])box(fam.x+Math.sin(fam.face)*.53+Math.cos(fam.face)*.1*sd,
-   .72+fb,fam.z+Math.cos(fam.face)*.53-Math.sin(fam.face)*.1*sd,.07,.1,.05,0x241428,fam.face)}
+ if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
@@ -2567,6 +2778,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   {const sr=rooms.find(r=>r.on&&r.kind==='shop');room=sr;sr.spawned=false;sr.cleared=false;spawnRoom(sr);
    ok('shop-desc',pickups.filter(pk=>pk.kind==='shopitem').every(pk=>shopName(pk)&&shopDesc(pk)))}
   ok('gfx2026',GFX2026===true);
+  {V=[];hero(0,0,0,Math.PI,1,false);guardian({x:0,z:-3,ph:0,flash:0,boss:true,phase:2,hp:9,maxhp:9});guardian({x:2,z:-3,ph:1,flash:0});guardian({x:-2,z:-3,ph:2,flash:0,elite:true});mochi();const castVerts=V.length/10;ok('models2026-smooth',MODELS2026===true&&castVerts>6000&&castVerts<90000)}
   ok('storage-guard',STORAGE_GUARD===true&&Number.isFinite(SAVE.best)&&SAVE.best>=0);
   ok('debil-combo-no-overlap',comboHudY(false,0)===126&&comboHudY(false,3)>140&&comboHudY(true,3)>comboHudY(false,3));
   ok('debil-card-wrap',wrapLines('cat bites harder, faster',60,s=>s.length*10).every(l=>l.length*10<=60||!l.includes(' '))&&wrapLines('a b',99,s=>s.length).join(' ')==='a b');
@@ -2606,7 +2818,7 @@ window.__game={get state(){return state},get room(){return room.kind},
  get tools(){return SAVE.tools},get visibleBtns(){return visibleBtns().map(b=>b.id)},get layout(){return room.layout},get biome(){return biome.name},get famBites(){return fam.bites},get elitesDown(){return elitesDown},get eliteName(){return eliteName()},get decemHits(){return decemHits},get chain(){return chain},get parries(){return parries},get juggles(){return juggles},get cancels(){return cancels},get waves(){return waves},get styleRank(){return styleRank()},get drums(){return room.props&&room.props.drums?room.props.drums.length:0},get shopItems(){return pickups.filter(p=>p.kind==='shopitem').length},get giftPool(){return GIFT_POOL.length},get relicPool(){return RELIC_POOL.length},get cardPool(){return CARD_POOL.length},get smallKeys(){return smallKeys},get arrows(){return arrows},get bombs(){return bombs},get blocking(){return blocking},
  get solved(){return room.props?room.props.solved:false},
  get secrets(){return rooms.filter(r=>r.kind==='secret').length},
- get secretsFound(){return secretsFound},get gfx2026(){return GFX2026},get secretType(){return room.secretType||null},
+ get secretsFound(){return secretsFound},get gfx2026(){return GFX2026},get models2026(){return MODELS2026},get verts(){return V.length/10},get secretType(){return room.secretType||null},
  startRun,win,die,resetInputs,autoPause,unlockAudio,dailyKey,resultText,rankName,copyResult,achCount,hookshot,placeBomb,throwBoom,shootBow,buyPerm,gainPerm,permCost,buyShop,unlockTool,hasTool,applyReward,itemLabel,shopDesc};
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
