@@ -249,6 +249,7 @@ function comboHudY(isBoss,fever){return isBoss?176:fever>0?154:126} /* combo pil
 function heroOccluded(z){return z>3.05} /* south wall + camera hide the hero past here */
 const REDUCED_MOTION=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 function shakeScale(reduced){return reduced?.2:1}
+function lowTimeTick(prev,now){return now>0&&now<=3&&Math.ceil(now)<Math.ceil(prev)}
 function save(){try{localStorage.setItem('das3d-save-v2',JSON.stringify(SAVE))}catch(e){}}
 SAVE.owned=SAVE.owned||{};SAVE.stock=SAVE.stock||{};
 SAVE.perm=Object.assign({speed:0,slash:0,heart:0,shield:0,magnet:0,clock:0,combo:0,essence:0,dash:0,mochi:0,ghost:0,luck:0,armor:0,thorns:0},SAVE.perm||{});
@@ -811,7 +812,7 @@ function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
- life-=(freeze||fxT.freeze>0)?0:dt;runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);if(achToast&&(achToast.t-=dt)<=0)achToast=null;
+ const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt;if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);if(achToast&&(achToast.t-=dt)<=0)achToast=null;
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
  if(up.armor>0||relics.includes('moon')){shieldRegenT+=dt;const cap=1+Math.floor(up.armor/3)+(relics.includes('moon')?1:0);
   if(shield<cap&&shieldRegenT>Math.max(5,13-up.armor*1.5)){shieldRegenT=0;shield++;toast={kind:'shield',t:1.4,label:'SHIELD REGROWN - blocks next hit'}}}
@@ -2473,6 +2474,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('debil-hero-beacon',heroOccluded(3.4)&&!heroOccluded(2.6)&&scene.toString().includes('heroOccluded(P.z)'));
   ok('debil-reduced-motion',shakeScale(true)<shakeScale(false)&&typeof REDUCED_MOTION==='boolean');
   state='play';paused=false;window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));const escP=paused;window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));ok('debil-escape-pause',escP===true&&paused===false);
+  ok('debil-lowtime-tick',lowTimeTick(3.01,2.99)&&lowTimeTick(1.01,.99)&&!lowTimeTick(5.01,4.99)&&!lowTimeTick(2.5,2.4));
   ok('hud-clean',HUD.barH<=72&&HUD.mapCell<=22&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
  }catch(err){R.push('EXC:'+err.message)}
