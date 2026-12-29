@@ -3226,6 +3226,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilCoachInit',typeof debilCoachInit==='function');
   ok('debil-debilLedgerInit',typeof debilLedgerInit==='function');
   ok('debil-debilSettingsInit',typeof debilSettingsInit==='function');
   ok('debil-debilPickupsInit',typeof debilPickupsInit==='function');
@@ -3938,6 +3939,73 @@ addEventListener('keydown',e=>{
  if(e.key==='F3'&&e.shiftKey){e.preventDefault();debilLedgerExport()}
 });
 debilLedgerInit();
+
+
+/* ===== debil: coach =====
+   Contextual, dismissible advice. Reads sim state, never writes it.
+   One tip at a time, long cooldown, off switch in settings. */
+const DEBIL_COACH_RULES=[
+ {id:'low-life',when:()=>state==='play'&&life<=3&&life>0,
+  text:'Life under 3s: kills feed the clock. Hunt the weakest soul.'},
+ {id:'no-keys',when:()=>state==='play'&&keys===0&&enemies.some(e=>!e.dead),
+  text:'No key held: clear the room, doors open from the side walls.'},
+ {id:'combo-hot',when:()=>state==='play'&&combo>=10,
+  text:'Combo hot: style rank is climbing. Do not trade hits now.'},
+ {id:'combo-cold',when:()=>state==='play'&&combo===0&&kills>5,
+  text:'Combo cold: weave through a red telegraph to restart it.'},
+ {id:'boss',when:()=>state==='play'&&!!boss,
+  text:'Boss in room: watch the windup, weave late, punish after.'},
+ {id:'rich',when:()=>state==='play'&&essence>=60,
+  text:'Essence 60+: roulette (E) is worth a pull before the boss.'},
+ {id:'hurt',when:()=>state==='play'&&P.hp<=1,
+  text:'One heart left: guard, dash out, let the pulse stagger them.'},
+ {id:'pickups',when:()=>state==='play'&&pickups.filter(p=>!p.got).length>=4,
+  text:'Pickups waiting: sweep the room before the next door.'},
+ {id:'deep',when:()=>state==='play'&&floorN>=4,
+  text:'Deep floor: essence first, glory second. Bank the run.'},
+ {id:'fresh',when:()=>state==='play'&&kills===0&&runTime>20,
+  text:'No kills yet: slash is tap/J, weave is K through red.'},
+];
+function debilCoachInit(){
+ if(!debilSettingGet('mega-coach')){
+  try{
+   if(localStorage.getItem('mega-coach')===null)
+    localStorage.setItem('mega-coach','1');
+  }catch(e){}
+ }
+ const el=document.createElement('div');
+ el.id='debilCoach';
+ el.style.cssText=[
+  'position:fixed','left:50%','bottom:64px','transform:translateX(-50%)',
+  'z-index:96','max-width:88vw','background:rgba(10,9,8,.88)',
+  'border-left:3px solid #c9a227','color:#ece3d0',
+  'font-family:monospace','font-size:12px','line-height:1.55',
+  'padding:7px 11px','opacity:0','transition:opacity .25s',
+  'pointer-events:none','text-align:center',
+ ].join(';');
+ document.body.appendChild(el);
+ const shown={};
+ let lastAt=0;
+ setInterval(()=>{
+  if(!debilSettingGet('mega-coach')||state!=='play'){
+   el.style.opacity='0';return;
+  }
+  const now=Date.now();
+  if(now-lastAt<14000)return;
+  for(const rule of DEBIL_COACH_RULES){
+   let hit=false;
+   try{hit=rule.when()}catch(e){}
+   if(hit&&(!shown[rule.id]||now-shown[rule.id]>90000)){
+    shown[rule.id]=now;lastAt=now;
+    el.textContent='COACH · '+rule.text;
+    el.style.opacity='1';
+    setTimeout(()=>{el.style.opacity='0'},5200);
+    break;
+   }
+  }
+ },900);
+}
+debilCoachInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
