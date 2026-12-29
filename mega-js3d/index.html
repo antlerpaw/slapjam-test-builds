@@ -2689,6 +2689,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    tr.props.obstacles.forEach(o=>kinds42.add(o.kind))}
   ok('rooms-42-types',rooms42&&kinds42.size>=25);
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilLowLifeInit',typeof debilLowLifeInit==='function');
   ok('debil-debilHelpInit',typeof debilHelpInit==='function');
   ok('debil-debilPadInit',typeof debilPadInit==='function');
   ok('debil-debilFullscreen',typeof debilFullscreen==='function');
@@ -3005,6 +3006,12 @@ function debilHelpInit(){const el=document.createElement('div');el.id='debilHelp
  el.style.display=el.style.display==='block'?'none':'block'}
  else if(e.key==='Escape'&&el.style.display==='block')el.style.display='none'})}
 debilHelpInit();
+function debilLowLifeInit(){const el=document.createElement('div');el.id='debilLowLife';
+ el.style.cssText='position:fixed;inset:0;z-index:97;pointer-events:none;opacity:0;transition:opacity .18s;box-shadow:inset 0 0 120px 40px rgba(200,16,46,.55)';
+ document.body.appendChild(el);
+ setInterval(()=>{const low=state==='play'&&life<=3&&life>0;
+ el.style.opacity=low?(0.55+0.45*Math.sin(performance.now()/140)).toFixed(2):'0'},90)}
+debilLowLifeInit();
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
