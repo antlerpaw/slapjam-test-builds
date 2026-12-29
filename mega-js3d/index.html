@@ -1750,9 +1750,10 @@ function hud(){x.clearRect(0,0,W,H);
      x.fillText('\u221e',b.cx,iy+24)}
     else calIcon(b.cx,iy,1.05);
     x.fillStyle='#fff';x.font='900 30px system-ui,sans-serif';
-    x.fillText(b.label,b.cx,b.cy+46);
+    x.fillText(b.label,b.cx,b.cy+(b.id==='daily'?28:46));
     if(b.id==='daily'){x.fillStyle='#ffd166';x.font='800 20px system-ui,sans-serif';
-     x.fillText(dailyKey()+(SAVE.daily[dailyKey()]?' BEST '+SAVE.daily[dailyKey()]:''),b.cx,b.cy+72)}}
+     const day=dailyKey();x.fillText(day,b.cx,b.cy+52);
+     if(SAVE.daily[day])x.fillText('BEST '+SAVE.daily[day],b.cx,b.cy+82)}}
    x.fillStyle='rgba(255,255,255,.65)';x.font='700 24px system-ui,sans-serif';
    /* tool progression row: sword+shield start, rest unlock */
    const trow=[['sword',1],['shield',1],['bomb',hasTool('bomb')],
@@ -2464,6 +2465,13 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   const pad=room.props.drums[0];P.x=pad.x;P.z=pad.z;P.y=0;joy.dx=0;joy.dy=0;step(3);
   ok('decem-drum',room.props.drums.length===5&&decemHits>0&&essence>0&&life>5);
   ok('daily-format',/^\d{4}-\d{2}-\d{2}$/.test(dailyKey()));
+  {const oldFillText=x.fillText,oldState=state,oldDaily=SAVE.daily,labels=[];
+   try{x.fillText=function(...a){labels.push(a)};state='title';SAVE.daily={};hud();
+    const day=dailyKey(),button=window.__menu.find(b=>b.id==='daily');
+    ok('daily-menu-date',!!button&&labels.some(a=>a[0]===day&&a[1]===button.cx&&a[2]>button.cy&&a[2]<button.cy+button.h/2)&&!labels.some(a=>String(a[0]).startsWith('BEST ')&&a[1]===button.cx));
+    SAVE.daily[day]=1234;labels.length=0;hud();
+    ok('daily-menu-best',labels.some(a=>a[0]===day&&a[1]===button.cx)&&labels.some(a=>a[0]==='BEST 1234'&&a[1]===button.cx));
+   }finally{x.fillText=oldFillText;state=oldState;SAVE.daily=oldDaily}}
   const wr=document.getElementById('wrap').getBoundingClientRect();ok('aspect-720x1280',Math.abs(wr.width/wr.height-720/1280)<0.01&&wr.width<=innerWidth+1&&wr.height<=innerHeight+1);
   state='how';press({x:360,y:1180});ok('how-back',state==='title');
   lives=3;score=8420;runTime=187;level=3;
