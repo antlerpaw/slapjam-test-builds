@@ -1936,7 +1936,7 @@ function permShopGrid(y0){window.__eshop=[];
    x.font='900 30px system-ui,sans-serif';x.textAlign='left';
    x.fillText(cost,cx+40,cy+58);x.textAlign='center'}})}
 function hud(){x.clearRect(0,0,W,H);
- if(state==='title'||state==='levels'||state==='eshop'||state==='how'||state==='ach'){
+ if(state==='title'||state==='levels'||state==='eshop'||state==='how'||state==='ach'||state==='credits'){
   x.fillStyle='rgba(16,6,30,.52)';x.fillRect(0,0,W,H);x.textAlign='center';
   if(state==='title'){
    sparkles(14,120,1180);
@@ -1955,13 +1955,14 @@ function hud(){x.clearRect(0,0,W,H);
     {id:'daily',cx:570,cy:776,w:196,h:128,label:'DAILY'},
     {id:'eshop',cx:360,cy:944,w:560,h:116,label:'\u221e UP'},
     {id:'how',cx:205,cy:514,w:300,h:50,label:'? HOW TO PLAY'},
-    {id:'ach',cx:520,cy:514,w:300,h:50,label:'* TROPHIES '+achCount()+'/12'}];
+    {id:'ach',cx:520,cy:514,w:300,h:50,label:'* TROPHIES '+achCount()+'/12'},
+    {id:'credits',cx:360,cy:1185,w:300,h:64,label:'CREDITS'}];
    window.__menu=mb;window.__nav=[];window.__passStrip=null;window.__featured=null;
    for(const b of mb){
     panel(b.cx,b.cy,b.w,b.h,32,b.id==='story'?'rgba(255,93,143,.95)':null,
      b.id==='story'?'#ffd166':'rgba(255,209,102,.7)');
     const iy=b.cy-26;
-    if(b.id==='how'||b.id==='ach'){x.fillStyle='#fff';x.font='900 28px system-ui,sans-serif';
+    if(b.id==='how'||b.id==='ach'||b.id==='credits'){x.fillStyle='#fff';x.font='900 28px system-ui,sans-serif';
      x.fillText(b.label,b.cx,b.cy+10);continue}
     if(b.id==='story'){x.fillStyle='#fff';x.beginPath();x.moveTo(b.cx-200,iy-30);
      x.lineTo(b.cx-200,iy+30);x.lineTo(b.cx-150,iy);x.closePath();x.fill();
@@ -1998,11 +1999,21 @@ function hud(){x.clearRect(0,0,W,H);
     x.fillStyle=tr[1]?'#ffd166':'rgba(255,255,255,.55)';
     x.font='900 17px system-ui,sans-serif';x.textAlign='center';
     x.fillText(tr[0]==='boom'?'BOOM':tr[0].toUpperCase(),cx,cy+56)});
-   /* credits authors labels: Osaka #2491 itch proof needs authors in game */
-   x.fillStyle='rgba(255,255,255,.8)';x.font='800 25px system-ui,sans-serif';
-   x.fillText('ANTLER & PAW LABS - SLAPJAM #4',360,1172);
-   x.fillStyle='rgba(255,255,255,.65)';x.font='700 23px system-ui,sans-serif';
-   x.fillText('pex & senis',360,1208);return}
+   return}
+  if(state==='credits'){sparkles(14,130,1100);
+   x.fillStyle='#ffd166';x.font='900 64px system-ui,sans-serif';
+   x.fillText('CREDITS',360,190);
+   panel(360,610,640,500,36,'rgba(30,14,52,.92)','rgba(255,209,102,.8)');
+   x.fillStyle='#fff';x.font='900 42px system-ui,sans-serif';
+   x.fillText('DIE AGAIN, SAINT',360,455);
+   x.fillStyle='#ffd166';x.font='900 32px system-ui,sans-serif';
+   x.fillText('A GAME BY',360,560);
+   x.fillStyle='#fff';x.font='900 46px system-ui,sans-serif';
+   x.fillText('antlerpaw',360,620);
+   x.fillStyle='rgba(255,255,255,.85)';x.font='800 36px system-ui,sans-serif';
+   x.fillText('pex & senis',360,690);
+   x.fillStyle='#fff';x.font='900 44px system-ui,sans-serif';
+   x.fillText('\u2039 BACK',360,1180);return}
   if(state==='how'){sparkles(14,130,1100);
    x.fillStyle='#ffd166';x.font='900 64px system-ui,sans-serif';
    x.fillText('HOW TO PLAY',360,190);
@@ -2376,9 +2387,10 @@ function press(p){
     else if(b.id==='daily')startRun('daily',3,false);
     else if(b.id==='how'){state='how';beep(740,.07)}
     else if(b.id==='ach'){state='ach';beep(740,.07)}
+    else if(b.id==='credits'){state='credits';beep(740,.07)}
     else if(b.id==='eshop'){state='eshop';permMsg='';beep(740,.07)}
     return}return}
- if(state==='how'||state==='ach'){if(p.y>1080)state='title';return}
+ if(state==='how'||state==='ach'||state==='credits'){if(p.y>1080)state='title';return}
  if(state==='levels'){
   for(const t of(window.__levels||[]))
    if(Math.abs(p.x-t.cx)<92&&Math.abs(p.y-t.cy)<92){
@@ -2442,13 +2454,14 @@ addEventListener('keydown',e=>{unlockAudio();const k=e.key.toLowerCase();keysDow
  if(state==='title'&&k==='h')state='how';
  if(state==='title'&&k==='a')state='ach';
  if((state==='how'||state==='ach')&&(k==='h'||k==='a'||k==='escape'))state='title';
+ if(state==='credits'&&k==='escape')state='title';
  if(state==='title'&&(k==='enter'||k===' '))press({x:360,y:612})});
 addEventListener('keyup',e=>keysDown[e.key.toLowerCase()]=false);
 /* demo / screenshot hooks */
 const qs=new URLSearchParams(location.search);
 let demo=qs.has('demo'),demoT=0,freeze=qs.has('freeze');
 if(qs.has('rich')){SAVE.owned['dress:violet']=1;SAVE.owned['bow:cyan']=1;SAVE.stock={shield:2,fever:1};SAVE.essenceBank=64;SAVE.perm={speed:2,slash:1,heart:1,shield:1,magnet:0,clock:1,combo:2,essence:1,dash:0};up=Object.assign({},SAVE.perm)}
-if(qs.get('screen')&&['title','levels','eshop','how','ach'].includes(qs.get('screen')))state=qs.get('screen');
+if(qs.get('screen')&&['title','levels','eshop','how','ach','credits'].includes(qs.get('screen')))state=qs.get('screen');
 if(qs.get('screen')==='win'){state='win';score=8420;lives=3;runTime=187;essence=42;level=3}
 if(qs.has('play')||demo){state='play';
  if(qs.get('mode')||qs.get('level'))startRun(qs.get('mode')||'story',
@@ -2757,6 +2770,16 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     ok('daily-menu-best',labels.some(a=>a[0]===day&&a[1]===button.cx)&&labels.some(a=>a[0]==='BEST 1234'&&a[1]===button.cx));
    }finally{x.fillText=oldFillText;state=oldState;SAVE.daily=oldDaily}}
   const wr=document.getElementById('wrap').getBoundingClientRect();ok('aspect-720x1280',Math.abs(wr.width/wr.height-720/1280)<0.01&&wr.width<=innerWidth+1&&wr.height<=innerHeight+1);
+  {const oldFillText=x.fillText,labels=[];
+   try{state='title';hud();const button=window.__menu.find(b=>b.id==='credits');
+    ok('credits-menu',!!button&&button.label==='CREDITS');
+    if(button)press({x:button.cx,y:button.cy});
+    ok('credits-open',state==='credits');
+    x.fillText=function(...a){labels.push(a)};hud();
+    ok('credits-content', ['CREDITS','DIE AGAIN, SAINT','A GAME BY','antlerpaw','pex & senis','\u2039 BACK'].every(label=>labels.some(a=>a[0]===label)));
+    press({x:360,y:600});ok('credits-stays-open',state==='credits');
+    press({x:360,y:1180});ok('credits-back',state==='title');
+   }finally{x.fillText=oldFillText;state='title'}}
   state='how';press({x:360,y:1180});ok('how-back',state==='title');
   lives=3;score=8420;runTime=187;level=3;
   ok('result-text',resultText().includes('DIE AGAIN, SAINT')&&resultText().includes('SAINT OF TEN SECONDS')&&resultText().includes('8420'));
