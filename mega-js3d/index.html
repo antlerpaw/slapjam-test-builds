@@ -3537,6 +3537,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilAtlasInit',typeof debilAtlasInit==='function');
   ok('debil-debilCodexInit',typeof debilCodexInit==='function');
   ok('debil-debilHeatInit',typeof debilHeatInit==='function');
   ok('debil-debilCompareInit',typeof debilCompareInit==='function');
@@ -5259,6 +5260,112 @@ function debilCodexPanel(){
  setTimeout(()=>search.focus(),30);
 }
 debilCodexInit();
+
+
+/* ===== debil: room atlas (Shift+F9) =====
+   Full floor map from live room data: kinds, seen state, secret
+   rooms only once discovered, player position, boss/shop/secret
+   markers, completion percentage. Read-only. */
+function debilAtlasInit(){
+ addEventListener('keydown',e=>{
+  if(e.key==='F9'&&e.shiftKey){
+   e.preventDefault();
+   debilAtlasPanel();
+  }
+ });
+ window.__DEBIL_ATLAS__={
+  get seen(){return rooms.filter(r=>r.on&&r.seen).length},
+  get total(){return rooms.filter(r=>r.on).length},
+ };
+}
+function debilAtlasKindGlyph(r){
+ if(r===room)return'◆';
+ switch(r.kind){
+  case 'boss':return'♛';
+  case 'shop':return'⚖';
+  case 'secret':return'✦';
+  case 'treasure':return'▣';
+  case 'start':return'⌂';
+  default:return r.seen?'·':'?';
+ }
+}
+function debilAtlasPanel(){
+ let panel=document.getElementById('debilAtlas');
+ if(panel){panel.remove();return}
+ panel=document.createElement('div');
+ panel.id='debilAtlas';
+ panel.style.cssText=[
+  'position:fixed','inset:7% 6%','z-index:123','overflow:auto',
+  'background:rgba(10,9,8,.97)','border:2px solid #ece3d0',
+  'color:#ece3d0','font-family:monospace','padding:18px 20px',
+ ].join(';');
+ const onRooms=rooms.filter(r=>r.on);
+ const seenRooms=onRooms.filter(r=>r.seen);
+ const pct=onRooms.length?
+  Math.round(seenRooms.length/onRooms.length*100):0;
+ const title=document.createElement('div');
+ title.textContent='ROOM ATLAS · floor '+floorN+' · '+
+  seenRooms.length+'/'+onRooms.length+' seen ('+pct+'%)';
+ title.style.cssText='font-size:15px;letter-spacing:.14em;color:#c9a227;margin-bottom:12px';
+ panel.appendChild(title);
+ const grid=document.createElement('div');
+ grid.style.cssText=[
+  'display:grid',
+  'grid-template-columns:repeat('+GW+',1fr)',
+  'gap:6px','max-width:520px','margin:0 auto',
+ ].join(';');
+ for(let gy=0;gy<GH;gy++){
+  for(let gx=0;gx<GW;gx++){
+   const r=at(gx,gy);
+   const cell=document.createElement('div');
+   const visible=r&&r.on&&(r.kind!=='secret'||r.seen);
+   cell.style.cssText=[
+    'aspect-ratio:1','display:flex','flex-direction:column',
+    'align-items:center','justify-content:center','gap:2px',
+    'border:1px solid '+(r===room?'#ffd23d':'rgba(236,227,208,.35)'),
+    'background:'+(!visible?'rgba(236,227,208,.03)':
+      r===room?'rgba(255,210,61,.18)':
+      r.seen?'rgba(236,227,208,.10)':'rgba(236,227,208,.04)'),
+    'font-size:20px','color:#ece3d0',
+   ].join(';');
+   if(visible){
+    const glyph=document.createElement('div');
+    glyph.textContent=debilAtlasKindGlyph(r);
+    cell.appendChild(glyph);
+    const label=document.createElement('div');
+    label.textContent=r.kind+(r.layout!==undefined?' #'+r.layout:'');
+    label.style.cssText='font-size:9px;letter-spacing:.06em;opacity:.8';
+    cell.appendChild(label);
+    cell.title='room '+gx+','+gy+' '+r.kind+
+     (r.seen?' seen':' unseen');
+   }else{
+    cell.textContent='';
+    cell.title='unknown';
+   }
+   grid.appendChild(cell);
+  }
+ }
+ panel.appendChild(grid);
+ const legend=document.createElement('div');
+ legend.style.cssText='margin-top:14px;font-size:12px;line-height:1.8;opacity:.9';
+ legend.textContent=[
+  '◆ you   ♛ boss   ⚖ shop   ✦ secret (once found)   ⌂ start',
+  '· seen fight room   ? unseen   blank = no room / hidden secret',
+  'keys held '+keys+' · small keys '+smallKeys+
+   ' · biome '+(biome.name||'')+' · SHIFT+F9 closes',
+ ].join('\n');
+ legend.style.whiteSpace='pre-wrap';
+ panel.appendChild(legend);
+ const kinds={};
+ onRooms.forEach(r=>{kinds[r.kind]=(kinds[r.kind]||0)+1});
+ const summary=document.createElement('div');
+ summary.style.cssText='margin-top:8px;font-size:12px;opacity:.75';
+ summary.textContent='floor composition: '+
+  Object.entries(kinds).map(([k,v])=>k+' x'+v).join(' · ');
+ panel.appendChild(summary);
+ document.body.appendChild(panel);
+}
+debilAtlasInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
