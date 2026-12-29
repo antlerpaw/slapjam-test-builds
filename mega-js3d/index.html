@@ -94,8 +94,26 @@ const GW=5,GH=5;let rooms=[],lockEdge=null;
 const at=(gx,gy)=>(gx<0||gy<0||gx>=GW||gy>=GH)?null:rooms[gy*GW+gx];
 const THEMES=[[0x34204f,0x3e2760,0x4a3566,0x6c4a8f,0x8f2d56],[0x1e3a34,0x275046,0x2f5d50,0x3fae8a,0x8f6a2d],
  [0x3a2440,0x472c4f,0x5d3566,0x9b4dff,0x2d6a8f],[0x40242a,0x4f2c34,0x663545,0xd93a4e,0x8f2d56],
- [0x243040,0x2c3c4f,0x355066,0x4db8ff,0x6a2d8f],[0x3d341f,0x4a4027,0x66552f,0xffd166,0x8f4a2d]];
-let theme=THEMES[0];
+ [0x243040,0x2c3c4f,0x355066,0x4db8ff,0x6a2d8f],[0x3d341f,0x4a4027,0x66552f,0xffd166,0x8f4a2d],
+ [0x4a2c44,0x5d3854,0x7a4a6c,0xff9ec4,0x8f2d56],[0x16283d,0x1d344d,0x27506b,0x2ec4a6,0x1d6a8f],
+ [0x453a24,0x574a2e,0x75633c,0xe0b45c,0x8f5a2d],[0x33141f,0x451b2b,0x5d2438,0xff3344,0x7a1428],
+ [0x1c1c3d,0x262652,0x35356b,0x8f9bff,0x4a2d8f],[0x4d3a2c,0x5f4a38,0x7d6248,0xffd9a0,0xff8fab]];
+/* HUGE scope: 12 biomes, one per level. Weather + a real rule each:
+   es=foe speed, rose=essence mul, killT=clock per kill, pspd=hero speed, dash=dash cd mul */
+const BIOMES=[
+ {name:'ROSE TEMPLE',desc:'petals, balanced',weather:'petal',whex:0xff9ec4,es:1,rose:1,killT:.4,pspd:1,dash:1},
+ {name:'MOSS GARDEN',desc:'rain, foes slow',weather:'rain',whex:0x7be4c8,es:.85,rose:1,killT:.4,pspd:1,dash:1},
+ {name:'VIOLET VOID',desc:'stars, dash fast',weather:'star',whex:0xb388ff,es:1,rose:1,killT:.4,pspd:1,dash:.6},
+ {name:'EMBER COURT',desc:'embers, kill +time',weather:'ember',whex:0xff8833,es:1.05,rose:1,killT:.7,pspd:1,dash:1},
+ {name:'FROST CHAPEL',desc:'snow, all slow',weather:'snow',whex:0xdff4ff,es:.75,rose:1,killT:.4,pspd:.92,dash:1},
+ {name:'GILDED HALL',desc:'sparkle, rose x2',weather:'sparkle',whex:0xffd166,es:1,rose:2,killT:.4,pspd:1,dash:1},
+ {name:'SAKURA DAWN',desc:'petals, hero fast',weather:'petal',whex:0xffb7d5,es:1,rose:1,killT:.4,pspd:1.12,dash:1},
+ {name:'ABYSSAL DEEP',desc:'bubbles, rose rich',weather:'rain',whex:0x4dd8ff,es:1.1,rose:1.5,killT:.4,pspd:1,dash:1},
+ {name:'SAND CLOCK',desc:'sand, kill +time',weather:'sand',whex:0xe0b45c,es:1,rose:1,killT:.6,pspd:1,dash:1},
+ {name:'BLOOD MOON',desc:'rose x2, foes fast',weather:'ember',whex:0xff3344,es:1.18,rose:2,killT:.4,pspd:1,dash:1},
+ {name:'STARFALL',desc:'stars, dash + speed',weather:'star',whex:0xffe14d,es:1.05,rose:1,killT:.4,pspd:1.08,dash:.5},
+ {name:'SAINT DAWN',desc:'final dawn, all gifts',weather:'sparkle',whex:0xffffff,es:.9,rose:2,killT:.6,pspd:1.05,dash:.8}];
+let theme=THEMES[0],biome=BIOMES[0];let mode='story';
 function genDungeon(sd,lvl){seed=sd>>>0||11;rooms=[];
  for(let gy=0;gy<GH;gy++)for(let gx=0;gx<GW;gx++)rooms.push({gx,gy,on:false,seen:false,cleared:false,kind:'fight'});
  let gx=2,gy=4;for(let i=0;i<70;i++){at(gx,gy).on=true;
@@ -114,7 +132,8 @@ function genDungeon(sd,lvl){seed=sd>>>0||11;rooms=[];
  const fights=rooms.filter(r=>r.on&&r.kind==='fight');
  if(fights[0])fights[0].layout=8; /* DECEM rose-drum room always in dungeon */
  if(fights[1])fights[1].layout=9; /* spiral room */
- theme=THEMES[(lvl-1)%THEMES.length]}
+ const biomeIdx=(typeof mode!=='undefined'&&mode==='daily')?seed%12:(lvl-1)%12;
+ biome=BIOMES[biomeIdx];theme=THEMES[biomeIdx]}
 genDungeon(11,1);
 const RX=4.4,RZ=5.6; /* room half extents, world units */
 let state='title',t=0,life=10,lives=1,keys=0,essence=0,combo=0,comboT=0,score=0,shake=0;
@@ -122,10 +141,11 @@ let room=at(2,4),enemies=[],pickups=[],parts=[],orbs=[],ghost=[],ghostRec=[],gho
 let slashFx=0,slashDir=0,dashCd=0,slashCd=0,invuln=0,boss=null;
 let up={speed:0,slash:0,heart:0,shield:0,magnet:0,clock:0,combo:0,essence:0,dash:0};
 let shield=0,magnetT=0,slowT=0,hitstop=0,toast=null,levelMsg='',spikes=[],dashReward=false,spikeCd=0;
-let mode='story',level=1,floorN=1,ng=false,kills=0,deaths=0,perfects=0,giftsGot=0;
+let level=1,floorN=1,ng=false,kills=0,deaths=0,perfects=0,giftsGot=0;
 let runTime=0,feverT=0,maxLife=10,relics=[],achToast=null,cardChoices=[],copyMsgT=0;
 let smallKeys=0,arrows=0,bombs=0,blocking=false,blockHeld=false,shieldPtr=-1;
 let ghostDmgT=0,decemHits=0;
+let fam={x:1.2,z:3.6,face:0,cd:1.2,bites:0}; /* MOCHI cat familiar */
 let projs=[],placedBombs=[],hook=null,hookCd=0,bombCd=0,bowCd=0,boomCd=0;
 let unlockedDoors=new Set();
 let SAVE={best:0,unlocked:1,cleared:{},ng:false,ach:{},daily:{},arcadeBest:0,wins:0,owned:{},equip:{dress:'rose',bow:'gold',ears:'pink',trail:'gold'},stock:{}};
@@ -324,6 +344,7 @@ function die(){lives++;deaths++;ghost=ghostRec.slice();ghostRec=[];life=maxLife;
  cardChoices=CARD_POOL.slice().sort(()=>rnd()-.5).slice(0,3);
  burst(P.x,1,P.z,0xffd166,26,4);beep(140,.35,'sawtooth');state='card';unlock('first-death')}
 function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
+ fam.x=1.2;fam.z=4.4;fam.cd=Math.min(fam.cd,1);
  if(hasTool('bow'))arrows=Math.max(arrows,6);if(hasTool('bomb'))bombs=Math.max(bombs,3);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
@@ -352,13 +373,14 @@ function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;
  if(mode==='daily'){const k=dailyKey();sd=[...k].reduce((a,c)=>a*31+c.charCodeAt(0),7)}
  if(mode==='arcade')sd=(Date.now()%100000)+floorN*131;
  genDungeon(sd,level);room=at(2,4);spawnRoom(room);state='play';paused=false;
- toast={kind:'heart',t:2.4,label:nextTool()?'SWORD+SHIELD - find '+TOOL_INFO[nextTool()][0]:'ALL TOOLS UNLOCKED'};
+ fam={x:P.x+1.2,z:P.z+.8,face:0,cd:1.2,bites:0};
+ toast={kind:'rose',t:2.8,label:biome.name+' - '+biome.desc};
  beep(660,.15,'triangle')}
 function nextFloor(){floorN++;level=Math.min(12,level+1);keys=0;life=maxLife;
  if(hasTool('bow'))arrows=Math.max(arrows,8);if(hasTool('bomb'))bombs=Math.max(bombs,4);unlockedDoors=new Set();
  P.hp=Math.min(P.maxhp,P.hp+2);P.x=0;P.z=3.8;P.face=Math.PI;ghost=[];ghostRec=[];
  genDungeon((Date.now()%100000)+floorN*977,level);room=at(2,4);spawnRoom(room);
- state='play';toast={kind:'star',t:1.6};addScore(1000);
+ state='play';toast={kind:'rose',t:2.8,label:biome.name+' - '+biome.desc};addScore(1000);
  if(floorN>=3)unlock('arcade3');beep(1046,.3,'triangle')}
 function rankName(){return lives<=2?'DAWN BREAKER':lives<=4?'SAINT OF TEN SECONDS':lives<=7?'TEMPLE THIEF':lives<=11?'GHOST RUNNER':'FIRST DEATH'}
 function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
@@ -391,7 +413,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;e.hp-=n;e.flash=.15;
  burst(e.x,1,e.z,0xff5d8f,10,3.4);hitstop=Math.max(hitstop,.04);
  shake=Math.max(shake,.07);
  if(e.hp<=0){e.dead=true;kills++;if(kills>=10)unlock('kills10');
-  if(kills>=50)unlock('kills50');essence+=((e.boss?20:2)+up.essence)*pulseMul();life=Math.min(maxLife,life+.4); /* kill stretches the clock */
+  if(kills>=50)unlock('kills50');essence+=Math.round(((e.boss?20:2)+up.essence)*pulseMul()*biome.rose);life=Math.min(maxLife,life+biome.killT); /* kill stretches the clock */
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
@@ -481,7 +503,7 @@ function slash(){if(slashCd>0||state!=='play')return;slashCd=.34;slashFx=.3;beep
  for(const p of room.props.pots){const dx=p.x-P.x,dz=p.z-P.z,d=Math.hypot(dx,dz);
   if(d<2&&(dx*fx+dz*fz)/(d||1)>0.2)breakPot(p)}
  checkClear()}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=Math.max(.35,.9-up.dash*.12);dashReward=false;invuln=Math.max(invuln,.34);
+function dash(){if(dashCd>0||state!=='play')return;dashCd=Math.max(.2,(.9-up.dash*.12)*biome.dash);dashReward=false;invuln=Math.max(invuln,.34);
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
  P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;beep(420,.1,'sine');
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
@@ -531,7 +553,7 @@ function update(dt){t+=dt;
  let mx=joy.dx,my=joy.dy;
  if(keysDown.a)mx-=1;if(keysDown.d)mx+=1;if(keysDown.w)my-=1;if(keysDown.s)my+=1;
  const ml=Math.hypot(mx,my);if(ml>1){mx/=ml;my/=ml}
- const sp=(4.7+up.speed*.55+(relics.includes('paw')?.7:0))*(feverT>0?1.22:1)*(blocking?.42:1)*(hook&&hook.phase==='pull'?0:1);
+ const sp=(4.7+up.speed*.55+(relics.includes('paw')?.7:0))*biome.pspd*(feverT>0?1.22:1)*(blocking?.42:1)*(hook&&hook.phase==='pull'?0:1);
  P.vx=lerp(P.vx,mx*sp,1-Math.pow(.0001,dt));P.vz=lerp(P.vz,my*sp,1-Math.pow(.0001,dt));
  P.moving=clamp(Math.hypot(P.vx,P.vz)/sp,0,1.4);
  if(ml>.18&&!blocking&&!(hook&&hook.phase==='pull'))P.face=Math.atan2(mx,my);
@@ -566,6 +588,18 @@ function update(dt){t+=dt;
   if(d<.62&&d>0){P.x=p.x+dx/d*.62;P.z=p.z+dz/d*.62}}
  for(const ob of room.props.obstacles){const dx=P.x-ob.x,dz=P.z-ob.z,d=Math.hypot(dx,dz);
   if(d<ob.r+.42&&d>0){P.x=ob.x+dx/d*(ob.r+.42);P.z=ob.z+dz/d*(ob.r+.42)}}
+ /* MOCHI familiar: orbits you, pounces + bites a foe every 2.2s */
+ fam.cd-=dt;
+ {const tx=P.x+Math.sin(t*.9+2.2)*1.5,tz=P.z+Math.cos(t*.9+2.2)*1.5;
+  fam.x=lerp(fam.x,tx,1-Math.pow(.001,dt));fam.z=lerp(fam.z,tz,1-Math.pow(.001,dt));
+  fam.face=Math.atan2(P.x-fam.x,P.z-fam.z);
+  if(fam.cd<=0){let near=null,nd=3.8;
+   for(const e of enemies){if(e.mimic&&!e.awake)continue;
+    const d=Math.hypot(e.x-P.x,e.z-P.z);if(d<nd){nd=d;near=e}}
+   if(near){fam.cd=2.2;fam.bites++;fam.x=near.x+.55;fam.z=near.z+.55;
+    fam.face=Math.atan2(near.x-fam.x,near.z-fam.z);
+    burst(near.x,1,near.z,0xffffff,12,3);beep(880,.09,'square');
+    damageEnemy(near,1,(near.x-P.x)*1.6,(near.z-P.z)*1.6)}}}
  /* ghost of last life fights beside you */
  ghostDmgT-=dt;
  if(ghost.length&&ghostDmgT<=0){const g=ghost[Math.floor((t*11)%ghost.length)];
@@ -675,7 +709,7 @@ function update(dt){t+=dt;
    if(sd>0&&sd<e.r+o.r+.15){e.x+=sx/sd*dt*1.6;e.z+=sz/sd*dt*1.6}}
   for(const ob of room.props.obstacles){const ox=e.x-ob.x,oz=e.z-ob.z,od=Math.hypot(ox,oz);
    if(od>0&&od<ob.r+e.r){e.x=ob.x+ox/od*(ob.r+e.r);e.z=ob.z+oz/od*(ob.r+e.r)}}
-  const spd=e.wisp?1.45:e.brute?.62:1;
+  const spd=(e.wisp?1.45:e.brute?.62:1)*biome.es;
   e.x=clamp(e.x+e.vx*spd*dt,-RX+.6,RX-.6);e.z=clamp(e.z+e.vz*spd*dt,-RZ+.6,RZ-.6);
   if(d<e.r+.45){P.x=clamp(P.x+dx/d*dt*3.2,-RX+.4,RX-.4);P.z=clamp(P.z+dz/d*dt*3.2,-RZ+.4,RZ-.4)}
   if(d<e.r+.42)hurt(1,e.x,e.z)}
@@ -1035,6 +1069,28 @@ function scene(){V=[];
   box(bx,1+P.y,bz,.78,1.05,.14,0x4db8ff,P.face);
   box(bx,1+P.y,bz,.56,.82,.18,0xdff4ff,P.face);
   sph(bx+Math.sin(P.face)*.12,1.12+P.y,bz+Math.cos(P.face)*.12,.16,0xffd166)}
+ /* biome weather: falling petals/rain/snow/embers/sand/stars over the room */
+ for(let i=0;i<38;i++){const fall=(t*(.55+(i%5)*.14)+i*1.37)%4.6;
+  const wx=((i*73)%88)/10-4.4+Math.sin(t*1.3+i)*.32,wy=4.6-fall,wz=((i*41)%110)/10-5.5;
+  const w=biome.weather;
+  if(w==='rain')box(wx,wy,wz,.05,.42,.05,biome.whex,0,.25,.8);
+  else if(w==='petal')box(wx,wy,wz,.2,.05,.15,biome.whex,t*2+i,0,.9);
+  else if(w==='snow')sph(wx,wy,wz,.09,biome.whex,1,.95);
+  else if(w==='ember')box(wx,wy,wz,.11,.11,.11,biome.whex,t*6+i,0,.95);
+  else if(w==='sand')box(wx,wy,wz,.16,.05,.05,biome.whex,0,.5,.8);
+  else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
+ /* MOCHI cat familiar, 3D */
+ if(state==='play'||state==='title'){const fb=Math.abs(Math.sin(t*9))*.07;
+  sph(fam.x,.5+fb,fam.z,.44,0xfff6ff,.82);
+  sph(fam.x+Math.sin(fam.face)*.38,.82+fb,fam.z+Math.cos(fam.face)*.38,.33,0xffffff,.92);
+  for(const sd of[-1,1])cone(fam.x+Math.sin(fam.face)*.38+Math.cos(fam.face)*.2*sd,
+   1.22+fb,fam.z+Math.cos(fam.face)*.38-Math.sin(fam.face)*.2*sd,.16,.38,0xff5d8f,fam.face,0,1,5);
+  for(let i=0;i<3;i++)box(fam.x-Math.sin(fam.face)*(.34+i*.16),
+   .5+fb+i*.17,fam.z-Math.cos(fam.face)*(.34+i*.16),.13,.13,.13,
+   i===2?0xff8fab:0xfff6ff,t*4);
+  sph(fam.x+Math.sin(fam.face)*.52,.5+fb,fam.z+Math.cos(fam.face)*.52,.1,0xffd166);
+  for(const sd of[-1,1])box(fam.x+Math.sin(fam.face)*.53+Math.cos(fam.face)*.1*sd,
+   .72+fb,fam.z+Math.cos(fam.face)*.53-Math.sin(fam.face)*.1*sd,.07,.1,.05,0x241428,fam.face)}
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.09,.04,.16,1);
@@ -1257,8 +1313,10 @@ function hud(){x.clearRect(0,0,W,H);
     ['TOOLS UNLOCK','bomb, boomerang, bow, hookshot'],
     ['DECEM DRUM','step on the lit gold pad on beat'],
     ['DEATH = CARDS','pick 1 of 3, upgrades stay forever'],
+    ['MOCHI CAT','your familiar bites foes for you'],
+    ['12 BIOMES','each level: new weather, new rule'],
     ['GOAL','clear rooms, beat the SAINT boss']];
-   lines.forEach((L,i)=>{const ly=318+i*82;
+   lines.forEach((L,i)=>{const ly=292+i*68;
     x.fillStyle='#ffd166';x.font='900 34px system-ui,sans-serif';
     x.fillText(L[0],360,ly);
     x.fillStyle='rgba(255,255,255,.8)';x.font='700 26px system-ui,sans-serif';
@@ -1294,7 +1352,8 @@ function hud(){x.clearRect(0,0,W,H);
     x.fillStyle=open?'rgba(255,93,143,.9)':'rgba(70,55,95,.85)';
     x.beginPath();x.roundRect(cx-82,cy-82,164,164,30);x.fill();
     x.strokeStyle='#ffd166';x.lineWidth=4;x.stroke();
-    if(open){x.fillStyle='#fff';x.font='900 72px system-ui,sans-serif';x.fillText(lv,cx,cy+16);
+    if(open){x.fillStyle='#fff';x.font='900 64px system-ui,sans-serif';x.fillText(lv,cx,cy+6);
+     x.font='900 20px system-ui,sans-serif';x.fillText(BIOMES[lv-1].name,cx,cy+52);
      if(SAVE.cleared[lv])starIcon(cx+52,cy-52,.75)}
     else{lockIcon(cx,cy-14,1.1);x.fillStyle='rgba(255,255,255,.75)';x.font='900 34px system-ui,sans-serif';x.fillText(lv,cx,cy+58)}}
    window.__levels=tiles;if(levelMsg){x.fillStyle='#ffd166';x.font='900 32px system-ui,sans-serif';x.fillText(levelMsg,360,1128)}
@@ -1728,6 +1787,13 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('buttons-clean-tools',vb.length===8&&vb.filter(b=>TOOL_ORDER.includes(b.id)).every(b=>b.r===35&&b.y===936));
   joy.on=true;joy.id=77;joy.dx=1;shieldPtr=77;blockHeld=true;endJoy({pointerId:77});
   ok('pointercapture-endjoy',!joy.on&&joy.dx===0&&!blockHeld&&shieldPtr===-1&&typeof hc.setPointerCapture==='function');
+  ok('biomes-12',BIOMES.length===12&&THEMES.length===12&&new Set(BIOMES.map(b=>b.name)).size===12);
+  startRun('story',6,false);life=9;maxLife=10;
+  ok('biome-rule',biome.name==='GILDED HALL'&&biome.rose===2);
+  enemies=[];room.cleared=false;P.x=0;P.z=1;invuln=9;
+  enemies.push({x:0,z:-.5,r:.5,hp:5,vx:0,vz:0,ph:0,cd:9,flash:0,tele:0});
+  fam.cd=0;const fhp=enemies[0].hp;step(3);
+  ok('familiar-bite',fam.bites>0&&enemies[0]&&enemies[0].hp<fhp);
  }catch(err){R.push('EXC:'+err.message)}
  document.title='TEST '+R.join(' ');
  const dv=document.createElement('div');dv.id='testout';
@@ -1736,7 +1802,7 @@ window.__game={get state(){return state},get room(){return room.kind},
  get enemies(){return enemies.length},get life(){return life},
  get mode(){return mode},get level(){return level},get score(){return score},
  get bossPhase(){return boss?boss.phase||1:0},get bossPhase(){return boss?boss.phase||1:0},get equip(){return SAVE.equip},get equip(){return SAVE.equip},get perm(){return SAVE.perm},get essenceBank(){return SAVE.essenceBank},get cardPhase(){return cardPhase},
- get tools(){return SAVE.tools},get visibleBtns(){return visibleBtns().map(b=>b.id)},get layout(){return room.layout},get decemHits(){return decemHits},get drums(){return room.props&&room.props.drums?room.props.drums.length:0},get shopItems(){return pickups.filter(p=>p.kind==='shopitem').length},get smallKeys(){return smallKeys},get arrows(){return arrows},get bombs(){return bombs},get blocking(){return blocking},
+ get tools(){return SAVE.tools},get visibleBtns(){return visibleBtns().map(b=>b.id)},get layout(){return room.layout},get biome(){return biome.name},get famBites(){return fam.bites},get decemHits(){return decemHits},get drums(){return room.props&&room.props.drums?room.props.drums.length:0},get shopItems(){return pickups.filter(p=>p.kind==='shopitem').length},get smallKeys(){return smallKeys},get arrows(){return arrows},get bombs(){return bombs},get blocking(){return blocking},
  get solved(){return room.props?room.props.solved:false},
  startRun,win,die,dailyKey,resultText,rankName,copyResult,achCount,hookshot,placeBomb,throwBoom,shootBow,buyPerm,gainPerm,permCost,buyShop,unlockTool,hasTool};
 let last=performance.now();
