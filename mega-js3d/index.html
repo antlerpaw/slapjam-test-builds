@@ -2689,6 +2689,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    tr.props.obstacles.forEach(o=>kinds42.add(o.kind))}
   ok('rooms-42-types',rooms42&&kinds42.size>=25);
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilTouchInit',typeof debilTouchInit==='function');
   ok('debil-debilComboInit',typeof debilComboInit==='function');
   ok('debil-debilEssenceInit',typeof debilEssenceInit==='function');
   ok('debil-debilWakeInit',typeof debilWakeInit==='function');
@@ -3028,6 +3029,13 @@ function debilComboInit(){let seen='D';
  setInterval(()=>{if(state!=='play')return;const r=styleRank();
  if(r!==seen){if(combo>=3)debilToast('STYLE '+r+' · x'+combo);seen=r}},300)}
 debilComboInit();
+function debilTouchInit(){let on=false;try{on=localStorage.getItem('mega-bigtouch')==='1'}catch(e){}
+ const apply=()=>{document.body.style.setProperty('--debil-touch',on?'1.25':'1');
+ document.querySelectorAll('button').forEach(b=>{b.style.minHeight=on?'56px':'';b.style.minWidth=on?'56px':''})};
+ apply();addEventListener('keydown',e=>{if(e.key==='F9'){e.preventDefault();on=!on;
+ try{localStorage.setItem('mega-bigtouch',on?'1':'0')}catch(err){}apply();
+ debilToast('TOUCH TARGETS '+(on?'LARGE':'NORMAL')+' · F9')}})}
+debilTouchInit();
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
