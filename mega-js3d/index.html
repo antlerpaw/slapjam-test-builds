@@ -251,6 +251,7 @@ const REDUCED_MOTION=typeof matchMedia==='function'&&matchMedia('(prefers-reduce
 function shakeScale(reduced){return reduced?.2:1}
 function lowTimeTick(prev,now){return now>0&&now<=3&&Math.ceil(now)<Math.ceil(prev)}
 function hpPips(hp,maxhp){return hp>=maxhp?0:Math.max(1,Math.min(8,Math.ceil(hp)))}
+function nearPickupLabel(){if(state!=='play'||room.kind==='shop')return null;let bestPk=null,bd=1.7;for(const pk of pickups){if(pk.got||pk.kind==='shopitem')continue;const d=Math.hypot(pk.x-P.x,pk.z-P.z);if(d<bd){bd=d;bestPk=pk}}return bestPk?rewardLabel(bestPk):null}
 function save(){try{localStorage.setItem('das3d-save-v2',JSON.stringify(SAVE))}catch(e){}}
 SAVE.owned=SAVE.owned||{};SAVE.stock=SAVE.stock||{};
 SAVE.perm=Object.assign({speed:0,slash:0,heart:0,shield:0,magnet:0,clock:0,combo:0,essence:0,dash:0,mochi:0,ghost:0,luck:0,armor:0,thorns:0},SAVE.perm||{});
@@ -1929,7 +1930,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(toast.kind==='slash')swordIcon(tx,ty,.85);
   else boltIcon(tx,ty,.85)}
  const bottomLabel=achToast?achToast.name:
-  (toast&&toast.label&&!(state==='play'&&room.kind==='shop'))?toast.label:null;
+  (toast&&toast.label&&!(state==='play'&&room.kind==='shop'))?toast.label:nearPickupLabel();
  if(bottomLabel){x.font='900 26px system-ui,sans-serif';
   const tw=x.measureText(bottomLabel).width+(achToast?44:0);
   const lw=Math.min(356,tw+52),fs=tw>lw-52?Math.max(18,26*(lw-52)/tw):26;
@@ -2479,6 +2480,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   state='play';paused=false;window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));const escP=paused;window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));ok('debil-escape-pause',escP===true&&paused===false);
   ok('debil-lowtime-tick',lowTimeTick(3.01,2.99)&&lowTimeTick(1.01,.99)&&!lowTimeTick(5.01,4.99)&&!lowTimeTick(2.5,2.4));
   ok('debil-hp-pips',hpPips(5,5)===0&&hpPips(2,5)===2&&hpPips(20,30)===8&&guardian.toString().includes('hpPips(e.hp'));
+  {const pk0=pickups;state='play';pickups=[{x:P.x,z:P.z,kind:'gift',fx:'heart'}];const nl=nearPickupLabel();pickups=pk0;ok('debil-near-pickup-label',!!nl&&nl.includes('HEART'))}
   ok('hud-clean',HUD.barH<=72&&HUD.mapCell<=22&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
  }catch(err){R.push('EXC:'+err.message)}
