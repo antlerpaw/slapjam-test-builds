@@ -3353,6 +3353,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilDrillsInit',typeof debilDrillsInit==='function');
   ok('debil-debilRecapInit',typeof debilRecapInit==='function');
   ok('debil-debilBackupInit',typeof debilBackupInit==='function');
   ok('debil-debilQuestsInit',typeof debilQuestsInit==='function');
@@ -4630,6 +4631,98 @@ function debilRecapInit(){
  },400);
 }
 debilRecapInit();
+
+
+/* ===== debil: practice drills (Shift+F6) =====
+   Short focused exercises observed from live play: weave timing,
+   combo holding, kill pace. Pick one, it watches and grades you
+   without touching the sim or the run. */
+const DEBIL_DRILLS=[
+ {id:'weave',label:'Weave timing',goal:5,unit:'perfect weaves',
+  get:()=>perfects,base:()=>perfects,
+  text:'Dodge INTO red telegraphs at the last moment.'},
+ {id:'combo',label:'Combo hold',goal:20,unit:'peak combo',
+  get:()=>combo,base:()=>0,
+  text:'Build x20 without trading a hit.'},
+ {id:'pace',label:'Kill pace',goal:25,unit:'kills',
+  get:()=>kills,base:()=>kills,
+  text:'25 kills, clock be damned. Hunt packs.'},
+ {id:'rich',label:'Essence discipline',goal:100,unit:'essence held',
+  get:()=>essence,base:()=>0,
+  text:'Hold 100 essence without spending.'},
+ {id:'untouched',label:'Untouched floor',goal:1,unit:'floor cleared clean',
+  get:()=>floorN,base:()=>floorN,
+  text:'Reach the next floor without a death this drill.'},
+];
+function debilDrillsInit(){
+ let active=null,base=0,deathsAtStart=0;
+ const el=document.createElement('div');
+ el.id='debilDrill';
+ el.style.cssText=[
+  'position:fixed','left:50%','top:76px','transform:translateX(-50%)',
+  'z-index:95','background:rgba(10,9,8,.88)','border:1px solid #9aa04a',
+  'color:#ece3d0','font-family:monospace','font-size:12px',
+  'letter-spacing:.06em','padding:5px 10px','pointer-events:none',
+  'display:none','text-align:center',
+ ].join(';');
+ document.body.appendChild(el);
+ const start=drill=>{
+  active=drill;base=drill.base();deathsAtStart=deaths;
+  el.style.display='block';
+  debilToast('DRILL · '+drill.label.toUpperCase());
+ };
+ const finish=ok=>{
+  debilToast(ok?'DRILL COMPLETE · '+active.label.toUpperCase()
+             :'DRILL FAILED · '+active.label.toUpperCase());
+  if(window.__DEBIL_ANNOUNCE__)
+   window.__DEBIL_ANNOUNCE__((ok?'Drill complete: ':'Drill failed: ')+active.label);
+  active=null;el.style.display='none';
+ };
+ setInterval(()=>{
+  if(!active)return;
+  if(active.id==='untouched'&&deaths>deathsAtStart){finish(false);return}
+  let v=0;try{v=active.get()-base}catch(e){}
+  if(active.id==='combo'||active.id==='rich')v=active.get();
+  el.textContent='DRILL '+active.label+' '+Math.min(v,active.goal)+
+   '/'+active.goal+' '+active.unit;
+  if(v>=active.goal)finish(true);
+ },350);
+ addEventListener('keydown',e=>{
+  if(e.key==='F6'&&e.shiftKey){
+   e.preventDefault();
+   let panel=document.getElementById('debilDrills');
+   if(panel){panel.remove();return}
+   panel=document.createElement('div');
+   panel.id='debilDrills';
+   panel.style.cssText=[
+    'position:fixed','inset:10% 7%','z-index:121','overflow:auto',
+    'background:rgba(10,9,8,.97)','border:2px solid #9aa04a',
+    'color:#ece3d0','font-family:monospace','padding:20px 22px',
+   ].join(';');
+   const title=document.createElement('div');
+   title.textContent='PRACTICE DRILLS · SHIFT+F6 closes';
+   title.style.cssText='font-size:15px;letter-spacing:.14em;color:#9aa04a;margin-bottom:12px';
+   panel.appendChild(title);
+   DEBIL_DRILLS.forEach(d=>{
+    const row=document.createElement('button');
+    row.type='button';
+    row.textContent=d.label+' — '+d.goal+' '+d.unit+'. '+d.text;
+    row.style.cssText=[
+     'display:block','width:100%','text-align:left','margin:7px 0',
+     'padding:11px 13px','background:rgba(236,227,208,.06)',
+     'border:1px solid rgba(236,227,208,.45)','color:#ece3d0',
+     'font-family:monospace','font-size:13px','line-height:1.55',
+     'cursor:pointer',
+    ].join(';');
+    row.onclick=()=>{panel.remove();start(d)};
+    panel.appendChild(row);
+   });
+   document.body.appendChild(panel);
+  }
+ });
+ window.__DEBIL_DRILLS__={get active(){return active?active.id:null}};
+}
+debilDrillsInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
