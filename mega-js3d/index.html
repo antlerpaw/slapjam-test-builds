@@ -242,6 +242,7 @@ let tutorialTime=0,deathLine=DEATH_LINES[0],winLine=WIN_LINES[0];
 function finishTutorial(){if(!SAVE.tutorialDone){SAVE.tutorialDone=true;save()}tutorialTime=0}
 const LORE=['THE SAINT DIES EVERY 10 SECONDS.', 'RELICS REMAIN. THE GHOST SHOWS THE WAY.'];
 function bestRank(n){return n>=10000?'SAINT DECEM':n>=5000?'RELIC RUNNER':n>=1000?'ACOLYTE':'MAYFLY'}
+function bestLabel(n){return 'BEST '+n+' - '+bestRank(n)}
 function timerColor(value,maximum){const ratio=clamp(value/maximum,0,1);return ratio>.6?'#2ec4a6':ratio>.2?'#ffd166':'#ff3344'}
 function timerPulse(value,time){return value<=2?28+Math.sin(time*10)*2.5:28}
 function save(){try{localStorage.setItem('das3d-save-v2',JSON.stringify(SAVE))}catch(e){}}
@@ -1696,7 +1697,7 @@ function hud(){x.clearRect(0,0,W,H);
    x.fillStyle='rgba(255,255,255,.82)';x.font='800 22px system-ui,sans-serif';
    LORE.forEach((line,i)=>x.fillText(line,360,132+i*29));
    x.fillStyle='#ffd166';x.font='900 22px system-ui,sans-serif';
-   x.fillText('BEST '+best+' - '+bestRank(best),360,205);
+   x.fillText(bestLabel(best),360,205);
    x.fillStyle='#fff';x.font='900 76px system-ui,sans-serif';x.fillText('DIE AGAIN,',360,250);
    x.fillStyle='#ffd166';x.font='900 124px system-ui,sans-serif';x.fillText('SAINT',360,372);
    pill(360,452,560,62);skullIcon(128,452,.9,'#fff');clockIcon(184,452,.85);
@@ -2026,7 +2027,7 @@ function hud(){x.clearRect(0,0,W,H);
   x.fillText(grade,360,898);
   roseIcon(300,956,1);x.fillStyle='#ff8fab';x.font='900 38px system-ui,sans-serif';x.fillText('+'+essence,392,970);
   x.fillStyle='#ffd166';x.font='900 36px system-ui,sans-serif';x.fillText(rankName(),360,1005);
-  x.font='900 24px system-ui,sans-serif';x.fillText('BEST '+best+' - '+bestRank(best),360,1040);
+  x.font='900 24px system-ui,sans-serif';x.fillText(bestLabel(best),360,1040);
   const wb=[{id:'next',cx:185,cy:1110,label:mode==='story'&&level<12?'NEXT LEVEL':'AGAIN'},
    {id:'menu',cx:535,cy:1110,label:'MENU'},
    {id:'copy',cx:360,cy:1224,label:copyMsgT>0?'COPIED!':'COPY RESULT'}];window.__win=wb;
@@ -2260,9 +2261,15 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('lore-lines',LORE.length===2&&LORE[0].includes('10 SECONDS')&&LORE[1].includes('RELICS')&&LORE[1].includes('GHOST'));
   ok('best-rank-thresholds',bestRank(0)==='MAYFLY'&&bestRank(1000)==='ACOLYTE'&&bestRank(5000)==='RELIC RUNNER'&&bestRank(10000)==='SAINT DECEM');
   ok('best-rank-saved-score',best===SAVE.best&&bestRank(best)===bestRank(SAVE.best));
+  {const oldState=state,oldBest=best,oldFillText=x.fillText,drawn=[];
+   try{x.fillText=function(text,px,py){drawn.push([text,px,py])};state='title';
+    best=0;hud();best=5000;hud();
+    ok('title-best-rank',drawn.some(a=>a[0]==='BEST 0 - MAYFLY'&&a[1]===360&&a[2]===205)&&
+     drawn.some(a=>a[0]==='BEST 5000 - RELIC RUNNER'&&a[1]===360&&a[2]===205));
+   }finally{x.fillText=oldFillText;state=oldState;best=oldBest}}
   ok('hud-timer-colors',timerColor(10,10)==='#2ec4a6'&&timerColor(5,10)==='#ffd166'&&timerColor(2,10)==='#ff3344');
   ok('hud-heartbeat',timerPulse(2,Math.PI/20)!==timerPulse(2,0)&&timerPulse(2.1,Math.PI/20)===28);
-  ok('hud-elements',hud.toString().includes('bestRank(best)')&&hud.toString().includes('timerPulse(life,t)')&&hud.toString().includes('if(combo>0'));
+  ok('hud-elements',hud.toString().includes('bestLabel(best)')&&hud.toString().includes('timerPulse(life,t)')&&hud.toString().includes('if(combo>0'));
   /* sword+shield start: tools locked, then unlock */
   SAVE.tools={bomb:0,boom:0,bow:0,hook:0};bombs=0;arrows=0;
   placeBomb();ok('bomb-locked-start',bombs===0&&placedBombs.length===0);
