@@ -302,7 +302,15 @@ function finishTutorial(){if(!SAVE.tutorialDone){SAVE.tutorialDone=true;save()}t
 const LORE=['THE SAINT DIES EVERY 10 SECONDS.', 'RELICS REMAIN. THE GHOST SHOWS THE WAY.'];
 function bestRank(n){return n>=10000?'SAINT DECEM':n>=5000?'RELIC RUNNER':n>=1000?'ACOLYTE':'MAYFLY'}
 function bestLabel(n){return 'BEST '+n+' - '+bestRank(n)}
-function timerColor(value,maximum){const ratio=clamp(value/maximum,0,1);return ratio>.6?'#2ec4a6':ratio>.2?'#ffd166':'#ff3344'}
+function timerState(value,maximum){const ratio=clamp(value/maximum,0,1);return ratio>.6?'safe':ratio>.2?'warning':'danger'}
+function timerColor(value,maximum){return {safe:'#2ec4a6',warning:'#ffd166',danger:'#ff3344'}[timerState(value,maximum)]}
+function timerIcon(value,maximum){
+ const state=timerState(value,maximum);x.fillStyle='#fff';x.beginPath();
+ if(state==='safe')x.arc(360,17,5,0,Math.PI*2);
+ else if(state==='warning')x.rect(355,12,10,10);
+ else{ x.moveTo(360,11);x.lineTo(366,22);x.lineTo(354,22);x.closePath() }
+ x.fill()
+}
 function timerPulse(value,time){return value<=2?28+Math.sin(time*10)*2.5:28}
 function comboDuration(){return 2.2+up.combo*.5}
 function comboHudY(isBoss,fever){return isBoss?176:fever>0?154:126} /* combo pill never sits on fever/boss bars */
@@ -2066,6 +2074,7 @@ function hud(){x.clearRect(0,0,W,H);
  x.beginPath();x.arc(360,52,tr,0,6.29);x.stroke();
  x.strokeStyle=timerColor(life,maxLife);x.lineCap='round';
  x.beginPath();x.arc(360,52,tr,-1.57,-1.57+clamp(life/maxLife,0,1)*6.283);x.stroke();
+ timerIcon(life,maxLife);
  if(life<=2&&state==='play'){x.strokeStyle='rgba(255,51,68,'+(.35+.3*Math.sin(t*10))+')';
   x.lineWidth=12;x.strokeRect(6,6,W-12,H-12)}
  x.fillStyle='#fff';x.font='900 34px system-ui,sans-serif';
@@ -2572,6 +2581,15 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     ok('hud-keys-reset',drawn.some(a=>a[0]==='B 0/2'&&a[1]===437)&&drawn.some(a=>a[0]==='S 0'&&a[1]===437));
    }finally{x.fillText=oldFillText;keys=oldKeys;smallKeys=oldSmallKeys}}
   ok('hud-timer-colors',timerColor(10,10)==='#2ec4a6'&&timerColor(5,10)==='#ffd166'&&timerColor(2,10)==='#ff3344');
+  ok('hud-timer-state-boundaries',timerState(6.01,10)==='safe'&&timerState(6,10)==='warning'&&timerState(2.01,10)==='warning'&&timerState(2,10)==='danger');
+  {const oldArc=x.arc,oldRect=x.rect,oldMoveTo=x.moveTo,oldLife=life,oldMaxLife=maxLife,shapes=[];
+   try{x.arc=function(...a){if(a[0]===360&&a[1]===17)shapes.push('circle');return oldArc.apply(this,a)};
+    x.rect=function(...a){if(a[0]===355&&a[1]===12)shapes.push('square');return oldRect.apply(this,a)};
+    x.moveTo=function(...a){if(a[0]===360&&a[1]===11)shapes.push('triangle');return oldMoveTo.apply(this,a)};
+    maxLife=10;for(const value of [10,6,2]){life=value;hud()}
+    ok('hud-timer-icons',shapes.join(',')==='circle,square,triangle');
+   }finally{x.arc=oldArc;x.rect=oldRect;x.moveTo=oldMoveTo;life=oldLife;maxLife=oldMaxLife}}
+
   {const oldFillText=x.fillText,oldEssence=essence,oldBank=SAVE.essenceBank,drawn=[];
    try{x.fillText=function(text,px,py,maxWidth){drawn.push([text,px,py,maxWidth])};
     essence=12;SAVE.essenceBank=345;hud();
