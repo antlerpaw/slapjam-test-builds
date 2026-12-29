@@ -3226,6 +3226,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilDailyInit',typeof debilDailyInit==='function');
   ok('debil-debilRemapInit',typeof debilRemapInit==='function');
   ok('debil-debilPerfInit',typeof debilPerfInit==='function');
   ok('debil-debilCoachInit',typeof debilCoachInit==='function');
@@ -4163,6 +4164,74 @@ function debilRemapPanel(map,setCapture){
  document.body.appendChild(panel);
 }
 debilRemapInit();
+
+
+/* ===== debil: daily challenge =====
+   A date-seeded target (kills / combo / score / perfects) with
+   live progress, completion stored per day, streak counted. */
+function debilDailySeed(date){
+ let h=2166136261;
+ const s=date.toISOString().slice(0,10);
+ for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}
+ return h>>>0;
+}
+function debilDailyChallenge(date){
+ const kinds=[
+  {id:'kills',label:'kills in one run',base:40,span:60,get:()=>kills},
+  {id:'combo',label:'peak combo',base:12,span:24,get:()=>combo},
+  {id:'score',label:'score in one run',base:4000,span:9000,get:()=>Math.round(score)},
+  {id:'perfects',label:'perfect weaves',base:4,span:10,get:()=>perfects},
+  {id:'essence',label:'essence held',base:50,span:90,get:()=>essence},
+ ];
+ const seed=debilDailySeed(date);
+ const kind=kinds[seed%kinds.length];
+ const target=kind.base+(seed>>3)%kind.span;
+ return{date:date.toISOString().slice(0,10),kind,target};
+}
+function debilDailyInit(){
+ const today=debilDailyChallenge(new Date());
+ let store={done:{},streak:0,lastDone:''};
+ try{
+  const raw=localStorage.getItem('mega-debil-daily');
+  if(raw)store=Object.assign(store,JSON.parse(raw));
+ }catch(e){}
+ const el=document.createElement('div');
+ el.id='debilDaily';
+ el.style.cssText=[
+  'position:fixed','left:10px','top:44px','z-index:95',
+  'background:rgba(10,9,8,.8)','border:1px solid rgba(201,162,39,.7)',
+  'color:#d8cbb0','font-family:monospace','font-size:11px',
+  'letter-spacing:.08em','padding:4px 8px','pointer-events:none',
+ ].join(';');
+ document.body.appendChild(el);
+ let peak=0;
+ const render=()=>{
+  const done=!!store.done[today.date];
+  el.textContent='DAILY '+today.kind.label+' '+Math.min(peak,today.target)+
+   '/'+today.target+(done?' ✓ streak '+store.streak:'');
+  el.style.display=state==='play'||state==='title'?'block':'none';
+ };
+ setInterval(()=>{
+  if(state==='play'){
+   try{peak=Math.max(peak,today.kind.get())}catch(e){}
+   if(peak>=today.target&&!store.done[today.date]){
+    store.done[today.date]=true;
+    const y=new Date(Date.now()-86400000).toISOString().slice(0,10);
+    store.streak=store.lastDone===y?store.streak+1:1;
+    store.lastDone=today.date;
+    try{localStorage.setItem('mega-debil-daily',JSON.stringify(store))}catch(e){}
+    debilToast('DAILY DONE · streak '+store.streak);
+   }
+  }
+  render();
+ },600);
+ render();
+ window.__DEBIL_DAILY__={
+  get challenge(){return{today:today.date,kind:today.kind.id,target:today.target}},
+  get streak(){return store.streak},
+ };
+}
+debilDailyInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
