@@ -245,6 +245,7 @@ function bestRank(n){return n>=10000?'SAINT DECEM':n>=5000?'RELIC RUNNER':n>=100
 function bestLabel(n){return 'BEST '+n+' - '+bestRank(n)}
 function timerColor(value,maximum){const ratio=clamp(value/maximum,0,1);return ratio>.6?'#2ec4a6':ratio>.2?'#ffd166':'#ff3344'}
 function timerPulse(value,time){return value<=2?28+Math.sin(time*10)*2.5:28}
+function comboHudY(isBoss,fever){return isBoss?176:fever>0?154:126} /* combo pill never sits on fever/boss bars */
 function save(){try{localStorage.setItem('das3d-save-v2',JSON.stringify(SAVE))}catch(e){}}
 SAVE.owned=SAVE.owned||{};SAVE.stock=SAVE.stock||{};
 SAVE.perm=Object.assign({speed:0,slash:0,heart:0,shield:0,magnet:0,clock:0,combo:0,essence:0,dash:0,mochi:0,ghost:0,luck:0,armor:0,thorns:0},SAVE.perm||{});
@@ -1846,7 +1847,7 @@ function hud(){x.clearRect(0,0,W,H);
  if(state==='play'&&life<=7){x.fillStyle=life<=3?'#ff8fab':'#ffd166';
   x.font='900 19px system-ui,sans-serif';
   x.fillText('x'+pulseMul()+(life<=3?' +DMG':''),550,84)}
- if(combo>0&&state==='play'){const cy=boss&&enemies.includes(boss)?172:126;
+ if(combo>0&&state==='play'){const cy=comboHudY(boss&&enemies.includes(boss),feverT);
   pill(360,cy,180,42);boltIcon(295,cy,.55);
   x.fillStyle='#ffe14d';x.font='900 25px system-ui,sans-serif';x.textAlign='center';
   x.fillText('x'+combo+(combo>=3?'  '+styleRank():''),374,cy+9)}
@@ -2448,6 +2449,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    ok('shop-desc',pickups.filter(pk=>pk.kind==='shopitem').every(pk=>shopName(pk)&&shopDesc(pk)))}
   ok('gfx2026',GFX2026===true);
   ok('storage-guard',STORAGE_GUARD===true&&Number.isFinite(SAVE.best)&&SAVE.best>=0);
+  ok('debil-combo-no-overlap',comboHudY(false,0)===126&&comboHudY(false,3)>140&&comboHudY(true,3)>comboHudY(false,3));
   ok('hud-clean',HUD.barH<=72&&HUD.mapCell<=22&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
  }catch(err){R.push('EXC:'+err.message)}
