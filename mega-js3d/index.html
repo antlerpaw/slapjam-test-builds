@@ -517,7 +517,8 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];boss
   toast={kind:'star',t:2.4,label:eliteName()+' x5'}}
 function burst(x,y,z,hex,n,sp){for(let i=0;i<n;i++)parts.push({x,y,z,
  vx:(rnd()-.5)*sp,vy:rnd()*sp*.8,vz:(rnd()-.5)*sp,life:.55+rnd()*.4,hex,s:.09+rnd()*.12})}
-let AC=null,muted=false,paused=false;
+let AC=null,muted=SAVE.muted===true,paused=false;
+function toggleMute(){SAVE.muted=muted=!muted;save()}
 function unlockAudio(){try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();
  if(AC.state==='suspended')AC.resume()}catch(e){}return AC}
 function beep(f,d,type){if(muted)return;try{unlockAudio();if(!AC)return;
@@ -2091,7 +2092,7 @@ function press(p){
  if(paused){for(const b of(window.__pause||[]))
    if(Math.abs(p.x-b.cx)<200&&Math.abs(p.y-b.cy)<64){
     if(b.id==='resume')paused=false;
-    else if(b.id==='mute')muted=!muted;
+    else if(b.id==='mute')toggleMute();
     else if(b.id==='restart'){paused=false;startRun(mode,level,ng)}
     else{paused=false;state='title'}return}return}
  if(state==='title'){
@@ -2161,7 +2162,7 @@ const autoPause=()=>{resetInputs();if(state==='play')paused=true};
 addEventListener('blur',autoPause);
 addEventListener('keydown',e=>{unlockAudio();const k=e.key.toLowerCase();keysDown[k]=true;if(e.repeat)return;
  if((k==='f'||k==='shift')&&state==='play')parryT=.24;
- if(k==='m')muted=!muted;if(k==='p'&&state==='play')paused=!paused;if(paused)return;if(k==='j')slash();if(k==='k')dash();if(k==='l'||k===' ')jump();
+ if(k==='m')toggleMute();if(k==='p'&&state==='play')paused=!paused;if(paused)return;if(k==='j')slash();if(k==='k')dash();if(k==='l'||k===' ')jump();
  if(k==='q'||k==='1')hookshot();if(k==='e'||k==='2')placeBomb();
  if(k==='r'||k==='3')throwBoom();if(k==='t'||k==='4')shootBow();
  if(state==='title'&&k==='h')state='how';
@@ -2235,7 +2236,13 @@ if(qs.has('play')||demo){state='play';
   toast={kind:'hook',t:99}}}
 
 if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
- try{SAVE.tutorialDone=false;startRun('story',1,false);life=99;maxLife=99;muted=true;
+ try{const initialMute=muted;
+  ok('mute-load',muted===(SAVE.muted===true));
+  paused=true;window.__pause=[{id:'mute',cx:360,cy:1010}];press({x:360,y:1010});
+  ok('mute-pause-save',muted!==initialMute&&JSON.parse(localStorage.getItem('das3d-save-v2')).muted===muted);
+  window.dispatchEvent(new KeyboardEvent('keydown',{key:'m'}));
+  ok('mute-key-save',muted===initialMute&&JSON.parse(localStorage.getItem('das3d-save-v2')).muted===muted);
+  paused=false;SAVE.tutorialDone=false;startRun('story',1,false);life=99;maxLife=99;muted=true;
   ok('tutorial-start',tutorialTime===8&&!SAVE.tutorialDone&&TUTORIAL_HINTS.length===4);
   finishTutorial();const savedTutorial=JSON.parse(localStorage.getItem('das3d-save-v2'));
   ok('tutorial-persist',savedTutorial.tutorialDone===true);startRun('story',1,false);
