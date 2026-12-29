@@ -3609,6 +3609,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilModApiInit',typeof debilModApiInit==='function');
   ok('debil-debilReplayInit',typeof debilReplayInit==='function');
   ok('debil-debilMusicInit',typeof debilMusicInit==='function');
   ok('debil-debilI18nInit',typeof debilI18nInit==='function');
@@ -6013,6 +6014,83 @@ function debilReplayPanel(){
  document.body.appendChild(panel);
 }
 debilReplayInit();
+
+
+/* ===== debil: mod API + event bus =====
+   A documented, defensive surface for player scripts and future
+   systems: subscribe to run events, read a snapshot, register
+   custom coach rules / drills. Mods cannot write sim state
+   through this API; errors in mod code are isolated. */
+function debilModApiInit(){
+ const listeners={};
+ const emit=(name,payload)=>{
+  (listeners[name]||[]).slice().forEach(fn=>{
+   try{fn(payload)}catch(e){
+    console.warn('[debil mod]',name,e);
+   }
+  });
+ };
+ const snapshot=()=>({
+  state:state,life:life,score:Math.round(score),combo:combo,
+  kills:kills,deaths:deaths,perfects:perfects,essence:essence,
+  keys:keys,smallKeys:smallKeys,floor:floorN,level:level,
+  room:{gx:room.gx,gy:room.gy,kind:room.kind},
+  player:{x:P.x,z:P.z,hp:P.hp,maxhp:P.maxhp},
+  boss:!!boss,best:best,runTime:runTime,
+ });
+ let last={state:state,floor:floorN,kills:kills,deaths:deaths,
+           combo:0,boss:false};
+ setInterval(()=>{
+  const now=snapshot();
+  if(now.state!==last.state)emit('state',now);
+  if(now.floor!==last.floor)emit('floor',now);
+  if(now.kills>last.kills)emit('kill',now);
+  if(now.deaths>last.deaths)emit('death',now);
+  if(now.combo>=10&&last.combo<10)emit('combo-hot',now);
+  if(now.boss&&!last.boss)emit('boss',now);
+  if(now.state==='play'&&now.life<=3&&last.life>3)
+   emit('low-life',now);
+  last=now;
+ },300);
+ const api={
+  version:'1.0.0',
+  on(name,fn){
+   if(typeof fn!=='function')throw new Error('listener must be a function');
+   (listeners[name]=listeners[name]||[]).push(fn);
+   return()=>api.off(name,fn);
+  },
+  off(name,fn){
+   if(listeners[name])
+    listeners[name]=listeners[name].filter(f=>f!==fn);
+  },
+  snapshot:snapshot,
+  toast(msg){debilToast(String(msg).slice(0,64))},
+  announce(msg){
+   if(window.__DEBIL_ANNOUNCE__)window.__DEBIL_ANNOUNCE__(String(msg));
+  },
+  codex(){
+   return window.__DEBIL_CODEX__?window.__DEBIL_CODEX__.search(''):[];
+  },
+  ledger(){
+   return debilLedgerLoad();
+  },
+  daily(){
+   return window.__DEBIL_DAILY__?
+    window.__DEBIL_DAILY__.challenge:null;
+  },
+  quests(){
+   return window.__DEBIL_QUESTS__?{
+    current:window.__DEBIL_QUESTS__.current,
+    done:window.__DEBIL_QUESTS__.done,
+    total:window.__DEBIL_QUESTS__.total,
+   }:null;
+  },
+  events:['state','floor','kill','death','combo-hot','boss','low-life'],
+ };
+ window.DIE_AGAIN_SAINT_MODS=api;
+ window.__DEBIL_MODAPI__=api;
+}
+debilModApiInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
