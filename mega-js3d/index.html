@@ -245,6 +245,7 @@ function bestRank(n){return n>=10000?'SAINT DECEM':n>=5000?'RELIC RUNNER':n>=100
 function bestLabel(n){return 'BEST '+n+' - '+bestRank(n)}
 function timerColor(value,maximum){const ratio=clamp(value/maximum,0,1);return ratio>.6?'#2ec4a6':ratio>.2?'#ffd166':'#ff3344'}
 function timerPulse(value,time){return value<=2?28+Math.sin(time*10)*2.5:28}
+function comboDuration(){return 2.2+up.combo*.5}
 function comboHudY(isBoss,fever){return isBoss?176:fever>0?154:126} /* combo pill never sits on fever/boss bars */
 function heroOccluded(z){return z>3.05} /* south wall + camera hide the hero past here */
 const REDUCED_MOTION=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -637,7 +638,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    if(sk)room.smallKeyDropped=true;
    pickups.push({x:0,z:0,kind:sk?'smallkey':P.hp<P.maxhp&&rnd()<.4?'heart':rnd()<.3?'clock':'rose',ph:0})}}}
 function damageEnemy(e,n,kx,kz){if(e.dead)return;e.hp-=n;e.flash=.15;
- e.vx+=(kx||0);e.vz+=(kz||0);combo++;comboT=2.2+up.combo*.5;
+ e.vx+=(kx||0);e.vz+=(kz||0);combo++;comboT=comboDuration();
  addScore(40+combo*4);if(combo>=20)unlock('combo20');
  burst(e.x,1,e.z,0xff5d8f,10,3.4);hitstop=Math.max(hitstop,.04);
  shake=Math.max(shake,.07);
@@ -756,7 +757,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  chain=chainT>0?chain%3+1:1;chainT=.95;slashKind=chain;
  const heavy=chain===3,air=P.y>.25;
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
- if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
+ if(onBeat){beatSlashes++;combo+=2;comboT=comboDuration();addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
  slashCd=heavy?.52:.26;slashFx=heavy?.42:.3;beep(heavy?520:720+chain*90,.08);
  let near=null,nd=3.1;for(const e of enemies){const d=Math.hypot(e.x-P.x,e.z-P.z);
@@ -770,7 +771,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  for(const e of[...enemies]){const dx=e.x-P.x,dz=e.z-P.z,d=Math.hypot(dx,dz);
   if(d<range+e.r&&(heavy||(dx*fx+dz*fz)/(d||1)>0.15)){hitAny=true;
    if(air&&!e.boss&&!e.elite){e.y=Math.max(e.y||0,.7);e.vy=5.6;juggles++;
-    combo++;comboT=2.2+up.combo*.5;addScore(55)}
+    combo++;comboT=comboDuration();addScore(55)}
    damageEnemy(e,dmg,fx*(heavy?10:5),fz*(heavy?10:5))}}
  if(heavy){hitstop=Math.max(hitstop,.09);shake=Math.max(shake,.22);
   burst(P.x+fx*1.4,1.1+P.y,P.z+fz*1.4,0xff5d8f,30,5);
@@ -793,7 +794,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
  if(blocking&&sx!==undefined){const dx=sx-P.x,dz=sz-P.z,d=Math.hypot(dx,dz)||1;
   if((dx*Math.sin(P.face)+dz*Math.cos(P.face))/d>0.15){
    if(parryT>0){parryT=0;parries++;invuln=.8;slowT=Math.max(slowT,.45);
-    combo+=3;comboT=2.2+up.combo*.5;essence+=pulseMul();addScore(120);
+    combo+=3;comboT=comboDuration();essence+=pulseMul();addScore(120);
     chainT=Math.max(chainT,.9);toast={kind:'shield',t:1.2,label:'PARRY +rose'};
     burst(P.x+Math.sin(P.face)*.7,1.2,P.z+Math.cos(P.face)*.7,0xffd166,30,4.4);
     beep(1760,.16,'triangle');
@@ -835,7 +836,7 @@ function update(dt){t+=dt;
  magnetT=Math.max(0,magnetT-dt);spikeCd-=dt;if(toast&&(toast.t-=dt)<=0)toast=null;
  if(dashCd>.55&&!dashReward){const danger=enemies.some(e=>Math.hypot(e.x-P.x,e.z-P.z)<1.25)||
    orbs.some(o=>Math.hypot(o.x-P.x,o.z-P.z)<1.1);
-  if(danger){dashReward=true;slowT=.5;essence+=pulseMul();life=Math.min(maxLife,life+1);perfects++;if(perfects>=5)unlock('perfect5');combo+=2;comboT=2.2+up.combo*.5;addScore(90);
+  if(danger){dashReward=true;slowT=.5;essence+=pulseMul();life=Math.min(maxLife,life+1);perfects++;if(perfects>=5)unlock('perfect5');combo+=2;comboT=comboDuration();addScore(90);
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
@@ -844,7 +845,7 @@ function update(dt){t+=dt;
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
   if(lit&&lit.lastBeat!==beat&&P.y<.6&&Math.hypot(P.x-lit.x,P.z-lit.z)<.72){
    lit.lastBeat=beat;decemHits++;essence+=pulseMul();
-   life=Math.min(maxLife,life+.35);combo++;comboT=2.2+up.combo*.5;addScore(60);
+   life=Math.min(maxLife,life+.35);combo++;comboT=comboDuration();addScore(60);
    toast={kind:'rose',t:1.4,label:'DECEM DRUM +time +rose'};
    beep(196,.22,'sine');beep(392,.16,'triangle');
    burst(lit.x,.7,lit.z,0xff5d8f,22,3.4)}}
@@ -1872,7 +1873,9 @@ function hud(){x.clearRect(0,0,W,H);
  if(combo>0&&state==='play'){const cy=comboHudY(boss&&enemies.includes(boss),feverT);
   pill(360,cy,180,42);boltIcon(295,cy,.55);
   x.fillStyle='#ffe14d';x.font='900 25px system-ui,sans-serif';x.textAlign='center';
-  x.fillText('x'+combo+(combo>=3?'  '+styleRank():''),374,cy+9)}
+  x.fillText('x'+combo+(combo>=3?'  '+styleRank():''),374,cy+9);
+  x.fillStyle='rgba(255,255,255,.2)';x.fillRect(282,cy+25,156,5);
+  x.fillStyle='#ffe14d';x.fillRect(282,cy+25,156*clamp(comboT/comboDuration(),0,1),5)}
  if(feverT>0){x.fillStyle='rgba(255,255,255,.2)';x.beginPath();
   x.roundRect(210,94,300,10,5);x.fill();x.fillStyle='#ffe14d';x.beginPath();
   x.roundRect(210,94,300*clamp(feverT/6,0,1),10,5);x.fill()}
@@ -2339,6 +2342,15 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     ok('hud-rose-zero',drawn.some(a=>a[0]===0&&a[1]===550&&a[2]===64));
    }finally{x.fillText=oldFillText;essence=oldEssence;SAVE.essenceBank=oldBank}}
   ok('hud-heartbeat',timerPulse(2,Math.PI/20)!==timerPulse(2,0)&&timerPulse(2.1,Math.PI/20)===28);
+  {const oldFillRect=x.fillRect,oldCombo=combo,oldComboT=comboT,oldUpCombo=up.combo,oldState=state,oldBoss=boss,oldEnemies=enemies,oldFever=feverT,bars=[];
+   try{x.fillRect=function(...a){bars.push(a);return oldFillRect.apply(this,a)};
+    state='play';boss=null;enemies=[];feverT=0;combo=1;up.combo=2;comboT=comboDuration();hud();
+    ok('combo-bar-full',bars.some(a=>a[0]===282&&a[1]===151&&a[2]===156&&a[3]===5));
+    bars.length=0;comboT=comboDuration()/2;hud();
+    ok('combo-bar-half-upgrade',bars.some(a=>a[0]===282&&a[1]===151&&a[2]===78&&a[3]===5));
+    bars.length=0;comboT=-1;hud();ok('combo-bar-clamped',bars.some(a=>a[0]===282&&a[1]===151&&a[2]===0&&a[3]===5));
+    bars.length=0;combo=0;hud();ok('combo-bar-hidden',!bars.some(a=>a[0]===282&&a[1]===151&&a[3]===5));
+   }finally{x.fillRect=oldFillRect;combo=oldCombo;comboT=oldComboT;up.combo=oldUpCombo;state=oldState;boss=oldBoss;enemies=oldEnemies;feverT=oldFever}}
   ok('hud-elements',hud.toString().includes('bestLabel(best)')&&hud.toString().includes('timerPulse(life,t)')&&hud.toString().includes('if(combo>0'));
   /* sword+shield start: tools locked, then unlock */
   SAVE.tools={bomb:0,boom:0,bow:0,hook:0};bombs=0;arrows=0;
