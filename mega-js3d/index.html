@@ -183,11 +183,17 @@ function unlock(id){if(SAVE.ach[id])return;SAVE.ach[id]=1;save();
  const a=ACHS.find(v=>v[0]===id);achToast={name:a?a[1]:id,t:2.4};beep(1568,.25,'triangle')}
 function addScore(n){score+=Math.round(n*(feverT>0?2:1)*(ng?2:1))}
 const P={x:0,z:2.6,y:0,vy:0,vx:0,vz:0,face:Math.PI,hp:3,maxhp:3,moving:0};
-const joy={on:false,id:-1,ox:150,oy:1075,dx:0,dy:0};
-const btns=[{id:'slash',x:614,y:1024,r:64},{id:'dash',x:614,y:1168,r:54},
- {id:'jump',x:484,y:1168,r:54},{id:'shield',x:484,y:1036,r:52},
- {id:'hook',x:300,y:1002,r:43},{id:'bomb',x:398,y:1002,r:43},
- {id:'boom',x:300,y:1112,r:43},{id:'bow',x:398,y:1112,r:43}];
+const joy={on:false,id:-1,ox:138,oy:1112,dx:0,dy:0};
+/* ONE clean cluster: core 2x2 bottom-right, sword only accent.
+   Tools appear only once unlocked, one small rail above the core.
+   Locked tools are not drawn at all - no grey clutter. */
+const CORE_BTNS=[{id:'shield',x:492,y:1046,r:47},{id:'slash',x:612,y:1046,r:61},
+ {id:'jump',x:492,y:1174,r:47},{id:'dash',x:612,y:1174,r:47}];
+function visibleBtns(){const out=CORE_BTNS.map(b=>({...b}));
+ const tools=TOOL_ORDER.filter(k=>hasTool(k));
+ tools.forEach((k,i)=>out.push({id:k,x:612-(tools.length-1-i)*86,y:936,r:35}));
+ return out}
+const btns=CORE_BTNS;
 const keysDown={};
 function doorTo(r,dx,dy){const n=at(r.gx+dx,r.gy+dy);return n&&n.on?n:null}
 function locked(){return enemies.length>0}
@@ -1473,53 +1479,55 @@ function hud(){x.clearRect(0,0,W,H);
    x.strokeStyle='#ffd166';x.lineWidth=4;x.stroke();
    x.fillStyle='#fff';x.font='900 '+(b.id==='copy'?34:40)+'px system-ui,sans-serif';x.fillText(b.label,b.cx,b.cy+15)}
   return}
- if(state==='play'&&!paused&&lives<=1&&room.kind!=='shop'){pill(360,852,660,58);
-  x.fillStyle='#fff';x.font='900 27px system-ui,sans-serif';x.textAlign='center';
-  x.font='900 30px system-ui,sans-serif';x.fillText('DRAG MOVE - SWORD HIT - DIE IN 10s',360,862)}
- if(state==='play'&&!paused){pill(104,792,180,64);x.fillStyle='#fff';
-  x.font='900 30px system-ui,sans-serif';x.textAlign='center';
-  x.fillText('|| PAUSE',104,803);window.__pauseBtn={cx:104,cy:792}}
- /* joystick + icon buttons */
+ if(state==='play'&&!paused&&lives<=1&&room.kind!=='shop'){pill(360,846,520,46);
+  x.fillStyle='rgba(255,255,255,.92)';x.textAlign='center';
+  x.font='900 24px system-ui,sans-serif';x.fillText('DRAG MOVE - SWORD HIT - DIE IN 10s',360,855)}
+ if(state==='play'&&!paused){x.fillStyle='rgba(24,12,44,.62)';
+  x.beginPath();x.arc(54,972,29,0,6.29);x.fill();
+  x.strokeStyle='rgba(255,255,255,.4)';x.lineWidth=2;x.stroke();
+  x.fillStyle='rgba(255,255,255,.9)';x.fillRect(45,958,6,28);x.fillRect(57,958,6,28);
+  window.__pauseBtn={cx:54,cy:972}}
+ /* joystick + ONE clean button cluster: dark glass discs, icon only.
+    Sword is the single pink accent; shield tints only while blocking;
+    cooldown/empty = dim + thin sweep ring. No text labels in gameplay. */
  if(!paused){
- x.fillStyle='rgba(20,8,36,.42)';x.beginPath();x.arc(joy.ox,joy.oy,80,0,6.29);x.fill();
- x.strokeStyle='rgba(255,255,255,.45)';x.lineWidth=3;x.stroke();
- x.fillStyle='rgba(255,93,143,.85)';x.beginPath();
- x.arc(joy.ox+joy.dx*42,joy.oy+joy.dy*42,40,0,6.29);x.fill();
- x.strokeStyle='rgba(255,209,102,.9)';x.stroke();
- pawIcon(joy.ox+joy.dx*42,joy.oy+joy.dy*42,.95,'#fff');
- for(const b of btns){const cd=b.id==='slash'?slashCd:b.id==='dash'?dashCd:
+ x.fillStyle='rgba(24,12,44,.45)';x.beginPath();x.arc(joy.ox,joy.oy,72,0,6.29);x.fill();
+ x.strokeStyle='rgba(255,255,255,.35)';x.lineWidth=2;x.stroke();
+ x.fillStyle='rgba(255,93,143,.9)';x.beginPath();
+ x.arc(joy.ox+joy.dx*38,joy.oy+joy.dy*38,37,0,6.29);x.fill();
+ x.strokeStyle='rgba(255,255,255,.75)';x.lineWidth=2;x.stroke();
+ pawIcon(joy.ox+joy.dx*38,joy.oy+joy.dy*38,.88,'#fff');
+ for(const b of visibleBtns()){const cd=b.id==='slash'?slashCd:b.id==='dash'?dashCd:
     b.id==='hook'?hookCd:b.id==='bomb'?bombCd:b.id==='boom'?boomCd:
     b.id==='bow'?bowCd:0;
   const empty=(b.id==='bomb'&&bombs<=0)||(b.id==='bow'&&arrows<=0);
-  const lockedTool=TOOL_ORDER.includes(b.id)&&!hasTool(b.id);
-  x.fillStyle=b.id==='shield'&&blocking?'rgba(77,184,255,.95)':
-   cd>0||empty||lockedTool?'rgba(70,55,95,.55)':
-   b.id==='slash'?'rgba(255,93,143,.92)':
-   b.id==='shield'?'rgba(77,184,255,.78)':
-   (b.id==='dash'||b.id==='jump')?'rgba(124,77,255,.85)':'rgba(36,20,56,.82)';
+  const dim=cd>0||empty;
+  x.fillStyle=b.id==='slash'?(dim?'rgba(255,93,143,.45)':'rgba(255,93,143,.95)'):
+   b.id==='shield'&&blocking?'rgba(77,184,255,.92)':
+   dim?'rgba(24,12,44,.38)':'rgba(24,12,44,.68)';
   x.beginPath();x.arc(b.x,b.y,b.r,0,6.29);x.fill();
-  x.strokeStyle=b.id==='shield'&&blocking?'#fff':'rgba(255,209,102,.85)';
-  x.lineWidth=4;x.stroke();
+  x.strokeStyle=b.id==='slash'?'rgba(255,255,255,.85)':
+   b.id==='shield'&&blocking?'#fff':'rgba(255,255,255,.42)';
+  x.lineWidth=b.id==='slash'?3:2;x.stroke();
+  if(cd>0){x.strokeStyle='rgba(255,209,102,.9)';x.lineWidth=4;x.lineCap='round';
+   x.beginPath();x.arc(b.x,b.y,b.r-4,-1.57,-1.57+clamp(1-cd/.8,0,1)*6.283);x.stroke()}
   const is=b.r/58;
-  if(b.id==='slash')swordIcon(b.x,b.y,1.05);
-  else if(b.id==='dash')boltIcon(b.x,b.y,1);
-  else if(b.id==='jump')chevIcon(b.x,b.y,1);
-  else if(b.id==='shield')shieldIcon(b.x,b.y,.95);
+  x.save();if(dim)x.globalAlpha=.45;
+  if(b.id==='slash')swordIcon(b.x,b.y,1.12);
+  else if(b.id==='dash')boltIcon(b.x,b.y,.95);
+  else if(b.id==='jump')chevIcon(b.x,b.y,.95);
+  else if(b.id==='shield')shieldIcon(b.x,b.y,.92);
   else if(b.id==='hook')hookIcon(b.x,b.y,is);
   else if(b.id==='bomb')bombIcon(b.x,b.y,is);
   else if(b.id==='boom')boomIcon(b.x,b.y,is);
   else if(b.id==='bow')bowIcon(b.x,b.y,is);
-  if(lockedTool)lockIcon(b.x+b.r-10,b.y-b.r+10,.62);
-  x.font='900 17px system-ui,sans-serif';x.textAlign='center';
-  x.lineWidth=4;x.strokeStyle='rgba(16,6,30,.85)';
-  const blab=b.id==='slash'?'SWORD':b.id==='boom'?'BOOM':b.id.toUpperCase();
-  x.strokeText(blab,b.x,b.y+b.r-9);x.fillStyle='#fff';
-  x.fillText(blab,b.x,b.y+b.r-9);
-  if((b.id==='bomb'||b.id==='bow')&&!lockedTool){x.fillStyle='#241428';
-   x.beginPath();x.arc(b.x+b.r-8,b.y-b.r+8,19,0,6.29);x.fill();
-   x.strokeStyle='#ffd166';x.lineWidth=3;x.stroke();
-   x.fillStyle='#fff';x.font='900 25px system-ui,sans-serif';
-   x.textAlign='center';x.fillText(b.id==='bomb'?bombs:arrows,b.x+b.r-8,b.y-b.r+17)}}}}
+  x.restore();
+  if(b.id==='bomb'||b.id==='bow'){const n=b.id==='bomb'?bombs:arrows;
+   x.fillStyle='rgba(24,12,44,.92)';x.beginPath();
+   x.arc(b.x+b.r-6,b.y-b.r+6,16,0,6.29);x.fill();
+   x.strokeStyle='rgba(255,255,255,.55)';x.lineWidth=2;x.stroke();
+   x.fillStyle='#fff';x.font='900 21px system-ui,sans-serif';
+   x.textAlign='center';x.fillText(n,b.x+b.r-6,b.y-b.r+14)}}}}
 /* ---------- input ---------- */
 function pos(e){const r=hc.getBoundingClientRect();
  return{x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H}}
@@ -1571,14 +1579,14 @@ function press(p){
    life=maxLife;P.hp=P.maxhp;respawn();beep(880,.18,'triangle');return}return}
  if(window.__shopBuy&&Math.abs(p.x-360)<320&&Math.abs(p.y-896)<58){
   buyShop(window.__shopBuy);return}
- for(const b of btns)if(Math.hypot(p.x-b.x,p.y-b.y)<b.r+14){
+ for(const b of visibleBtns())if(Math.hypot(p.x-b.x,p.y-b.y)<b.r+14){
   if(b.id==='slash')slash();else if(b.id==='dash')dash();
   else if(b.id==='jump')jump();else if(b.id==='hook')hookshot();
   else if(b.id==='bomb')placeBomb();else if(b.id==='boom')throwBoom();
   else if(b.id==='bow')shootBow();return}}
 hc.addEventListener('pointerdown',e=>{e.preventDefault();const p=pos(e);
- if(state==='play'&&!paused&&Math.abs(p.x-104)<96&&Math.abs(p.y-792)<42){paused=true;return}
- const sb=btns.find(b=>b.id==='shield');
+ if(state==='play'&&!paused&&Math.hypot(p.x-54,p.y-972)<44){paused=true;return}
+ const sb=visibleBtns().find(b=>b.id==='shield');
  if(state==='play'&&!paused&&Math.hypot(p.x-sb.x,p.y-sb.y)<sb.r+14){
   blockHeld=true;shieldPtr=e.pointerId}
  else if(state==='play'&&!paused&&p.x<252&&p.y>760&&!joy.on){
@@ -1589,7 +1597,7 @@ hc.addEventListener('pointermove',e=>{if(!joy.on||e.pointerId!==joy.id)return;
  const l=Math.hypot(dx,dy);if(l>1){dx/=l;dy/=l}joy.dx=dx;joy.dy=dy});
 const endJoy=e=>{if(e.pointerId===shieldPtr){blockHeld=false;shieldPtr=-1}
  if(e.pointerId===joy.id){joy.on=false;joy.dx=0;joy.dy=0;
- joy.ox=150;joy.oy=1075}};
+ joy.ox=138;joy.oy=1112}};
 hc.addEventListener('pointerup',endJoy);hc.addEventListener('pointercancel',endJoy);
 addEventListener('keydown',e=>{const k=e.key.toLowerCase();keysDown[k]=true;
  if(k==='m')muted=!muted;if(k==='p'&&state==='play')paused=!paused;if(paused)return;if(k==='j')slash();if(k==='k')dash();if(k==='l'||k===' ')jump();
@@ -1713,6 +1721,11 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('result-text',resultText().includes('DIE AGAIN, SAINT')&&resultText().includes('SAINT OF TEN SECONDS')&&resultText().includes('8420'));
   ok('rank-name',rankName()==='SAINT OF TEN SECONDS');
   state='ach';press({x:360,y:1180});ok('ach-back',state==='title'&&achCount()>=0&&ACHS.length===12);
+  SAVE.tools={bomb:0,boom:0,bow:0,hook:0};
+  ok('buttons-clean-start',visibleBtns().length===4&&visibleBtns().every(b=>b.x>=445));
+  for(const tk of TOOL_ORDER)SAVE.tools[tk]=1;
+  const vb=visibleBtns();
+  ok('buttons-clean-tools',vb.length===8&&vb.filter(b=>TOOL_ORDER.includes(b.id)).every(b=>b.r===35&&b.y===936));
  }catch(err){R.push('EXC:'+err.message)}
  document.title='TEST '+R.join(' ');
  const dv=document.createElement('div');dv.id='testout';
@@ -1721,7 +1734,7 @@ window.__game={get state(){return state},get room(){return room.kind},
  get enemies(){return enemies.length},get life(){return life},
  get mode(){return mode},get level(){return level},get score(){return score},
  get bossPhase(){return boss?boss.phase||1:0},get bossPhase(){return boss?boss.phase||1:0},get equip(){return SAVE.equip},get equip(){return SAVE.equip},get perm(){return SAVE.perm},get essenceBank(){return SAVE.essenceBank},get cardPhase(){return cardPhase},
- get tools(){return SAVE.tools},get layout(){return room.layout},get decemHits(){return decemHits},get drums(){return room.props&&room.props.drums?room.props.drums.length:0},get shopItems(){return pickups.filter(p=>p.kind==='shopitem').length},get smallKeys(){return smallKeys},get arrows(){return arrows},get bombs(){return bombs},get blocking(){return blocking},
+ get tools(){return SAVE.tools},get visibleBtns(){return visibleBtns().map(b=>b.id)},get layout(){return room.layout},get decemHits(){return decemHits},get drums(){return room.props&&room.props.drums?room.props.drums.length:0},get shopItems(){return pickups.filter(p=>p.kind==='shopitem').length},get smallKeys(){return smallKeys},get arrows(){return arrows},get bombs(){return bombs},get blocking(){return blocking},
  get solved(){return room.props?room.props.solved:false},
  startRun,win,die,dailyKey,resultText,rankName,copyResult,achCount,hookshot,placeBomb,throwBoom,shootBow,buyPerm,gainPerm,permCost,buyShop,unlockTool,hasTool};
 let last=performance.now();
