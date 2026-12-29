@@ -230,7 +230,9 @@ let projs=[],placedBombs=[],hook=null,hookCd=0,bombCd=0,bowCd=0,boomCd=0;
 let unlockedDoors=new Set();
 let SAVE={best:0,unlocked:1,cleared:{},ng:false,ach:{},daily:{},arcadeBest:0,wins:0,owned:{},equip:{dress:'rose',bow:'gold',ears:'pink',trail:'gold'},stock:{}};
 try{Object.assign(SAVE,JSON.parse(localStorage.getItem('das3d-save-v2')||'{}'))}catch(e){}
-SAVE.best=Math.max(SAVE.best,+(localStorage.getItem('das3d-best')||0));
+const STORAGE_GUARD=true;
+try{const _b=+(localStorage.getItem('das3d-best')||0);if(Number.isFinite(_b))SAVE.best=Math.max(SAVE.best,_b)}catch(e){}
+if(!Number.isFinite(SAVE.best)||SAVE.best<0)SAVE.best=0;
 let best=SAVE.best;
 const DEATH_LINES=['THE SAINT FALLS. THE GHOST RISES.','TEN SECONDS. ONE MORE CHANCE.','EVEN SAINTS BREAK.','DEATH OPENS ANOTHER DOOR.','THE CLOCK WINS THIS ROUND.','ROSES BLOOM FROM RUIN.','FALL DOWN. RISE SHARPER.','YOUR GHOST REMEMBERS.'];
 const WIN_LINES=['THE SAINT SEES ANOTHER DAWN.','TEN SECONDS WERE ENOUGH.','THE TEMPLE BOWS AT LAST.','DEATH CAN WAIT.'];
@@ -2416,6 +2418,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   {const sr=rooms.find(r=>r.on&&r.kind==='shop');room=sr;sr.spawned=false;sr.cleared=false;spawnRoom(sr);
    ok('shop-desc',pickups.filter(pk=>pk.kind==='shopitem').every(pk=>shopName(pk)&&shopDesc(pk)))}
   ok('gfx2026',GFX2026===true);
+  ok('storage-guard',STORAGE_GUARD===true&&Number.isFinite(SAVE.best)&&SAVE.best>=0);
   ok('hud-clean',HUD.barH<=72&&HUD.mapCell<=22&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
  }catch(err){R.push('EXC:'+err.message)}
