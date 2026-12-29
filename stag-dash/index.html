@@ -1,0 +1,52 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>TEN-SECOND STAG DASH</title>
+<style>html,body{margin:0;height:100%;background:#101820;display:flex;align-items:center;justify-content:center}
+canvas{width:min(100vw,56.25vh);height:min(177.78vw,100vh);touch-action:none;background:#16283a}</style></head>
+<body><canvas id="c" width="720" height="1280"></canvas><script>
+const cv=document.getElementById('c'),x=cv.getContext('2d');
+let keys=new Set(),gates=new Set(),life=1,best=+localStorage.getItem('stagbest')||0;
+let px=360,py=0,t=10,path=[],ghost=[],tx=360,dead=0,msg='Drag to steer. You live 10 seconds.';
+const KEYPOS=[[180,900],[540,1900],[200,2900],[520,3900]],GATEPOS=[1400,2400,3400,4400];
+function reset(){ghost=path;path=[];px=360;py=Math.max(0,(life-1)*0);t=10;dead=0}
+function deer(cx,cy,s,col){x.fillStyle=col;x.beginPath();x.ellipse(cx,cy,34*s,20*s,0,0,7);x.fill();
+x.beginPath();x.ellipse(cx+30*s,cy-22*s,14*s,11*s,0,0,7);x.fill();
+x.strokeStyle=col;x.lineWidth=5*s;x.beginPath();
+[[-22,14],[-8,16],[16,16],[26,12]].forEach(l=>{x.moveTo(cx+l[0]*s,cy+12*s);x.lineTo(cx+l[0]*s,cy+42*s)});
+x.moveTo(cx+34*s,cy-30*s);x.lineTo(cx+48*s,cy-58*s);x.moveTo(cx+42*s,cy-44*s);x.lineTo(cx+60*s,cy-50*s);
+x.moveTo(cx+26*s,cy-30*s);x.lineTo(cx+18*s,cy-58*s);x.moveTo(cx+22*s,cy-44*s);x.lineTo(cx+6*s,cy-52*s);x.stroke()}
+let last=performance.now();
+function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;
+if(dead>0){dead-=dt;if(dead<=0){life++;reset()}}
+else{t-=dt;py+=430*dt;px+=(tx-px)*Math.min(1,dt*7);px=Math.max(60,Math.min(660,px));
+path.push([px,py]);
+KEYPOS.forEach((k,i)=>{if(!keys.has(i)&&Math.abs(k[0]-px)<70&&Math.abs(k[1]-py)<70){keys.add(i);msg='Key kept forever: '+keys.size+'/4'}});
+GATEPOS.forEach((g,i)=>{if(py>g&&py<g+60&&!gates.has(i)){if(keys.size>i){gates.add(i);msg='Gate '+(i+1)+' stays open.'}else{py=g-60;msg='Locked. A key from a past life opens it.'}}});
+if(t<=0){dead=1.1;msg='Dead at '+Math.floor(py)+'m. Keys and gates stay. Ghost runs next life.';
+if(py>best){best=Math.floor(py);localStorage.setItem('stagbest',best)}}}
+let cam=py-900;
+x.fillStyle='#16283a';x.fillRect(0,0,720,1280);
+x.fillStyle='#1d3a2a';x.fillRect(0,0,90,1280);x.fillRect(630,0,90,1280);
+x.fillStyle='#274b63';for(let i=0;i<14;i++){let yy=((i*173-cam)%1280+1280)%1280;x.beginPath();x.arc(120+(i*97)%480,yy,26+(i%3)*14,0,7);x.fill()}
+KEYPOS.forEach((k,i)=>{if(keys.has(i))return;let yy=1280-(k[1]-cam)-160;x.fillStyle='#ffd75e';
+x.beginPath();x.arc(k[0],yy,20,0,7);x.fill();x.fillRect(k[0]+14,yy-6,42,12);x.fillRect(k[0]+40,yy+4,10,22)});
+GATEPOS.forEach((g,i)=>{let yy=1280-(g-cam)-160;x.fillStyle=gates.has(i)?'#3f7d4e':'#8a4b3a';
+x.fillRect(90,yy-14,540,28);x.fillStyle='#fff';x.font='bold 30px sans-serif';x.textAlign='center';
+x.fillText(gates.has(i)?'OPEN':'GATE '+(i+1)+' - NEED KEY '+(i+1),360,yy+10)});
+if(ghost.length){let gi=Math.min(ghost.length-1,path.length);let gp=ghost[gi];
+if(gp)deer(gp[0],1280-(gp[1]-cam)-160,1,'rgba(190,220,255,.45)')}
+deer(px,1280-(py-cam)-160,1.15,'#c98a4b');
+x.fillStyle='rgba(0,0,0,.45)';x.fillRect(0,0,720,150);
+x.fillStyle='#fff';x.textAlign='center';x.font='bold 44px sans-serif';
+x.fillText('TEN-SECOND STAG DASH',360,52);x.font='bold 34px sans-serif';
+x.fillText(Math.max(0,t).toFixed(1)+'s  life '+life+'  '+Math.floor(py)+'m  best '+best+'m',360,98);
+x.font='28px sans-serif';x.fillText('keys '+keys.size+'/4  gates '+gates.size+'/4',360,136);
+x.fillStyle='rgba(0,0,0,.5)';x.fillRect(0,1190,720,90);x.fillStyle='#ffe9a8';x.font='30px sans-serif';
+x.fillText(msg,360,1245);
+requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+function steer(e){let r=cv.getBoundingClientRect();let p=e.touches?e.touches[0]:e;tx=(p.clientX-r.left)/r.width*720}
+cv.addEventListener('touchstart',e=>{steer(e);e.preventDefault()},{passive:false});
+cv.addEventListener('touchmove',e=>{steer(e);e.preventDefault()},{passive:false});
+cv.addEventListener('mousemove',steer);
+</script></body></html>
