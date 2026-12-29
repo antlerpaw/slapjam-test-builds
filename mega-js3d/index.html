@@ -2366,7 +2366,7 @@ function press(p){
     else if(b.id==='shake')toggleReducedShake();
     else if(b.id==='bigTouch')toggleBigTouchButtons();
     else if(b.id==='restart'){paused=false;startRun(mode,level,ng)}
-    else{paused=false;state='title'}return}return}
+    else if(b.id==='menu'){resetInputs();paused=false;state='title'}return}return}
  if(state==='title'){
   for(const b of(window.__menu||[]))
    if(Math.abs(p.x-b.cx)<b.w/2&&Math.abs(p.y-b.cy)<b.h/2){
@@ -2784,7 +2784,13 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   state='play';paused=false;hud();
   ok('pause-affordance',window.__pauseBtn.cx===54&&pauseHit({x:54,y:972})&&
    pauseHit({x:54,y:1020})&&!pauseHit({x:120,y:1020}));
-  paused=true;hud();press({x:360,y:580});ok('pause-resume',!paused);
+  paused=true;hud();let pauseButton=window.__pause.find(b=>b.id==='resume');
+  press({x:pauseButton.cx,y:pauseButton.cy});ok('pause-resume',!paused&&state==='play');
+  paused=true;hud();pauseButton=window.__pause.find(b=>b.id==='menu');
+  keysDown.w=true;joy.on=true;press({x:pauseButton.cx,y:pauseButton.cy});
+  ok('pause-menu',state==='title'&&!paused&&!keysDown.w&&!joy.on);
+  hud();const storyButton=window.__menu.find(b=>b.id==='story');
+  press({x:storyButton.cx,y:storyButton.cy});ok('pause-menu-new-run',state==='play'&&!paused);
   state='play';paused=false;keysDown.w=true;autoPause();
   ok('auto-pause',paused===true&&!keysDown.w);paused=false;
   state='title';autoPause();ok('auto-pause-title',paused===false);
