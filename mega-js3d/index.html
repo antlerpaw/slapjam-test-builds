@@ -319,6 +319,8 @@ const REDUCED_MOTION=typeof matchMedia==='function'&&matchMedia('(prefers-reduce
 function reducedShakeSetting(saved,preference){return typeof saved==='boolean'?saved:preference}
 let reducedShake=reducedShakeSetting(SAVE.reducedShake,REDUCED_MOTION);
 function toggleReducedShake(){SAVE.reducedShake=reducedShake=!reducedShake;save()}
+let bigTouchButtons=SAVE.bigTouchButtons===true;
+function toggleBigTouchButtons(){SAVE.bigTouchButtons=bigTouchButtons=!bigTouchButtons;save()}
 function shakeScale(reduced){return reduced?.2:1}
 function dangerVignette(active,hp,life,time,reduced){
  if(!active)return 0;
@@ -396,9 +398,9 @@ const joy={on:false,id:-1,ox:138,oy:1112,dx:0,dy:0};
    Locked tools are not drawn at all - no grey clutter. */
 const CORE_BTNS=[{id:'shield',x:492,y:1046,r:47},{id:'slash',x:612,y:1046,r:61},
  {id:'jump',x:492,y:1174,r:47},{id:'dash',x:612,y:1174,r:47}];
-function visibleBtns(){const out=CORE_BTNS.map(b=>({...b}));
+function visibleBtns(){const out=CORE_BTNS.map(b=>bigTouchButtons?{...b,x:b.x===492?470:625,y:b.y===1046?1020:1180,r:b.id==='slash'?69:60}:{...b});
  const tools=TOOL_ORDER.filter(k=>hasTool(k));
- tools.forEach((k,i)=>out.push({id:k,x:612-(tools.length-1-i)*86,y:936,r:35}));
+ tools.forEach((k,i)=>out.push({id:k,x:(bigTouchButtons?625:612)-(tools.length-1-i)*(bigTouchButtons?94:86),y:bigTouchButtons?870:936,r:bigTouchButtons?42:35}));
  return out}
 const btns=CORE_BTNS;
 const keysDown={};
@@ -2194,15 +2196,16 @@ function hud(){x.clearRect(0,0,W,H);
    x.fillStyle='rgba(255,255,255,.82)';x.font='700 22px system-ui,sans-serif';
    x.fillText(shopDesc(near),150,HUD.labelY+24);x.textAlign='center'}}
  if(paused){x.fillStyle='rgba(10,6,24,.78)';x.fillRect(0,0,W,H);x.fillStyle='#fff';
-  x.font='900 76px system-ui,sans-serif';x.textAlign='center';x.fillText('PAUSED',360,430);
-  const pb=[{id:'resume',cx:360,cy:530,label:'RESUME'},{id:'restart',cx:360,cy:660,label:'RESTART'},
-   {id:'menu',cx:360,cy:790,label:'MENU'},
-   {id:'mute',cx:360,cy:920,label:muted?'SOUND ON':'SOUND OFF'},
-   {id:'shake',cx:360,cy:1050,label:reducedShake?'REDUCED SHAKE: ON':'REDUCED SHAKE: OFF'}];window.__pause=pb;
+  x.font='900 76px system-ui,sans-serif';x.textAlign='center';x.fillText('PAUSED',360,335);
+  const pb=[{id:'resume',cx:360,cy:430,label:'RESUME'},{id:'restart',cx:360,cy:550,label:'RESTART'},
+   {id:'menu',cx:360,cy:670,label:'MENU'},
+   {id:'mute',cx:360,cy:790,label:muted?'SOUND ON':'SOUND OFF'},
+   {id:'shake',cx:360,cy:910,label:reducedShake?'REDUCED SHAKE: ON':'REDUCED SHAKE: OFF'},
+   {id:'bigTouch',cx:360,cy:1030,label:bigTouchButtons?'BIG TOUCH BUTTONS: ON':'BIG TOUCH BUTTONS: OFF'}];window.__pause=pb;
   for(const b of pb){x.fillStyle='rgba(255,93,143,.9)';
    x.beginPath();x.roundRect(b.cx-190,b.cy-56,380,112,32);x.fill();
    x.strokeStyle='#ffd166';x.lineWidth=4;x.stroke();
-   x.fillStyle='#fff';x.font=b.id==='shake'?'900 30px system-ui,sans-serif':'900 40px system-ui,sans-serif';x.fillText(b.label,b.cx,b.cy+15)}
+   x.fillStyle='#fff';x.font=(b.id==='shake'||b.id==='bigTouch')?'900 30px system-ui,sans-serif':'900 40px system-ui,sans-serif';x.fillText(b.label,b.cx,b.cy+15)}
   x.fillStyle='rgba(255,255,255,.75)';x.font='700 24px system-ui,sans-serif';
   x.fillText('ANTLER & PAW LABS - SLAPJAM #4',360,1136);
   x.fillText('pex & senis',360,1170);
@@ -2357,6 +2360,7 @@ function press(p){
     if(b.id==='resume')paused=false;
     else if(b.id==='mute')toggleMute();
     else if(b.id==='shake')toggleReducedShake();
+    else if(b.id==='bigTouch')toggleBigTouchButtons();
     else if(b.id==='restart'){paused=false;startRun(mode,level,ng)}
     else{paused=false;state='title'}return}return}
  if(state==='title'){
@@ -2400,7 +2404,7 @@ function press(p){
    life=maxLife;P.hp=P.maxhp;respawn();beep(880,.18,'triangle');return}return}
  if(window.__shopBuy&&Math.abs(p.x-252)<220&&Math.abs(p.y-HUD.labelY)<52){
   buyShop(window.__shopBuy);return}
- for(const b of visibleBtns())if(Math.hypot(p.x-b.x,p.y-b.y)<b.r+14){
+ for(const b of visibleBtns())if(Math.hypot(p.x-b.x,p.y-b.y)<b.r+(bigTouchButtons?0:14)){
   if(b.id==='slash')slash();else if(b.id==='dash')dash();
   else if(b.id==='jump')jump();else if(b.id==='hook')hookshot();
   else if(b.id==='bomb')placeBomb();else if(b.id==='boom')throwBoom();
@@ -2408,7 +2412,7 @@ function press(p){
 hc.addEventListener('pointerdown',e=>{unlockAudio();e.preventDefault();try{hc.setPointerCapture(e.pointerId)}catch(_){}const p=pos(e);
  if(state==='play'&&!paused&&pauseHit(p)){paused=true;return}
  const sb=visibleBtns().find(b=>b.id==='shield');
- if(state==='play'&&!paused&&Math.hypot(p.x-sb.x,p.y-sb.y)<sb.r+14){
+ if(state==='play'&&!paused&&Math.hypot(p.x-sb.x,p.y-sb.y)<sb.r+(bigTouchButtons?0:14)){
   blockHeld=true;shieldPtr=e.pointerId;parryT=.24}
  else if(state==='play'&&!paused&&p.x<252&&p.y>760&&!joy.on){
   joy.on=true;joy.id=e.pointerId;joy.ox=p.x;joy.oy=p.y;joy.dx=0;joy.dy=0}
@@ -2524,6 +2528,16 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    ok('shake-render-scale',scene.toString().includes('shakeScale(reducedShake)')&&shakeScale(reducedShake)===(reducedShake?.2:1));
    hud();press({x:button.cx,y:button.cy});
    ok('shake-toggle-back',reducedShake===initialShake&&JSON.parse(localStorage.getItem('das3d-save-v2')).reducedShake===initialShake)}
+  {const initialBig=bigTouchButtons;
+   ok('big-touch-load',bigTouchButtons===(SAVE.bigTouchButtons===true));
+   state='play';paused=true;hud();let button=window.__pause.find(b=>b.id==='bigTouch');
+   press({x:button.cx,y:button.cy});
+   ok('big-touch-pause-save',bigTouchButtons!==initialBig&&JSON.parse(localStorage.getItem('das3d-save-v2')).bigTouchButtons===bigTouchButtons);
+   const oldTools=SAVE.tools;SAVE.tools={bomb:1,boom:1,bow:1,hook:1};
+   bigTouchButtons=true;const large=visibleBtns();bigTouchButtons=false;const normal=visibleBtns();SAVE.tools=oldTools;
+   ok('big-touch-geometry',large.every((b,i)=>b.r>normal[i].r&&b.x-b.r>=252&&b.x+b.r<=W&&b.y-b.r>=0&&b.y+b.r<=H)&&large.every((b,i)=>large.slice(i+1).every(c=>Math.hypot(b.x-c.x,b.y-c.y)>=b.r+c.r)));
+   bigTouchButtons=!initialBig;hud();button=window.__pause.find(b=>b.id==='bigTouch');press({x:button.cx,y:button.cy});
+   ok('big-touch-toggle-back',bigTouchButtons===initialBig&&JSON.parse(localStorage.getItem('das3d-save-v2')).bigTouchButtons===initialBig)}
   paused=false;SAVE.tutorialDone=false;startRun('story',1,false);life=99;maxLife=99;muted=true;
   ok('tutorial-start',tutorialTime===8&&!SAVE.tutorialDone&&TUTORIAL_HINTS.length===4);
   finishTutorial();const savedTutorial=JSON.parse(localStorage.getItem('das3d-save-v2'));
