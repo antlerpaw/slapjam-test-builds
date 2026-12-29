@@ -601,6 +601,67 @@ function hpPips(hp,maxhp){return hp>=maxhp?0:Math.max(1,Math.min(8,Math.ceil(hp)
 function cooldownReady(prev,now){return prev>0&&now<=0}
 function nearPickupLabel(){if(state!=='play'||room.kind==='shop')return null;let bestPk=null,bd=1.7;for(const pk of pickups){if(pk.got||pk.kind==='shopitem')continue;const d=Math.hypot(pk.x-P.x,pk.z-P.z);if(d<bd){bd=d;bestPk=pk}}return bestPk?rewardLabel(bestPk):null}
 function save(){try{localStorage.setItem('das3d-save-v2',JSON.stringify(SAVE))}catch(e){}}
+/* Save export/import: F2 downloads a JSON backup, F3 imports one.
+   Import validates shape and numeric fields before replacing SAVE, so a
+   corrupt or foreign file can never brick progression. */
+function exportSaveData(){
+  return JSON.stringify({game:'die-again-saint',version:2,
+    exportedAt:new Date().toISOString(),save:SAVE},null,2);
+}
+function validateSaveData(data){
+  if(!data||typeof data!=='object')return 'not an object';
+  const s=data.game==='die-again-saint'?data.save:data;
+  if(!s||typeof s!=='object'||Array.isArray(s))return 'missing save';
+  for(const k of ['best','unlocked','arcadeBest','wins','essenceBank','deathsTotal']){
+    if(s[k]!=null&&(!Number.isFinite(+s[k])||+s[k]<0))return 'bad number: '+k;
+  }
+  for(const k of ['cleared','ach','daily','owned','equip','stock','perm','tools']){
+    if(s[k]!=null&&(typeof s[k]!=='object'||Array.isArray(s[k])))return 'bad section: '+k;
+  }
+  return null;
+}
+function importSaveData(text){
+  let data;try{data=JSON.parse(text)}catch(e){return 'invalid JSON'}
+  const err=validateSaveData(data);if(err)return err;
+  const s=data.game==='die-again-saint'?data.save:data;
+  for(const k of Object.keys(SAVE))delete SAVE[k];
+  Object.assign(SAVE,s);
+  SAVE.owned=SAVE.owned||{};SAVE.stock=SAVE.stock||{};
+  SAVE.perm=Object.assign({speed:0,slash:0,heart:0,shield:0,magnet:0,clock:0,
+    combo:0,essence:0,dash:0,mochi:0,ghost:0,luck:0,armor:0,thorns:0},SAVE.perm||{});
+  SAVE.equip=Object.assign({dress:'rose',bow:'gold',ears:'pink',trail:'gold'},SAVE.equip||{});
+  SAVE.tools=Object.assign({bomb:0,boom:0,bow:0,hook:0},SAVE.tools||{});
+  if(!Number.isFinite(SAVE.best)||SAVE.best<0)SAVE.best=0;
+  best=SAVE.best;save();
+  return null;
+}
+function downloadSave(){
+  try{
+    const blob=new Blob([exportSaveData()],{type:'application/json'});
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download='die-again-saint-save.json';
+    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+    toast={kind:'star',t:2.4,label:'SAVE EXPORTED - F3 imports it back'};
+  }catch(e){toast={kind:'lock',t:2.4,label:'SAVE EXPORT FAILED'}}
+}
+function pickSaveFile(){
+  const input=document.createElement('input');
+  input.type='file';input.accept='application/json,.json';
+  input.onchange=()=>{
+    const file=input.files&&input.files[0];if(!file)return;
+    file.text().then(text=>{
+      const err=importSaveData(text);
+      toast=err?{kind:'lock',t:3,label:'IMPORT FAILED: '+err}
+               :{kind:'star',t:3,label:'SAVE IMPORTED - best '+SAVE.best};
+    }).catch(()=>{toast={kind:'lock',t:3,label:'IMPORT FAILED: unreadable file'}});
+  };
+  input.click();
+}
+addEventListener('keydown',e=>{
+  if(e.key==='F2'){e.preventDefault();downloadSave()}
+  if(e.key==='F3'){e.preventDefault();pickSaveFile()}
+});
 SAVE.owned=SAVE.owned||{};SAVE.stock=SAVE.stock||{};
 SAVE.perm=Object.assign({speed:0,slash:0,heart:0,shield:0,magnet:0,clock:0,combo:0,essence:0,dash:0,mochi:0,ghost:0,luck:0,armor:0,thorns:0},SAVE.perm||{});
 if(SAVE.essenceBank==null)SAVE.essenceBank=0;if(SAVE.deathsTotal==null)SAVE.deathsTotal=0;
