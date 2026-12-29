@@ -176,6 +176,8 @@ const ACHS=[['first-death','FIRST DEATH'],['kills10','10 KILLS'],['kills50','50 
  ['combo20','COMBO x20'],['perfect5','PERFECT x5'],['gifts5','5 GIFTS'],
  ['boss','SAINT DOWN'],['arcade3','ARCADE FLOOR 3'],['daily','DAILY WIN'],
  ['ng','NG+ WIN'],['level6','LEVEL 6'],['fever','FEVER!']];
+const ACH_HINT={'first-death':'die once','kills10':'kill 10 foes','kills50':'kill 50 foes','combo20':'combo x20','perfect5':'5 perfect dodges','gifts5':'grab 5 gifts','boss':'beat the SAINT','arcade3':'arcade floor 3','daily':'win a daily','ng':'win NG+','level6':'clear level 6','fever':'trigger fever'};
+function achCount(){return ACHS.filter(a=>SAVE.ach[a[0]]).length}
 function unlock(id){if(SAVE.ach[id])return;SAVE.ach[id]=1;save();
  const a=ACHS.find(v=>v[0]===id);achToast={name:a?a[1]:id,t:2.4};beep(1568,.25,'triangle')}
 function addScore(n){score+=Math.round(n*(feverT>0?2:1)*(ng?2:1))}
@@ -1173,7 +1175,7 @@ function permShopGrid(y0){window.__eshop=[];
    x.font='900 36px system-ui,sans-serif';x.textAlign='left';
    x.fillText(cost,cx-26,cy+90);x.textAlign='center'}})}
 function hud(){x.clearRect(0,0,W,H);
- if(state==='title'||state==='levels'||state==='eshop'||state==='how'){
+ if(state==='title'||state==='levels'||state==='eshop'||state==='how'||state==='ach'){
   x.fillStyle='rgba(16,6,30,.52)';x.fillRect(0,0,W,H);x.textAlign='center';
   if(state==='title'){
    sparkles(14,120,1180);
@@ -1187,13 +1189,14 @@ function hud(){x.clearRect(0,0,W,H);
     {id:'arcade',cx:360,cy:776,w:196,h:128,label:'ARCADE'},
     {id:'daily',cx:570,cy:776,w:196,h:128,label:'DAILY'},
     {id:'eshop',cx:360,cy:944,w:560,h:116,label:'\u221e UP'},
-    {id:'how',cx:360,cy:514,w:320,h:50,label:'? HOW TO PLAY'}];
+    {id:'how',cx:205,cy:514,w:300,h:50,label:'? HOW TO PLAY'},
+    {id:'ach',cx:520,cy:514,w:300,h:50,label:'* TROPHIES '+achCount()+'/12'}];
    window.__menu=mb;window.__nav=[];window.__passStrip=null;window.__featured=null;
    for(const b of mb){
     panel(b.cx,b.cy,b.w,b.h,32,b.id==='story'?'rgba(255,93,143,.95)':null,
      b.id==='story'?'#ffd166':'rgba(255,209,102,.7)');
     const iy=b.cy-26;
-    if(b.id==='how'){x.fillStyle='#fff';x.font='900 28px system-ui,sans-serif';
+    if(b.id==='how'||b.id==='ach'){x.fillStyle='#fff';x.font='900 28px system-ui,sans-serif';
      x.fillText(b.label,b.cx,b.cy+10);continue}
     if(b.id==='story'){x.fillStyle='#fff';x.beginPath();x.moveTo(b.cx-200,iy-30);
      x.lineTo(b.cx-200,iy+30);x.lineTo(b.cx-150,iy);x.closePath();x.fill();
@@ -1253,6 +1256,18 @@ function hud(){x.clearRect(0,0,W,H);
     x.fillText(L[0],360,ly);
     x.fillStyle='rgba(255,255,255,.8)';x.font='700 26px system-ui,sans-serif';
     x.fillText(L[1],360,ly+34)});
+   x.fillStyle='#fff';x.font='900 44px system-ui,sans-serif';
+   x.fillText('\u2039 BACK',360,1180);return}
+  if(state==='ach'){sparkles(14,130,1100);
+   x.fillStyle='#ffd166';x.font='900 60px system-ui,sans-serif';
+   x.fillText('TROPHIES '+achCount()+'/12',360,180);
+   ACHS.forEach((a,i)=>{const cx=190+(i%2)*340,cy=300+((i/2)|0)*140,got=!!SAVE.ach[a[0]];
+    panel(cx,cy,320,118,26,got?'rgba(255,209,102,.92)':'rgba(70,55,95,.85)',got?'#fff':'rgba(255,209,102,.6)');
+    if(got)starIcon(cx-118,cy-8,.95);else lockIcon(cx-118,cy-8,.85);
+    x.fillStyle=got?'#241428':'#fff';x.font='900 '+(a[1].length>12?24:29)+'px system-ui,sans-serif';x.textAlign='left';
+    x.fillText(a[1],cx-72,cy-2);
+    x.fillStyle=got?'rgba(36,20,40,.75)':'rgba(255,255,255,.7)';x.font='700 23px system-ui,sans-serif';
+    x.fillText(ACH_HINT[a[0]],cx-72,cy+36);x.textAlign='center'});
    x.fillStyle='#fff';x.font='900 44px system-ui,sans-serif';
    x.fillText('\u2039 BACK',360,1180);return}
   if(state==='eshop'){sparkles(14,130,1100);
@@ -1522,9 +1537,10 @@ function press(p){
     else if(b.id==='arcade')startRun('arcade',1,false);
     else if(b.id==='daily')startRun('daily',3,false);
     else if(b.id==='how'){state='how';beep(740,.07)}
+    else if(b.id==='ach'){state='ach';beep(740,.07)}
     else if(b.id==='eshop'){state='eshop';permMsg='';beep(740,.07)}
     return}return}
- if(state==='how'){if(p.y>1080)state='title';return}
+ if(state==='how'||state==='ach'){if(p.y>1080)state='title';return}
  if(state==='levels'){
   for(const t of(window.__levels||[]))
    if(Math.abs(p.x-t.cx)<92&&Math.abs(p.y-t.cy)<92){
@@ -1579,14 +1595,15 @@ addEventListener('keydown',e=>{const k=e.key.toLowerCase();keysDown[k]=true;
  if(k==='q'||k==='1')hookshot();if(k==='e'||k==='2')placeBomb();
  if(k==='r'||k==='3')throwBoom();if(k==='t'||k==='4')shootBow();
  if(state==='title'&&k==='h')state='how';
- if(state==='how'&&(k==='h'||k==='escape'))state='title';
+ if(state==='title'&&k==='a')state='ach';
+ if((state==='how'||state==='ach')&&(k==='h'||k==='a'||k==='escape'))state='title';
  if(state==='title'&&(k==='enter'||k===' '))press({x:360,y:612})});
 addEventListener('keyup',e=>keysDown[e.key.toLowerCase()]=false);
 /* demo / screenshot hooks */
 const qs=new URLSearchParams(location.search);
 let demo=qs.has('demo'),demoT=0,freeze=qs.has('freeze');
 if(qs.has('rich')){SAVE.owned['dress:violet']=1;SAVE.owned['bow:cyan']=1;SAVE.stock={shield:2,fever:1};SAVE.essenceBank=64;SAVE.perm={speed:2,slash:1,heart:1,shield:1,magnet:0,clock:1,combo:2,essence:1,dash:0};up=Object.assign({},SAVE.perm)}
-if(qs.get('screen')&&['title','levels','eshop','how'].includes(qs.get('screen')))state=qs.get('screen');
+if(qs.get('screen')&&['title','levels','eshop','how','ach'].includes(qs.get('screen')))state=qs.get('screen');
 if(qs.get('screen')==='win'){state='win';score=8420;lives=3;runTime=187;essence=42;level=3}
 if(qs.has('play')||demo){state='play';
  if(qs.get('mode')||qs.get('level'))startRun(qs.get('mode')||'story',
@@ -1693,6 +1710,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   lives=3;score=8420;runTime=187;level=3;
   ok('result-text',resultText().includes('DIE AGAIN, SAINT')&&resultText().includes('SAINT OF TEN SECONDS')&&resultText().includes('8420'));
   ok('rank-name',rankName()==='SAINT OF TEN SECONDS');
+  state='ach';press({x:360,y:1180});ok('ach-back',state==='title'&&achCount()>=0&&ACHS.length===12);
  }catch(err){R.push('EXC:'+err.message)}
  document.title='TEST '+R.join(' ');
  const dv=document.createElement('div');dv.id='testout';
@@ -1703,7 +1721,7 @@ window.__game={get state(){return state},get room(){return room.kind},
  get bossPhase(){return boss?boss.phase||1:0},get bossPhase(){return boss?boss.phase||1:0},get equip(){return SAVE.equip},get equip(){return SAVE.equip},get perm(){return SAVE.perm},get essenceBank(){return SAVE.essenceBank},get cardPhase(){return cardPhase},
  get tools(){return SAVE.tools},get layout(){return room.layout},get decemHits(){return decemHits},get drums(){return room.props&&room.props.drums?room.props.drums.length:0},get shopItems(){return pickups.filter(p=>p.kind==='shopitem').length},get smallKeys(){return smallKeys},get arrows(){return arrows},get bombs(){return bombs},get blocking(){return blocking},
  get solved(){return room.props?room.props.solved:false},
- startRun,win,die,dailyKey,resultText,rankName,copyResult,hookshot,placeBomb,throwBoom,shootBow,buyPerm,gainPerm,permCost,buyShop,unlockTool,hasTool};
+ startRun,win,die,dailyKey,resultText,rankName,copyResult,achCount,hookshot,placeBomb,throwBoom,shootBow,buyPerm,gainPerm,permCost,buyShop,unlockTool,hasTool};
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
