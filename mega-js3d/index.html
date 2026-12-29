@@ -236,7 +236,7 @@ if(!Number.isFinite(SAVE.best)||SAVE.best<0)SAVE.best=0;
 let best=SAVE.best;
 const DEATH_LINES=['THE SAINT FALLS. THE GHOST RISES.','TEN SECONDS. ONE MORE CHANCE.','EVEN SAINTS BREAK.','DEATH OPENS ANOTHER DOOR.','THE CLOCK WINS THIS ROUND.','ROSES BLOOM FROM RUIN.','FALL DOWN. RISE SHARPER.','YOUR GHOST REMEMBERS.'];
 const WIN_LINES=['THE SAINT SEES ANOTHER DAWN.','TEN SECONDS WERE ENOUGH.','THE TEMPLE BOWS AT LAST.','DEATH CAN WAIT.'];
-const ROOM_BANNERS={boss:['THE SAINT','FACE THE FINAL JUDGMENT'],shop:['ROSE SHOP','SPEND WHAT YOU HAVE EARNED'],shrine:['SHRINE','CLAIM A BLESSING'],gift:['GIFT ROOM','FORTUNE FAVORS THE BOLD'],key:['KEY ROOM','THE BOSS DOOR AWAITS'],secret:['SECRET ROOM','A HIDDEN REWARD AWAITS']};
+const ROOM_BANNERS={start:['SANCTUARY','BEGIN YOUR JOURNEY'],fight:['FIGHT ROOM','CLEAR THE ROOM'],boss:['THE SAINT','FACE THE FINAL JUDGMENT'],shop:['ROSE SHOP','SPEND WHAT YOU HAVE EARNED'],shrine:['SHRINE','CLAIM A BLESSING'],gift:['GIFT ROOM','FORTUNE FAVORS THE BOLD'],key:['KEY ROOM','THE BOSS DOOR AWAITS'],secret:['SECRET ROOM','A HIDDEN REWARD AWAITS']};
 const TUTORIAL_HINTS=['DRAG LEFT TO MOVE','TAP THE SWORD TO SLASH','TAP THE BOLT TO DASH','COLLECT 2 KEYS FOR THE BOSS'];
 let tutorialTime=0,deathLine=DEATH_LINES[0],deathCause='',winLine=WIN_LINES[0];
 function finishTutorial(){if(!SAVE.tutorialDone){SAVE.tutorialDone=true;save()}tutorialTime=0}
@@ -437,7 +437,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
 function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
- if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
+ if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
  if(r.props.gate&&!r.props.chestTaken&&!pickups.some(pk=>pk.kind==='chest'))
@@ -1932,15 +1932,15 @@ function hud(){x.clearRect(0,0,W,H);
   else if(toast.kind==='slash')swordIcon(tx,ty,.85);
   else boltIcon(tx,ty,.85)}
  const bottomLabel=achToast?achToast.name:
-  (toast&&toast.label&&!(state==='play'&&room.kind==='shop'))?toast.label:nearPickupLabel();
- if(bottomLabel){x.font='900 26px system-ui,sans-serif';
+  (toast&&toast.label&&(!(state==='play'&&room.kind==='shop')||toast.roomBanner))?toast.label:nearPickupLabel();
+ if(bottomLabel){const labelY=state==='play'&&room.kind==='shop'&&toast&&toast.roomBanner&&!achToast?HUD.labelY-90:HUD.labelY;x.font='900 26px system-ui,sans-serif';
   const tw=x.measureText(bottomLabel).width+(achToast?44:0);
   const lw=Math.min(356,tw+52),fs=tw>lw-52?Math.max(18,26*(lw-52)/tw):26;
-  pill(252,HUD.labelY,lw,46);
-  if(achToast)starIcon(252-lw/2+30,HUD.labelY,.72);
+  pill(252,labelY,lw,46);
+  if(achToast)starIcon(252-lw/2+30,labelY,.72);
   x.fillStyle=achToast?'#ffd166':'#fff';
   x.font='900 '+fs+'px system-ui,sans-serif';x.textAlign='center';
-  x.fillText(bottomLabel,252+(achToast?20:0),HUD.labelY+9)}
+  x.fillText(bottomLabel,252+(achToast?20:0),labelY+9)}
  window.__shopBuy=null;
  if(state==='play'&&room.kind==='shop'){
   const near=pickups.filter(pk=>pk.kind==='shopitem'&&!pk.got)
@@ -2282,8 +2282,15 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   const winIndex=SAVE.wins;win();ok('win-line-rotation',winLine===WIN_LINES[winIndex%WIN_LINES.length]&&state==='win');
   startRun('story',1,false);const bannerRoom=rooms.find(r=>r.kind==='boss');spawnRoom(bannerRoom);
   ok('room-banner-trigger',toast.label===ROOM_BANNERS.boss.join(' - '));
+  {toast=null;spawnRoom(bannerRoom);ok('room-banner-no-repeat',toast===null);
+   const fightRoom=rooms.find(r=>r.on&&r.kind==='fight');spawnRoom(fightRoom);
+   ok('room-banner-fight',toast&&toast.roomBanner&&toast.label===ROOM_BANNERS.fight.join(' - '));
+   const shopRoom=rooms.find(r=>r.on&&r.kind==='shop');room=shopRoom;spawnRoom(shopRoom);
+   const oldFillText=x.fillText,oldAchToast=achToast,drawn=[];try{achToast=null;x.fillText=function(text,px,py){drawn.push([text,py])};hud();
+    ok('room-banner-shop-render',drawn.some(a=>a[0]===ROOM_BANNERS.shop.join(' - ')&&a[1]===HUD.labelY-81));
+   }finally{x.fillText=oldFillText;achToast=oldAchToast}}
   startRun('story',1,false);life=99;maxLife=99;
-  ok('room-banner-data',['boss','shop','shrine','gift','key','secret'].every(k=>ROOM_BANNERS[k]&&ROOM_BANNERS[k].length===2&&ROOM_BANNERS[k].every(Boolean)));
+  ok('room-banner-data',['start','fight','boss','shop','shrine','gift','key','secret'].every(k=>ROOM_BANNERS[k]&&ROOM_BANNERS[k].length===2&&ROOM_BANNERS[k].every(Boolean)));
   ok('lore-lines',LORE.length===2&&LORE[0].includes('10 SECONDS')&&LORE[1].includes('RELICS')&&LORE[1].includes('GHOST'));
   ok('best-rank-thresholds',bestRank(0)==='MAYFLY'&&bestRank(1000)==='ACOLYTE'&&bestRank(5000)==='RELIC RUNNER'&&bestRank(10000)==='SAINT DECEM');
   ok('best-rank-saved-score',best===SAVE.best&&bestRank(best)===bestRank(SAVE.best));
@@ -2490,7 +2497,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   state='play';paused=false;window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));const escP=paused;window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));ok('debil-escape-pause',escP===true&&paused===false);
   ok('debil-lowtime-tick',lowTimeTick(3.01,2.99)&&lowTimeTick(1.01,.99)&&!lowTimeTick(5.01,4.99)&&!lowTimeTick(2.5,2.4));
   ok('debil-hp-pips',hpPips(5,5)===0&&hpPips(2,5)===2&&hpPips(20,30)===8&&guardian.toString().includes('hpPips(e.hp'));
-  {const pk0=pickups;state='play';pickups=[{x:P.x,z:P.z,kind:'gift',fx:'heart'}];const nl=nearPickupLabel();pickups=pk0;ok('debil-near-pickup-label',!!nl&&nl.includes('HEART'))}
+  {const pk0=pickups,room0=room;state='play';room=at(2,4);pickups=[{x:P.x,z:P.z,kind:'gift',fx:'heart'}];const nl=nearPickupLabel();pickups=pk0;room=room0;ok('debil-near-pickup-label',!!nl&&nl.includes('HEART'))}
   ok('debil-dash-ready',cooldownReady(.01,-.01)&&!cooldownReady(-.1,-.2)&&!cooldownReady(.5,.4));
   ok('hud-clean',HUD.barH<=72&&HUD.mapCell<=22&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
