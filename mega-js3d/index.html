@@ -2045,7 +2045,11 @@ function hud(){x.clearRect(0,0,W,H);
    x.strokeStyle='#ffd166';x.lineWidth=4;x.stroke();
    x.fillStyle='#fff';x.font='900 '+(b.id==='copy'?34:40)+'px system-ui,sans-serif';x.fillText(b.label,b.cx,b.cy+15)}
   return}
- if(state==='play'&&!paused){x.fillStyle='rgba(24,12,44,.62)';
+ if(state==='play'&&!paused){
+  x.font='900 24px system-ui,sans-serif';const kw=Math.max(88,x.measureText(String(kills)).width+54);
+  pill(116+kw/2,972,kw,42);skullIcon(137,972,.65,'#fff');
+  x.fillStyle='#fff';x.textAlign='left';x.fillText(kills,157,980);
+  x.fillStyle='rgba(24,12,44,.62)';
   x.beginPath();x.arc(54,972,29,0,6.29);x.fill();
   x.strokeStyle='rgba(255,255,255,.4)';x.lineWidth=2;x.stroke();
   x.fillStyle='rgba(255,255,255,.9)';x.fillRect(45,958,6,28);x.fillRect(57,958,6,28);
@@ -2282,6 +2286,15 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     ok('title-best-rank',drawn.some(a=>a[0]==='BEST 0 - MAYFLY'&&a[1]===360&&a[2]===205)&&
      drawn.some(a=>a[0]==='BEST 5000 - RELIC RUNNER'&&a[1]===360&&a[2]===205));
    }finally{x.fillText=oldFillText;state=oldState;best=oldBest}}
+  {startRun('story',1,false);const oldFillText=x.fillText,oldSkull=skullIcon,drawn=[],icons=[];
+   try{x.fillText=function(text,px,py){drawn.push([text,px,py])};
+    skullIcon=function(cx,cy,s,fill){icons.push([cx,cy]);oldSkull(cx,cy,s,fill)};
+    hud();ok('hud-kills-zero',kills===0&&drawn.some(a=>a[0]===0&&a[1]===157&&a[2]===980)&&icons.some(a=>a[0]===137&&a[1]===972));
+    damageEnemy({x:0,z:0,hp:1,vx:0,vz:0},2,0,0);drawn.length=0;hud();
+    ok('hud-kills-update',kills===1&&drawn.some(a=>a[0]===1&&a[1]===157&&a[2]===980));
+    startRun('story',1,false);drawn.length=0;hud();
+    ok('hud-kills-reset',kills===0&&drawn.some(a=>a[0]===0&&a[1]===157&&a[2]===980));
+   }finally{x.fillText=oldFillText;skullIcon=oldSkull}}
   ok('hud-timer-colors',timerColor(10,10)==='#2ec4a6'&&timerColor(5,10)==='#ffd166'&&timerColor(2,10)==='#ff3344');
   ok('hud-heartbeat',timerPulse(2,Math.PI/20)!==timerPulse(2,0)&&timerPulse(2.1,Math.PI/20)===28);
   ok('hud-elements',hud.toString().includes('bestLabel(best)')&&hud.toString().includes('timerPulse(life,t)')&&hud.toString().includes('if(combo>0'));
