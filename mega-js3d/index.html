@@ -3353,6 +3353,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilHeatInit',typeof debilHeatInit==='function');
   ok('debil-debilCompareInit',typeof debilCompareInit==='function');
   ok('debil-debilDrillsInit',typeof debilDrillsInit==='function');
   ok('debil-debilRecapInit',typeof debilRecapInit==='function');
@@ -4779,6 +4780,131 @@ function debilCompareInit(){
  },800);
 }
 debilCompareInit();
+
+
+/* ===== debil: danger heatmap (Shift+F7) =====
+   Records where the saint takes damage and where kills happen,
+   per room grid, persisted across runs. The overlay draws both
+   densities so positioning mistakes become visible, not vibes. */
+const DEBIL_HEAT_KEY='mega-debil-heat';
+const DEBIL_HEAT_COLS=10,DEBIL_HEAT_ROWS=14;
+function debilHeatLoad(){
+ try{
+  const raw=localStorage.getItem(DEBIL_HEAT_KEY);
+  if(raw){
+   const d=JSON.parse(raw);
+   if(Array.isArray(d.hurt)&&Array.isArray(d.kill))return d;
+  }
+ }catch(e){}
+ const cells=DEBIL_HEAT_COLS*DEBIL_HEAT_ROWS;
+ return{hurt:new Array(cells).fill(0),kill:new Array(cells).fill(0),
+        runs:0,updated:''};
+}
+function debilHeatCell(x,z){
+ const cx=Math.max(0,Math.min(DEBIL_HEAT_COLS-1,
+  Math.floor((x+4.4)/8.8*DEBIL_HEAT_COLS)));
+ const cz=Math.max(0,Math.min(DEBIL_HEAT_ROWS-1,
+  Math.floor((z+5.6)/11.2*DEBIL_HEAT_ROWS)));
+ return cz*DEBIL_HEAT_COLS+cx;
+}
+function debilHeatInit(){
+ const data=debilHeatLoad();
+ let lastHp=P.hp,lastKills=kills,dirty=false,wasPlay=false;
+ const save=()=>{
+  if(!dirty)return;dirty=false;
+  data.updated=new Date().toISOString();
+  try{localStorage.setItem(DEBIL_HEAT_KEY,JSON.stringify(data))}catch(e){}
+ };
+ setInterval(()=>{
+  if(state==='play'&&!wasPlay){wasPlay=true;data.runs++;dirty=true;
+   lastHp=P.hp;lastKills=kills}
+  if(state!=='play'){wasPlay=false;save();return}
+  if(P.hp<lastHp){
+   data.hurt[debilHeatCell(P.x,P.z)]+=lastHp-P.hp;dirty=true;
+  }
+  lastHp=P.hp;
+  if(kills>lastKills){
+   data.kill[debilHeatCell(P.x,P.z)]+=kills-lastKills;dirty=true;
+  }
+  lastKills=kills;
+ },220);
+ setInterval(save,6000);
+ addEventListener('keydown',e=>{
+  if(e.key==='F7'&&e.shiftKey){e.preventDefault();debilHeatPanel(data)}
+ });
+ window.__DEBIL_HEAT__={
+  get hurtTotal(){return data.hurt.reduce((a,b)=>a+b,0)},
+  get killTotal(){return data.kill.reduce((a,b)=>a+b,0)},
+  reset(){
+   data.hurt.fill(0);data.kill.fill(0);data.runs=0;dirty=true;save();
+   debilToast('HEATMAP RESET');
+  },
+ };
+}
+function debilHeatPanel(data){
+ let panel=document.getElementById('debilHeat');
+ if(panel){panel.remove();return}
+ panel=document.createElement('div');
+ panel.id='debilHeat';
+ panel.style.cssText=[
+  'position:fixed','inset:7% 8%','z-index:122','overflow:auto',
+  'background:rgba(10,9,8,.97)','border:2px solid #ece3d0',
+  'color:#ece3d0','font-family:monospace','padding:18px 20px',
+ ].join(';');
+ const title=document.createElement('div');
+ title.textContent='DANGER HEATMAP · red = hurt here · gold = killed here';
+ title.style.cssText='font-size:14px;letter-spacing:.1em;color:#c9a227;margin-bottom:6px';
+ panel.appendChild(title);
+ const sub=document.createElement('div');
+ const hurtTotal=data.hurt.reduce((a,b)=>a+b,0);
+ const killTotal=data.kill.reduce((a,b)=>a+b,0);
+ sub.textContent='runs '+data.runs+' · damage taken '+hurtTotal+
+  ' · kills mapped '+killTotal+' · SHIFT+F7 closes';
+ sub.style.cssText='font-size:12px;opacity:.8;margin-bottom:12px';
+ panel.appendChild(sub);
+ const grid=document.createElement('div');
+ grid.style.cssText=[
+  'display:grid',
+  'grid-template-columns:repeat('+DEBIL_HEAT_COLS+',1fr)',
+  'gap:3px',
+ ].join(';');
+ const maxH=Math.max(1,...data.hurt),maxK=Math.max(1,...data.kill);
+ for(let i=0;i<data.hurt.length;i++){
+  const cell=document.createElement('div');
+  const h=data.hurt[i]/maxH,k=data.kill[i]/maxK;
+  cell.style.cssText=[
+   'aspect-ratio:1','border:1px solid rgba(236,227,208,.18)',
+   'background:rgba('+(120+Math.round(135*h))+','+
+    Math.round(40+140*k)+','+Math.round(30+40*k)+','+
+    (0.12+0.8*Math.max(h,k)).toFixed(2)+')',
+   'display:flex','align-items:center','justify-content:center',
+   'font-size:10px','color:#ece3d0',
+  ].join(';');
+  cell.textContent=data.hurt[i]||data.kill[i]?
+   data.hurt[i]+'/'+data.kill[i]:'';
+  cell.title='hurt '+data.hurt[i]+' · kills '+data.kill[i];
+  grid.appendChild(cell);
+ }
+ panel.appendChild(grid);
+ const note=document.createElement('div');
+ note.textContent='Bright red cells are where you bleed. Route fights away from them, or weave earlier there.';
+ note.style.cssText='margin-top:12px;font-size:12px;line-height:1.6;opacity:.85';
+ panel.appendChild(note);
+ const reset=document.createElement('button');
+ reset.type='button';reset.textContent='RESET HEATMAP';
+ reset.style.cssText=[
+  'margin-top:12px','padding:10px 12px','background:rgba(200,16,46,.18)',
+  'border:1px solid #c8102e','color:#ece3d0','font-family:monospace',
+  'font-size:12px','cursor:pointer',
+ ].join(';');
+ reset.onclick=()=>{
+  if(window.__DEBIL_HEAT__)window.__DEBIL_HEAT__.reset();
+  panel.remove();
+ };
+ panel.appendChild(reset);
+ document.body.appendChild(panel);
+}
+debilHeatInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
