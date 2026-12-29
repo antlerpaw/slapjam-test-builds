@@ -1878,7 +1878,9 @@ function hud(){x.clearRect(0,0,W,H);
   x.fillStyle='#ffe14d';x.fillRect(282,cy+25,156*clamp(comboT/comboDuration(),0,1),5)}
  if(feverT>0){x.fillStyle='rgba(255,255,255,.2)';x.beginPath();
   x.roundRect(210,94,300,10,5);x.fill();x.fillStyle='#ffe14d';x.beginPath();
-  x.roundRect(210,94,300*clamp(feverT/6,0,1),10,5);x.fill()}
+  x.roundRect(210,94,300*clamp(feverT/6,0,1),10,5);x.fill();
+  x.font='900 13px system-ui,sans-serif';x.textAlign='left';
+  x.fillText('FEVER '+Math.ceil(feverT)+'s',516,103)}
  /* tiny status discs left, one row, no pills */
  const bossOn=boss&&enemies.includes(boss);
  let mx=48;const my=bossOn?166:118;
@@ -2342,6 +2344,18 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     ok('hud-rose-zero',drawn.some(a=>a[0]===0&&a[1]===550&&a[2]===64));
    }finally{x.fillText=oldFillText;essence=oldEssence;SAVE.essenceBank=oldBank}}
   ok('hud-heartbeat',timerPulse(2,Math.PI/20)!==timerPulse(2,0)&&timerPulse(2.1,Math.PI/20)===28);
+  {startRun('story',1,false);const oldFillText=x.fillText,oldRoundRect=x.roundRect,labels=[],bars=[];
+   try{x.fillText=function(...a){labels.push(a);return oldFillText.apply(this,a)};
+    x.roundRect=function(...a){bars.push(a);return oldRoundRect.apply(this,a)};
+    feverT=0;hud();ok('fever-hud-hidden',!labels.some(a=>String(a[0]).startsWith('FEVER ')));
+    applyReward('star',false);labels.length=0;bars.length=0;hud();
+    ok('fever-hud-star',feverT===6&&labels.some(a=>a[0]==='FEVER 6s')&&bars.some(a=>a[0]===210&&a[1]===94&&a[2]===300));
+    feverT=2.2;labels.length=0;bars.length=0;hud();
+    ok('fever-hud-remaining',labels.some(a=>a[0]==='FEVER 3s')&&bars.some(a=>a[0]===210&&a[1]===94&&Math.abs(a[2]-110)<1e-9));
+    applyReward('star',false);ok('fever-star-refresh',feverT===6);
+    life=99;invuln=99;feverT=.01;update(.02);labels.length=0;hud();
+    ok('fever-hud-expired',feverT===0&&!labels.some(a=>String(a[0]).startsWith('FEVER ')));
+   }finally{x.fillText=oldFillText;x.roundRect=oldRoundRect}}
   {const oldFillRect=x.fillRect,oldCombo=combo,oldComboT=comboT,oldUpCombo=up.combo,oldState=state,oldBoss=boss,oldEnemies=enemies,oldFever=feverT,bars=[];
    try{x.fillRect=function(...a){bars.push(a);return oldFillRect.apply(this,a)};
     state='play';boss=null;enemies=[];feverT=0;combo=1;up.combo=2;comboT=comboDuration();hud();
