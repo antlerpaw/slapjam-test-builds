@@ -3537,6 +3537,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilSplitsInit',typeof debilSplitsInit==='function');
   ok('debil-debilAtlasInit',typeof debilAtlasInit==='function');
   ok('debil-debilCodexInit',typeof debilCodexInit==='function');
   ok('debil-debilHeatInit',typeof debilHeatInit==='function');
@@ -5366,6 +5367,130 @@ function debilAtlasPanel(){
  document.body.appendChild(panel);
 }
 debilAtlasInit();
+
+
+/* ===== debil: speedrun splits (Shift+F10) =====
+   Segment timer for runners: floor splits, boss split, personal
+   best per segment persisted, delta readout, export. Observes
+   floor/boss transitions; never alters the sim. */
+function debilSplitsLoad(){
+ try{
+  const raw=localStorage.getItem('mega-debil-splits');
+  if(raw)return JSON.parse(raw);
+ }catch(e){}
+ return{best:{},runs:0};
+}
+function debilSplitsFmt(ms){
+ const s=ms/1000;
+ const m=Math.floor(s/60);
+ const rest=(s-m*60).toFixed(1);
+ return m+':'+(rest<10?'0':'')+rest;
+}
+function debilSplitsInit(){
+ const store=debilSplitsLoad();
+ let active=false,startAt=0,lastSplitAt=0,lastFloor=1,bossSeen=false;
+ let segments=[];
+ const el=document.createElement('div');
+ el.id='debilSplits';
+ el.style.cssText=[
+  'position:fixed','left:10px','top:110px','z-index:95',
+  'background:rgba(10,9,8,.85)','border:1px solid rgba(77,216,255,.6)',
+  'color:#d8cbb0','font-family:monospace','font-size:11px',
+  'line-height:1.7','padding:6px 9px','pointer-events:none',
+  'display:none','white-space:pre',
+ ].join(';');
+ document.body.appendChild(el);
+ const save=()=>{
+  try{localStorage.setItem('mega-debil-splits',JSON.stringify(store))}catch(e){}
+ };
+ const split=(name,now)=>{
+  const segMs=now-lastSplitAt;
+  const totalMs=now-startAt;
+  const best=store.best[name];
+  const delta=best===undefined?null:segMs-best;
+  segments.push({name:name,segMs:segMs,totalMs:totalMs,delta:delta});
+  if(best===undefined||segMs<best){
+   store.best[name]=segMs;save();
+   debilToast('SPLIT PB · '+name+' '+debilSplitsFmt(segMs));
+  }
+  lastSplitAt=now;
+ };
+ const render=now=>{
+  if(!active){el.style.display='none';return}
+  const lines=['SPLITS '+debilSplitsFmt(now-startAt)];
+  segments.slice(-6).forEach(s=>{
+   lines.push(s.name+' '+debilSplitsFmt(s.segMs)+
+    (s.delta===null?'':(s.delta<=0?' −':' +')+
+     debilSplitsFmt(Math.abs(s.delta))));
+  });
+  lines.push('floor '+floorN+' · kills '+kills);
+  el.textContent=lines.join('\n');
+  el.style.display='block';
+ };
+ setInterval(()=>{
+  const now=Date.now();
+  if(state==='play'&&!active){
+   active=true;startAt=now;lastSplitAt=now;
+   lastFloor=floorN;bossSeen=false;segments=[];
+   store.runs++;save();
+  }
+  if(state!=='play'&&active){
+   if(segments.length)split('run end',now);
+   active=false;
+  }
+  if(active){
+   if(floorN>lastFloor){
+    split('floor '+lastFloor,now);
+    lastFloor=floorN;
+   }
+   if(boss&&!bossSeen){
+    bossSeen=true;
+    split('boss reached',now);
+   }
+   render(now);
+  }else render(now);
+ },250);
+ addEventListener('keydown',e=>{
+  if(e.key==='F10'&&e.shiftKey){
+   e.preventDefault();
+   debilSplitsPanel(store,segments);
+  }
+ });
+ window.__DEBIL_SPLITS__={
+  get segments(){return segments.slice()},
+  get best(){return Object.assign({},store.best)},
+ };
+}
+function debilSplitsPanel(store,segments){
+ let panel=document.getElementById('debilSplitsPanel');
+ if(panel){panel.remove();return}
+ panel=document.createElement('div');
+ panel.id='debilSplitsPanel';
+ panel.style.cssText=[
+  'position:fixed','inset:9% 7%','z-index:123','overflow:auto',
+  'background:rgba(10,9,8,.97)','border:2px solid #4dd8ff',
+  'color:#ece3d0','font-family:monospace','font-size:13px',
+  'line-height:1.8','padding:18px 20px','white-space:pre-wrap',
+ ].join(';');
+ const lines=['SPEEDRUN SPLITS · SHIFT+F10 closes','',
+  'timed runs '+store.runs,'','PERSONAL BEST SEGMENTS'];
+ const names=Object.keys(store.best);
+ if(!names.length)lines.push('  none yet — start a run.');
+ names.sort().forEach(n=>{
+  lines.push('  '+n.padEnd(16)+' '+debilSplitsFmt(store.best[n]));
+ });
+ lines.push('','CURRENT RUN');
+ if(!segments.length)lines.push('  no splits yet.');
+ segments.forEach(s=>{
+  lines.push('  '+s.name.padEnd(16)+' seg '+debilSplitsFmt(s.segMs)+
+   '  total '+debilSplitsFmt(s.totalMs)+
+   (s.delta===null?'':'  delta '+(s.delta<=0?'−':'+')+
+    debilSplitsFmt(Math.abs(s.delta))));
+ });
+ panel.textContent=lines.join('\n');
+ document.body.appendChild(panel);
+}
+debilSplitsInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
