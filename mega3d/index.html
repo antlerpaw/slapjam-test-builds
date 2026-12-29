@@ -89,17 +89,7 @@ body {
 	text-align: center;
 	z-index: 1;
 }
-		
-#dad-loading{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:14px;background:linear-gradient(180deg,#0b1026 0%,#1d1030 55%,#3a1626 100%);color:#ffe9d6;font-family:Georgia,'Times New Roman',serif;text-align:center;padding:24px;box-sizing:border-box;z-index:5}
-#dad-loading h1{margin:0;font-size:clamp(28px,8vw,44px);letter-spacing:2px;color:#ffd9a0;text-shadow:0 2px 18px rgba(255,140,60,.45)}
-#dad-loading .sub{font-size:clamp(14px,4vw,18px);opacity:.9;font-style:italic}
-#dad-bar-wrap{width:min(72vw,340px);height:14px;border:1px solid rgba(255,217,160,.7);border-radius:999px;overflow:hidden;background:rgba(0,0,0,.45)}
-#dad-bar{height:100%;width:0%;background:linear-gradient(90deg,#ff8c3c,#ffd9a0);border-radius:999px;transition:width .25s ease}
-#dad-pct{font-size:20px;font-weight:bold;color:#ffd9a0}
-#dad-loading .tip{font-size:14px;opacity:.75;max-width:320px;line-height:1.45}
-#dad-loading .size{font-size:12px;opacity:.55}
-
-</style>
+		</style>
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
 
@@ -113,27 +103,7 @@ body {
 			Your browser does not support JavaScript.
 		</noscript>
 
-		
-<div id="dad-loading">
-<h1>DIE AGAIN, SAINT 3D</h1>
-<div class="sub">Ten seconds. One saint. True 3D temple.</div>
-<div id="dad-bar-wrap"><div id="dad-bar"></div></div>
-<div id="dad-pct">Loading...</div>
-<div class="tip">Drag to run. Death is not failure, it is progress. Keys, gates and ghosts stay.</div>
-<div class="size">First load downloads the Godot engine. Next visits start from cache.</div>
-</div>
-<script>
-(function(){
-  var bar=document.getElementById('dad-bar'),pct=document.getElementById('dad-pct'),box=document.getElementById('dad-loading');
-  var t=setInterval(function(){
-    var pr=document.getElementById('status-progress');
-    var nt=document.getElementById('status-notice');if(!document.getElementById('status')||(nt&&nt.style.display==='block')){clearInterval(t);if(box)box.remove();return;}
-    if(pr&&pr.max>0){var v=Math.min(100,Math.round(100*pr.value/pr.max));bar.style.width=v+'%';pct.textContent='Loading... '+v+'%';}
-  },200);
-})();
-</script>
-
-<div id="status">
+		<div id="status">
 			<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="index.png" alt="">
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
@@ -141,7 +111,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":429044,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":435444,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
