@@ -49,8 +49,8 @@ float mx=max(vc.r,max(vc.g,vc.b));
 float mn=min(vc.r,min(vc.g,vc.b));
 float glow=smoothstep(0.62,0.98,mx)*smoothstep(0.18,0.55,mx-mn);
 col+=vc.rgb*glow*(0.34+0.13*sin(uT*3.2+wp3.x*1.7+wp3.z));
-float spark=step(0.986,hash(floor(wp3*7.0)))*max(N.y,0.0);
-col+=vec3(1.0,0.95,0.85)*spark*0.55;
+float spark=step(0.994,hash(floor(wp3*7.0)))*max(N.y,0.0)*step(wp3.y,2.2);
+col+=vec3(1.0,0.95,0.85)*spark*0.38;
 float f=clamp((vz-15.0)/27.0,0.0,0.72);
 vec3 fog=mix(vec3(0.30,0.13,0.42),vec3(0.55,0.28,0.48),
  clamp(gl_FragCoord.y/1280.0,0.0,1.0));
@@ -1664,7 +1664,7 @@ function permShopGrid(y0){window.__eshop=[];
   permIcon(k,cx-58,cy-12,.78);
   x.fillStyle='rgba(255,255,255,.82)';x.font='700 18px system-ui,sans-serif';x.textAlign='left';
   const words=PERM_DESC[k].split(' ');let line='',ly=cy-22;
-  for(const w of words){if((line+' '+w).length>15){x.fillText(line,cx-18,ly);ly+=22;line=w}else line=line?line+' '+w:w}
+  for(const w of words){if((line+' '+w).length>13){x.fillText(line,cx-18,ly);ly+=22;line=w}else line=line?line+' '+w:w}
   x.fillText(line,cx-18,ly);x.textAlign='center';
   x.fillStyle='#fff';x.font='900 24px system-ui,sans-serif';
   x.fillText('\u221e x'+SAVE.perm[k],cx-48,cy+58);
@@ -1834,7 +1834,7 @@ function hud(){x.clearRect(0,0,W,H);
  let mx=48;const my=bossOn?166:118;
  const mini=fn=>{x.fillStyle='rgba(20,8,36,.62)';x.beginPath();
   x.arc(mx,my,21,0,6.29);x.fill();fn(mx,my);mx+=48};
- const status=(fn,n)=>mini((a,b)=>{fn(a,b);if(n!=null){x.fillStyle='#fff';x.font='900 17px system-ui,sans-serif';x.textAlign='center';x.fillText(n,a+15,b+20)}});
+ const status=(fn,n)=>mini((a,b)=>{fn(a,b);if(n!=null){x.fillStyle='rgba(20,8,36,.92)';x.beginPath();x.arc(a+16,b+16,11,0,6.29);x.fill();x.strokeStyle='rgba(255,209,102,.7)';x.lineWidth=1.5;x.stroke();x.fillStyle='#fff';x.font='900 15px system-ui,sans-serif';x.textAlign='center';x.fillText(n,a+16,b+21)}});
  if(shield>0)status((a,b)=>shieldIcon(a,b,.66),shield);
  if(magnetT>0)status((a,b)=>roseIcon(a,b-3,.62),Math.ceil(magnetT));
  if(feverT>0)status((a,b)=>starIcon(a,b,.66),Math.ceil(feverT));
@@ -1897,25 +1897,25 @@ function hud(){x.clearRect(0,0,W,H);
   (toast&&toast.label&&!(state==='play'&&room.kind==='shop'))?toast.label:null;
  if(bottomLabel){x.font='900 26px system-ui,sans-serif';
   const tw=x.measureText(bottomLabel).width+(achToast?44:0);
-  const lw=Math.min(380,tw+52),fs=tw>lw-52?Math.max(18,26*(lw-52)/tw):26;
-  pill(285,HUD.labelY,lw,46);
-  if(achToast)starIcon(285-lw/2+30,HUD.labelY,.72);
+  const lw=Math.min(356,tw+52),fs=tw>lw-52?Math.max(18,26*(lw-52)/tw):26;
+  pill(252,HUD.labelY,lw,46);
+  if(achToast)starIcon(252-lw/2+30,HUD.labelY,.72);
   x.fillStyle=achToast?'#ffd166':'#fff';
   x.font='900 '+fs+'px system-ui,sans-serif';x.textAlign='center';
-  x.fillText(bottomLabel,285+(achToast?20:0),HUD.labelY+9)}
+  x.fillText(bottomLabel,252+(achToast?20:0),HUD.labelY+9)}
  window.__shopBuy=null;
  if(state==='play'&&room.kind==='shop'){
   const near=pickups.filter(pk=>pk.kind==='shopitem'&&!pk.got)
    .sort((a,b)=>Math.hypot(a.x-P.x,a.z-P.z)-Math.hypot(b.x-P.x,b.z-P.z))[0];
   if(near&&Math.hypot(near.x-P.x,near.z-P.z)<2.6){
-   window.__shopBuy=near;pill(270,HUD.labelY,430,78);
-   roseIcon(82,HUD.labelY-14,.85);x.fillStyle='#ff8fab';
+   window.__shopBuy=near;pill(252,HUD.labelY,392,78);
+   roseIcon(78,HUD.labelY-14,.85);x.fillStyle='#ff8fab';
    x.font='900 34px system-ui,sans-serif';x.textAlign='left';
-   x.fillText(near.price,108,HUD.labelY-2);
+   x.fillText(near.price,102,HUD.labelY-2);
    x.fillStyle='#fff';x.font='900 25px system-ui,sans-serif';
-   x.fillText(shopName(near)+' - TAP BUY',160,HUD.labelY-8);
+   x.fillText(shopName(near)+' - TAP BUY',150,HUD.labelY-8);
    x.fillStyle='rgba(255,255,255,.82)';x.font='700 22px system-ui,sans-serif';
-   x.fillText(shopDesc(near),160,HUD.labelY+24);x.textAlign='center'}}
+   x.fillText(shopDesc(near),150,HUD.labelY+24);x.textAlign='center'}}
  if(paused){x.fillStyle='rgba(10,6,24,.78)';x.fillRect(0,0,W,H);x.fillStyle='#fff';
   x.font='900 76px system-ui,sans-serif';x.textAlign='center';x.fillText('PAUSED',360,430);
   const pb=[{id:'resume',cx:360,cy:580,label:'RESUME'},{id:'restart',cx:360,cy:730,label:'RESTART'},
@@ -2099,7 +2099,7 @@ function press(p){
   const rb=window.__respawn;
   if(rb&&Math.abs(p.x-rb.cx)<230&&Math.abs(p.y-rb.cy)<66){
    life=maxLife;P.hp=P.maxhp;respawn();beep(880,.18,'triangle');return}return}
- if(window.__shopBuy&&Math.abs(p.x-270)<250&&Math.abs(p.y-HUD.labelY)<52){
+ if(window.__shopBuy&&Math.abs(p.x-252)<220&&Math.abs(p.y-HUD.labelY)<52){
   buyShop(window.__shopBuy);return}
  for(const b of visibleBtns())if(Math.hypot(p.x-b.x,p.y-b.y)<b.r+14){
   if(b.id==='slash')slash();else if(b.id==='dash')dash();
