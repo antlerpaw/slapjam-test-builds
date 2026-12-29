@@ -107,7 +107,13 @@ function genDungeon(sd,lvl){seed=sd>>>0||11;rooms=[];
  lockEdge=null;const gr=rooms.find(r=>r.on&&r.kind==='gift');
  if(gr)for(const[dx,dy]of[[0,1],[1,0],[-1,0],[0,-1]]){const nn=at(gr.gx+dx,gr.gy+dy);
   if(nn&&nn.on&&nn.kind!=='boss'){lockEdge=[gr.gx+','+gr.gy,nn.gx+','+nn.gy].sort().join('|');break}}
- rooms.forEach(r=>r.layout=r.on?(rnd()*8)|0:0);at(2,4).layout=0;at(2,0).layout=7;const shr=rooms.find(r=>r.kind==='shop');if(shr)shr.layout=6;theme=THEMES[(lvl-1)%THEMES.length]}
+ const bag=[0,1,2,3,4,5,6,7,8,9].sort(()=>rnd()-.5);let bi=0;
+ rooms.forEach(r=>{if(r.on)r.layout=bag[bi++%bag.length]});at(2,4).layout=0;at(2,0).layout=7;
+ const shr=rooms.find(r=>r.kind==='shop');if(shr)shr.layout=6;
+ const fights=rooms.filter(r=>r.on&&r.kind==='fight');
+ if(fights[0])fights[0].layout=8; /* DECEM rose-drum room always in dungeon */
+ if(fights[1])fights[1].layout=9; /* spiral room */
+ theme=THEMES[(lvl-1)%THEMES.length]}
 genDungeon(11,1);
 const RX=4.4,RZ=5.6; /* room half extents, world units */
 let state='title',t=0,life=10,lives=1,keys=0,essence=0,combo=0,comboT=0,score=0,shake=0;
@@ -118,7 +124,7 @@ let shield=0,magnetT=0,slowT=0,hitstop=0,toast=null,levelMsg='',spikes=[],dashRe
 let mode='story',level=1,floorN=1,ng=false,kills=0,deaths=0,perfects=0,giftsGot=0;
 let runTime=0,feverT=0,maxLife=10,relics=[],achToast=null,cardChoices=[];
 let smallKeys=0,arrows=0,bombs=0,blocking=false,blockHeld=false,shieldPtr=-1;
-let ghostDmgT=0;
+let ghostDmgT=0,decemHits=0;
 let projs=[],placedBombs=[],hook=null,hookCd=0,bombCd=0,bowCd=0,boomCd=0;
 let unlockedDoors=new Set();
 let SAVE={best:0,unlocked:1,cleared:{},ng:false,ach:{},daily:{},arcadeBest:0,wins:0,owned:{},equip:{dress:'rose',bow:'gold',ears:'pink',trail:'gold'},stock:{}};
@@ -184,20 +190,27 @@ function doorTo(r,dx,dy){const n=at(r.gx+dx,r.gy+dy);return n&&n.on?n:null}
 function locked(){return enemies.length>0}
 function setupProps(r){if(r.props){if(!r.props.solved)
    for(const b of r.props.blocks){b.x=b.hx;b.z=b.hz}return}
- const q={blocks:[],switches:[],cracks:[],posts:[],pots:[],eyes:[],obstacles:[],
+ const q={blocks:[],switches:[],cracks:[],posts:[],pots:[],eyes:[],obstacles:[],drums:[],
   gate:null,solved:false,secret:false,chestTaken:false};
  const side=(r.gx+r.gy)%2?1:-1,L=r.layout||0;
- /* 8 layouts: 0 open,1 pillars,2 cross,3 ring,4 lanes,5 checker,6 garden,7 arena */
+ /* 10 layouts: 0 open,1 pillars,2 cross,3 ring,4 lanes,5 checker,6 garden,7 arena,8 DECEM rose-drum,9 spiral */
  const OB={1:[[-2.4,-2.8],[2.4,-2.8],[-2.4,2.2],[2.4,2.2]],
   2:[[-2.2,0],[2.2,0],[0,-3.2],[-2.2,-3.2],[2.2,3.4]],
   3:[[-2.2,-1.6],[2.2,-1.6],[-2.6,.8],[2.6,.8],[-1.4,-3.4],[1.4,-3.4]],
   4:[[-3,-1.8],[-1,-1.8],[1.4,-1.8],[3.2,-1.8],[-3.2,1.4],[-1.2,1.4],[1,1.4],[3,1.4]],
   5:[[-1.7,-1.7],[1.7,-1.7],[-1.7,1.7],[1.7,1.7],[0,0]],
   6:[[-3.2,-3.4],[3.2,-3.4],[-3.4,.6],[3.4,.6]],
-  7:[[-3,-3.6],[3,-3.6],[-3,3.2],[3,3.2]]}[L]||[];
+  7:[[-3,-3.6],[3,-3.6],[-3,3.2],[3,3.2]],
+  8:[[0,-1],[-3.1,-3.7],[3.1,-3.7],[-3.3,2.4],[3.3,2.4]],
+  9:[[-2.6,-3.4],[-.9,-3.4],[.9,-3.4],[2.6,-1.7],[2.6,0],[.9,0],[-.9,0],[-.9,1.7],[.9,1.7],[2.6,3.4]]}[L]||[];
  if(r.kind!=='boss'&&r.kind!=='shop')
   for(const[ox,oz]of OB)q.obstacles.push({x:ox,z:oz,r:.58,
-   kind:L===6?'tree':L===1?'pillar':L===3?'stone':'block'});
+   kind:L===8&&ox===0?'drum':L===6?'tree':L===1?'pillar':L===3?'stone':'block'});
+ /* DECEM merge: rose-drum pads light on the beat, step on lit pad = +time/rose */
+ if(L===8)for(let i=0;i<5;i++){const a=i/5*6.283-.5;
+  q.drums.push({x:Math.cos(a)*2.45,z:-1+Math.sin(a)*2.45,lastBeat:-1})}
+ if(L===9)for(const[dx,dz]of[[-2.5,1.8],[0,-1.7],[2.5,1.8]])
+  q.drums.push({x:dx,z:dz,lastBeat:-1});
  if(r.kind==='shop')for(const ox of[-3.2,3.2])
   q.obstacles.push({x:ox,z:-3.6,r:.58,kind:'tree'});
  q.posts.push({x:-3.3,z:-3.85},{x:3.3,z:-3.85}); /* hookshot anchors */
@@ -261,6 +274,8 @@ function spawnRoom(r){enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
    form===4?[-3+(i%4)*2,-2.8+((i/4)|0)*2.4]:
    form===1?[[-3,-3],[3,-3],[-3,1],[3,1],[-1.5,-1.5],[1.5,-1.5]][i%6]:
    form===6?[[-2.6,-2.6],[2.6,-2.6],[0,-3.4],[-2.6,.4],[2.6,.4]][i%5]:
+   form===8?[Math.cos(fa)*3.1,-1+Math.sin(fa)*3.1]:
+   form===9?[[-3.2,-2.4],[-1.6,-2.4],[0,-2.4],[1.7,-.8],[1.7,.9],[0,.9],[-1.7,2.6],[0,2.6]][i%8]:
    [-3+rnd()*6,-3.6+rnd()*4.6];
   enemies.push({x:fp[0],z:fp[1],r:brute?.72:wisp?.36:.5,
    hp:Math.ceil((brute?7:wisp?2:splitter?4:3)*hpMul),vx:0,vz:0,ph:rnd()*6,wisp,brute,splitter,orbiter,
@@ -487,6 +502,15 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
+ /* DECEM drum: one pad lights each second of the 10s life */
+ if(room.props&&room.props.drums&&room.props.drums.length){
+  const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
+  if(lit&&lit.lastBeat!==beat&&P.y<.6&&Math.hypot(P.x-lit.x,P.z-lit.z)<.72){
+   lit.lastBeat=beat;decemHits++;essence+=pulseMul();
+   life=Math.min(maxLife,life+.35);combo++;comboT=2.2+up.combo*.5;addScore(60);
+   toast={kind:'rose',t:1.4,label:'DECEM DRUM +time +rose'};
+   beep(196,.22,'sine');beep(392,.16,'triangle');
+   burst(lit.x,.7,lit.z,0xff5d8f,22,3.4)}}
  comboT-=dt;if(comboT<=0)combo=0;
  let mx=joy.dx,my=joy.dy;
  if(keysDown.a)mx-=1;if(keysDown.d)mx+=1;if(keysDown.w)my-=1;if(keysDown.s)my+=1;
@@ -845,6 +869,8 @@ function scene(){V=[];
   else if(L===6)fc=(ix*3+iz*7)%5===0?0x2f5d50:fc;      /* garden */
   else if(L===2)fc=(ix===4||iz===6)?theme[4]:fc;       /* cross */
   else if(L===7)fc=Math.hypot(x,z)<2.3?theme[4]:fc;    /* arena */
+  else if(L===8){const dd=Math.hypot(x,z+1);fc=dd<1.2?0xff5d8f:dd<2.1?theme[4]:dd<3.1?0x8f2d56:fc} /* DECEM drum rings */
+  else if(L===9)fc=((ix-iz+12)%4===0)?theme[3]:fc;    /* spiral stripes */
   box(x,-.09,z,1.06,.18,.91,fc)}
  if(L===0||L===7){box(0,.015,0,1.7,.05,RZ*2-.6,theme[4]);
   box(0,.03,0,1.25,.05,RZ*2-.6,theme[4])}
@@ -890,9 +916,20 @@ function scene(){V=[];
     ry=Math.atan2(tgt.d[0],tgt.d[1]);
    box(px,.07,pz,.62,.1,.3,0xffd166,ry,0,.55+.35*Math.sin(t*5-i))}}
 
+ if(room.props.drums){const beat=Math.floor(runTime);
+  room.props.drums.forEach((dm,i)=>{const lit=i===beat%room.props.drums.length;
+   cyl(dm.x,.16,dm.z,.62,.32,0x5b3a7a);
+   cyl(dm.x,.36,dm.z,.54,.1,lit?0xffd166:0xff5d8f);
+   sph(dm.x,.52,dm.z,lit?.3+.07*Math.sin(t*9):.2,lit?0xffffff:0xff8fab,.75);
+   if(lit)for(let k=0;k<8;k++){const a=k/8*6.283+t*2;
+    box(dm.x+Math.cos(a)*.78,.5,dm.z+Math.sin(a)*.78,.16,.16,.08,0xffd166,a)}})}
  for(const ob of room.props.obstacles){
   if(ob.kind==='pillar'){cyl(ob.x,1.1,ob.z,.34,2.2,theme[2]);
    box(ob.x,2.32,ob.z,.95,.24,.95,theme[3]);box(ob.x,.16,ob.z,.9,.32,.9,theme[3])}
+  if(ob.kind==='drum'){cyl(ob.x,.55,ob.z,.95,1.1,0x7c2d4e);
+   cyl(ob.x,1.16,ob.z,.88,.14,0xffe9d6);sph(ob.x,1.42,ob.z,.42,0xff5d8f,.85);
+   for(let k=0;k<10;k++){const a=k/10*6.283;
+    sph(ob.x+Math.cos(a)*.72,1.28,ob.z+Math.sin(a)*.72,.15,0xff8fab,.7)}}
   else if(ob.kind==='tree'){cyl(ob.x,.8,ob.z,.16,1.6,0x4a2c33);
    sph(ob.x,2.1,ob.z,.85,0xff9ec4,.85);sph(ob.x-.45,1.7,ob.z+.25,.55,0xffb7d5,.85);
    sph(ob.x+.45,1.75,ob.z-.2,.5,0xff8fab,.85)}
@@ -1522,6 +1559,10 @@ if(qs.has('play')||demo){state='play';
  if(qs.get('room')==='boss'){room=at(2,0);keys=2}
  if(qs.get('room')==='shop'){room=rooms.find(r=>r.on&&r.kind==='shop')||room;
   essence=24;P.x=0;P.z=-.4;P.face=Math.PI}
+ if(qs.get('room')==='decem'||qs.get('room')==='spiral'){
+  room=rooms.find(r=>r.on&&r.kind==='fight')||room;
+  room.layout=qs.get('room')==='decem'?8:9;room.props=undefined;room.cleared=false;room.spawned=false;
+  P.x=0;P.z=2.9;P.face=Math.PI;invuln=99}
  if(qs.get('room')==='layout'){room=rooms.find(r=>r.on&&r.kind==='fight'&&(r.layout===3||r.layout===5))||room}
  if(qs.has('tools'))for(const tk of TOOL_ORDER)SAVE.tools[tk]=1;
  if(qs.has('pulse'))life=2.4;
@@ -1546,7 +1587,8 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   placeBomb();ok('bomb-locked-start',bombs===0&&placedBombs.length===0);
   ok('tool-unlock',unlockTool('bomb')&&hasTool('bomb')&&bombs>=6);
   for(const tk of TOOL_ORDER)SAVE.tools[tk]=1;bombs=6;arrows=12;
-  ok('layouts-varied',new Set(rooms.filter(r=>r.on).map(r=>r.layout)).size>=4);
+  const lays=new Set(rooms.filter(r=>r.on).map(r=>r.layout));
+  ok('layouts-varied',lays.size>=6&&lays.has(8)&&lays.has(9));
   ok('shop-room-exists',rooms.some(r=>r.on&&r.kind==='shop'));
   const step=n=>{for(let i=0;i<n;i++)update(1/60)};
   /* push block onto switch -> gate latch */
@@ -1601,6 +1643,12 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   enemies.push({x:0,z:0,r:.5,hp:1,vx:0,vz:0,ph:0,cd:9,flash:0,tele:0});
   room.cleared=false;damageEnemy(enemies[enemies.length-1],5,0,0);
   ok('pulse-kill-time-rose',life>2.5&&essence>=6);
+  /* DECEM drum pad on beat pays time + rose */
+  const dr=rooms.find(r=>r.on&&r.kind==='fight');dr.layout=8;dr.props=undefined;
+  dr.cleared=false;dr.spawned=false;room=dr;spawnRoom(room);enemies=[];
+  runTime=0;life=5;maxLife=10;essence=0;invuln=9;
+  const pad=room.props.drums[0];P.x=pad.x;P.z=pad.z;P.y=0;joy.dx=0;joy.dy=0;step(3);
+  ok('decem-drum',room.props.drums.length===5&&decemHits>0&&essence>0&&life>5);
   ok('daily-format',/^\d{4}-\d{2}-\d{2}$/.test(dailyKey()));
  }catch(err){R.push('EXC:'+err.message)}
  document.title='TEST '+R.join(' ');
@@ -1610,7 +1658,7 @@ window.__game={get state(){return state},get room(){return room.kind},
  get enemies(){return enemies.length},get life(){return life},
  get mode(){return mode},get level(){return level},get score(){return score},
  get bossPhase(){return boss?boss.phase||1:0},get bossPhase(){return boss?boss.phase||1:0},get equip(){return SAVE.equip},get equip(){return SAVE.equip},get perm(){return SAVE.perm},get essenceBank(){return SAVE.essenceBank},get cardPhase(){return cardPhase},
- get tools(){return SAVE.tools},get layout(){return room.layout},get shopItems(){return pickups.filter(p=>p.kind==='shopitem').length},get smallKeys(){return smallKeys},get arrows(){return arrows},get bombs(){return bombs},get blocking(){return blocking},
+ get tools(){return SAVE.tools},get layout(){return room.layout},get decemHits(){return decemHits},get drums(){return room.props&&room.props.drums?room.props.drums.length:0},get shopItems(){return pickups.filter(p=>p.kind==='shopitem').length},get smallKeys(){return smallKeys},get arrows(){return arrows},get bombs(){return bombs},get blocking(){return blocking},
  get solved(){return room.props?room.props.solved:false},
  startRun,win,die,dailyKey,hookshot,placeBomb,throwBoom,shootBow,buyPerm,gainPerm,permCost,buyShop,unlockTool,hasTool};
 let last=performance.now();
