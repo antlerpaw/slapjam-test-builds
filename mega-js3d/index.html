@@ -2689,6 +2689,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    tr.props.obstacles.forEach(o=>kinds42.add(o.kind))}
   ok('rooms-42-types',rooms42&&kinds42.size>=25);
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilHelpInit',typeof debilHelpInit==='function');
   ok('debil-debilPadInit',typeof debilPadInit==='function');
   ok('debil-debilFullscreen',typeof debilFullscreen==='function');
   ok('debil-debilCopyResult',typeof debilCopyResult==='function');
@@ -2994,6 +2995,16 @@ function debilPadInit(){const el=document.createElement('div');el.id='debilPad';
  debilToast('PAD CONNECTED · '+(e.gamepad.id||'').slice(0,28))});
  addEventListener('gamepaddisconnected',()=>{el.style.background='#3a2f22';debilToast('PAD GONE')})}
 debilPadInit();
+function debilHelpInit(){const el=document.createElement('div');el.id='debilHelp';
+ el.style.cssText='position:fixed;inset:12% 8%;z-index:100;background:rgba(10,9,8,.96);border:2px solid #ece3d0;color:#ece3d0;font-family:monospace;font-size:14px;line-height:1.9;padding:18px 20px;display:none;white-space:pre-wrap';
+ el.textContent='FIELD MANUAL — SAINT KEYS\nMove stick / WASD · slash tap / J\n'+
+ 'F1 manual · F2 case photo · F4 contrast\nF6 reduced motion · F7 copy result\n'+
+ 'F8 fullscreen · ` fps meter\nKILL = +TIME\n\nF1 / ESC closes.';
+ document.body.appendChild(el);
+ addEventListener('keydown',e=>{if(e.key==='F1'){e.preventDefault();
+ el.style.display=el.style.display==='block'?'none':'block'}
+ else if(e.key==='Escape'&&el.style.display==='block')el.style.display='none'})}
+debilHelpInit();
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
