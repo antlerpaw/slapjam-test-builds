@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>DIE AGAIN SAINT — Mega JS3D HUD</title>
+<link rel="stylesheet" href="hud.css">
+<style>
+ html,body{margin:0;height:100%;background:#241233}
+ #stage{position:relative;margin:0 auto;height:100dvh;aspect-ratio:9/16;max-width:100vw;overflow:hidden}
+ @media(min-aspect-ratio:9/16){#stage{width:calc(100dvh*9/16)}}
+ #game{position:absolute;inset:0;background:url(assets/bg-temple.jpg) center/cover}
+ #game::after{content:"";position:absolute;inset:0;
+   background:linear-gradient(180deg,rgba(36,18,51,.34),transparent 26%,transparent 72%,rgba(36,18,51,.4))}
+ .demo-note{position:absolute;left:50%;bottom:118px;transform:translateX(-50%);
+   color:#fff7ea;font:700 12px system-ui;letter-spacing:.14em;opacity:.85;text-shadow:0 2px 8px #0009}
+</style></head><body>
+<div id="stage"><div id="game"></div><div class="demo-note">HUD PROTOTYPE · DRAG THE PILL</div><div id="hud"></div></div>
+<script src="hud.js"></script>
+<script>
+// Demo loop only — delete when wiring the real game. Real game calls MegaHUD.set/toast/boss/map.
+const hud=MegaHUD.init(document.getElementById('hud'));
+let t=10,hp=1,saint=.35,stars=12,combo=3,prog=0;
+hud.set({hp,saint,time:t,stars,combo});
+hud.toast('Saint roulette!','rose storm in 3… 2…');
+setInterval(()=>{t-=.1;prog+=.004;if(t<=0){t=10;hp=Math.max(.2,hp-.18);saint=Math.min(1,saint+.2);
+  hud.hurt();hud.toast('You died. Again, darling.','the temple remembers ✦');}
+  hud.set({hp,saint,time:t,stars,combo});
+  hud.map({x:.5+Math.sin(prog*9)*.16,y:.85-prog% .75,ghost:{x:.72,y:.4},goal:{x:.5,y:.1}});
+  if(saint>=.75)hud.boss('GHOST GUARDIAN',1-(saint-.75)*2.4);
+},100);
+document.getElementById('hud').addEventListener('hud:slash',e=>{
+  stars++;combo++;saint=Math.min(1,saint+.06);hud.flash();
+  hud.set({stars,combo,saint});hud.toast('Perfect slash!','+1 ★ · combo ×'+combo);});
+document.getElementById('hud').addEventListener('hud:pause',()=>hud.toast('Paused','tea break ☁'));
+</script></body></html>

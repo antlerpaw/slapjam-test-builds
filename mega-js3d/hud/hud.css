@@ -1,0 +1,111 @@
+/* Mega JS3D HUD — Die Again Saint. Original cute overlay, no clutter.
+   Drop over any canvas: <div id="mega-hud">…</div> + hud.css + hud.js */
+:root{
+  --ink:#3a2440; --cream:#fff7ea; --rose:#ff5d8f; --rose-d:#d63d6e;
+  --gold:#ffc94d; --teal:#2fbfae; --violet:#6c4ab0;
+  --glass:rgba(255,247,234,.88); --glass-line:rgba(58,36,64,.14);
+  --shadow:0 10px 28px rgba(58,20,60,.28);
+  --r:999px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+#mega-hud{position:absolute;inset:0;overflow:hidden;pointer-events:none;
+  font-family:ui-rounded,"Hiragino Maru Gothic ProN",system-ui,sans-serif;color:var(--ink);
+  user-select:none;-webkit-user-select:none;touch-action:none}
+#mega-hud .glass{background:var(--glass);border:2px solid var(--glass-line);
+  box-shadow:var(--shadow);backdrop-filter:blur(8px) saturate(1.2)}
+
+/* ---- top cluster: big bars left, timer centre, minimap right ---- */
+.hud-top{position:absolute;top:calc(env(safe-area-inset-top,0px) + 14px);left:14px;right:14px;
+  display:flex;align-items:flex-start;gap:12px}
+.hud-bars{flex:1 1 auto;max-width:46%;display:flex;flex-direction:column;gap:8px}
+.bar{height:26px;border-radius:var(--r);padding:4px;position:relative}
+.bar .fill{height:100%;border-radius:var(--r);transition:width .35s cubic-bezier(.2,.9,.25,1)}
+.bar.hp .fill{background:linear-gradient(90deg,var(--rose-d),var(--rose) 60%,#ff9ebb)}
+.bar.saint{height:20px}
+.bar.saint .fill{background:linear-gradient(90deg,#e89b1c,var(--gold) 60%,#ffe29a)}
+.bar .tag{position:absolute;inset:0;display:flex;align-items:center;gap:6px;padding:0 12px;
+  font-weight:800;font-size:13px;letter-spacing:.06em;color:var(--ink);mix-blend-mode:multiply}
+.bar.saint .tag{font-size:11px}
+.bar.low .fill{animation:barpulse .7s ease-in-out infinite alternate}
+@keyframes barpulse{from{filter:brightness(1)}to{filter:brightness(1.35)}}
+
+.hud-timer{flex:0 0 auto;width:92px;height:92px;border-radius:50%;position:relative;
+  display:grid;place-items:center}
+.hud-timer svg{position:absolute;inset:0;transform:rotate(-90deg)}
+.hud-timer .ring-bg{fill:none;stroke:rgba(58,36,64,.12);stroke-width:9}
+.hud-timer .ring{fill:none;stroke:var(--teal);stroke-width:9;stroke-linecap:round;
+  transition:stroke-dashoffset .12s linear,stroke .3s}
+.hud-timer .num{font-size:34px;font-weight:900;line-height:1}
+.hud-timer .sub{font-size:10px;font-weight:800;letter-spacing:.18em;opacity:.55}
+.hud-timer.danger .ring{stroke:var(--rose)}
+.hud-timer.danger .num{color:var(--rose-d);animation:tick .5s ease-in-out infinite alternate}
+@keyframes tick{from{transform:scale(1)}to{transform:scale(1.14)}}
+
+.hud-right{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.hud-map{width:104px;height:104px;border-radius:50%;position:relative;overflow:hidden}
+.hud-map canvas{position:absolute;inset:0;width:100%;height:100%}
+.hud-map .north{position:absolute;top:5px;left:50%;transform:translateX(-50%);
+  font-size:10px;font-weight:900;letter-spacing:.1em;opacity:.5}
+.hud-stars{display:flex;align-items:center;gap:7px;border-radius:var(--r);
+  padding:6px 14px 6px 10px;font-weight:900;font-size:19px}
+.hud-stars .star{width:24px;height:24px;display:grid;place-items:center}
+.hud-stars.bump{animation:bump .35s cubic-bezier(.2,1.6,.4,1)}
+@keyframes bump{40%{transform:scale(1.18) rotate(-2deg)}}
+.hud-combo{font-size:13px;font-weight:900;color:var(--violet);letter-spacing:.05em;
+  text-shadow:0 2px 0 var(--cream);min-height:16px}
+
+/* ---- toast: one at a time, centre, never stacks ---- */
+.hud-toast{position:absolute;top:19%;left:50%;transform:translate(-50%,-14px) scale(.94);
+  border-radius:22px;padding:12px 22px;text-align:center;opacity:0;max-width:82%;
+  transition:opacity .28s,transform .28s cubic-bezier(.2,1.4,.4,1)}
+.hud-toast.show{opacity:1;transform:translate(-50%,0) scale(1)}
+.hud-toast .t-title{font-size:21px;font-weight:900}
+.hud-toast .t-sub{font-size:13px;font-weight:700;opacity:.65;margin-top:2px}
+.hud-toast .t-stamp{display:inline-grid;place-items:center;width:30px;height:30px;
+  border:3px solid var(--rose);border-radius:50%;color:var(--rose-d);
+  font-weight:900;margin-bottom:4px;transform:rotate(-8deg)}
+
+/* ---- boss bar: only when needed, one big bar ---- */
+.hud-boss{position:absolute;left:8%;right:8%;bottom:132px;opacity:0;transform:translateY(10px);
+  transition:opacity .3s,transform .3s}
+.hud-boss.show{opacity:1;transform:none}
+.hud-boss .name{text-align:center;font-weight:900;letter-spacing:.14em;font-size:13px;
+  color:var(--cream);text-shadow:0 2px 8px rgba(40,10,50,.7);margin-bottom:6px}
+.hud-boss .bar{height:22px}
+.hud-boss .fill{background:linear-gradient(90deg,#8b3dff,#ff5d8f)}
+
+/* ---- drag pill: the one thumb target ---- */
+.hud-drag{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 30px);
+  transform:translateX(-50%);pointer-events:auto;cursor:grab;
+  display:flex;align-items:center;gap:12px;border-radius:var(--r);
+  padding:14px 26px 14px 18px;font-weight:900;font-size:17px;letter-spacing:.02em;
+  transition:box-shadow .2s}
+.hud-drag:active{cursor:grabbing}
+.hud-drag .grip{width:44px;height:44px;border-radius:50%;flex:0 0 auto;
+  background:linear-gradient(145deg,var(--rose),var(--rose-d));display:grid;place-items:center;
+  box-shadow:inset 0 -4px 0 rgba(0,0,0,.15),0 6px 14px rgba(214,61,110,.45)}
+.hud-drag .grip svg{width:26px;height:26px}
+.hud-drag .hint small{display:block;font-size:11px;font-weight:800;opacity:.55;letter-spacing:.12em}
+.hud-drag.ready{animation:ready 1.6s ease-in-out infinite}
+@keyframes ready{50%{box-shadow:0 10px 34px rgba(255,93,143,.55)}}
+.hud-trail{position:absolute;inset:0;pointer-events:none}
+
+/* ---- corner buttons: two, icon only ---- */
+.hud-btns{position:absolute;bottom:calc(env(safe-area-inset-bottom,0px) + 30px);
+  left:16px;display:flex;gap:10px;pointer-events:auto}
+.hud-btns.right{left:auto;right:16px}
+.hud-btn{width:52px;height:52px;border-radius:50%;border:2px solid var(--glass-line);
+  background:var(--glass);box-shadow:var(--shadow);display:grid;place-items:center;cursor:pointer}
+.hud-btn:active{transform:scale(.92)}
+.hud-btn svg{width:24px;height:24px;fill:var(--ink)}
+
+/* ---- feedback layers ---- */
+.hud-vignette{position:absolute;inset:0;opacity:0;transition:opacity .25s;
+  background:radial-gradient(ellipse at center,transparent 52%,rgba(214,30,70,.5) 100%)}
+.hud-vignette.on{opacity:1}
+.hud-flash{position:absolute;inset:0;background:var(--cream);opacity:0;pointer-events:none}
+@media (max-width:480px){
+  .hud-timer{width:76px;height:76px}.hud-timer .num{font-size:28px}
+  .hud-map{width:84px;height:84px}.bar{height:22px}.hud-drag{font-size:15px;padding:11px 20px 11px 14px}
+}
+@media (prefers-reduced-motion:reduce){#mega-hud *{animation:none!important;transition:none!important}}
