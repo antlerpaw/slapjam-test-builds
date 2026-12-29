@@ -128,7 +128,7 @@ function spawnRoom(r){enemies=[];pickups=[];orbs=[];spikes=[];boss=null;r.seen=t
    cd:1+rnd(),flash:0,tele:0})}}
 function burst(x,y,z,hex,n,sp){for(let i=0;i<n;i++)parts.push({x,y,z,
  vx:(rnd()-.5)*sp,vy:rnd()*sp*.8,vz:(rnd()-.5)*sp,life:.55+rnd()*.4,hex,s:.09+rnd()*.12})}
-let AC=null;function beep(f,d,type){try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();
+let AC=null,muted=false,paused=false;function beep(f,d,type){if(muted)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();
  const o=AC.createOscillator(),g=AC.createGain();o.type=type||'square';o.frequency.value=f;
  g.gain.setValueAtTime(.06,AC.currentTime);g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+d);
  o.connect(g).connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch(e){}}
@@ -501,6 +501,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(toast.kind==='magnet')roseIcon(360,164,1.3);
   else if(toast.kind==='heart')heart(360,168,1.7,'#ff3b5c');
   else boltIcon(360,168,1.15)}
+ if(paused){x.fillStyle='rgba(10,6,24,.72)';x.fillRect(0,0,W,H);x.fillStyle='#fff';x.font='900 72px system-ui,sans-serif';x.textAlign='center';x.fillText('PAUSED',360,600);x.font='700 34px system-ui,sans-serif';x.fillText('P resume - M mute',360,660);x.textAlign='left'}
  if(boss&&enemies.includes(boss)){pill(330,226,470,54);skullIcon(128,226,.95,'#fff');
   x.fillStyle='rgba(255,255,255,.25)';x.beginPath();x.roundRect(162,214,380,24,12);x.fill();
   x.fillStyle='#ff3b5c';x.beginPath();
@@ -559,7 +560,7 @@ const endJoy=e=>{if(e.pointerId===joy.id){joy.on=false;joy.dx=0;joy.dy=0;
  joy.ox=150;joy.oy=1075}};
 hc.addEventListener('pointerup',endJoy);hc.addEventListener('pointercancel',endJoy);
 addEventListener('keydown',e=>{const k=e.key.toLowerCase();keysDown[k]=true;
- if(k==='j')slash();if(k==='k')dash();if(k==='l'||k===' ')jump();
+ if(k==='m')muted=!muted;if(k==='p'&&state==='play')paused=!paused;if(paused)return;if(k==='j')slash();if(k==='k')dash();if(k==='l'||k===' ')jump();
  if(state==='title'&&(k==='enter'||k===' '))press({x:360,y:760})});
 addEventListener('keyup',e=>keysDown[e.key.toLowerCase()]=false);
 /* demo / screenshot hooks */
@@ -573,9 +574,10 @@ if(qs.has('play')||demo){state='play';
 window.__game={get state(){return state},get room(){return room.kind},
  get enemies(){return enemies.length},get life(){return life}};
 let last=performance.now();
-function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;
+function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
  else if(slowT>0){slowT-=dt;dt*=.35}
  update(dt);scene();hud();requestAnimationFrame(frame)}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play')paused=true});
 spawnRoom(room);requestAnimationFrame(frame);
 </script></body></html>
