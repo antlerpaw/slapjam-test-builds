@@ -340,6 +340,26 @@ SAVE.tools=Object.assign({bomb:0,boom:0,bow:0,hook:0},SAVE.tools||{});
 const TOOL_ORDER=['bomb','boom','bow','hook'];
 const TOOL_INFO={bomb:['BOMB','breaks cracked walls'],boom:['BOOMERANG','stuns + grabs loot'],bow:['BOW','2 damage, hits eye switches'],hook:['HOOKSHOT','pulls you to gold rings']};
 const PERM_INFO={speed:['WIND FEET','move faster'],slash:['SAINT BLADE','sword damage +1'],heart:['BIG HEART','+1 max HP'],shield:['BUBBLE AEGIS','start shielded'],magnet:['ROSE MAGNET','rose flies to you'],clock:['LONG LIFE','+0.5s per life'],combo:['COMBO CHAIN','combo lasts longer'],essence:['ROSE BLOOD','+1 rose per kill'],dash:['PHANTOM DASH','dash recharges faster'],mochi:['MOCHI FANG','cat bites harder, faster'],ghost:['GHOST BLADE','last-life ghost hits faster'],luck:['LUCKY GIFT','gifts pay extra rose'],armor:['SAINT ARMOR','shield bubble regrows'],thorns:['THORN AURA','nearby foes take damage']};
+/* Permanent augments share the same save, costs and ten-rank cap as the original cards.
+   Each entry describes a real event hook; combinations are deliberately additive. */
+const AUGS={
+ edge:['DAWN EDGE','heavy hits +1 per rank'],
+ reach:['LONG BLADE','sword reach +0.12 per rank'],
+ tempo:['QUICK CHAIN','chain window +0.12s per rank'],
+ harvest:['HOUR HARVEST','kills +0.06s per rank'],
+ bounty:['ROSE BOUNTY','kills +1 rose per rank'],
+ mercy:['ROOM MERCY','clear heals every 3 ranks'],
+ renewal:['CLEAR HOUR','room clear +0.3s per rank'],
+ bulwark:['PARRY ROSE','parry earns +1 rose per rank'],
+ riposte:['PARRY EDGE','parry stuns longer per rank'],
+ cometheart:['DASH SPARK','dash damages nearby foes'],
+ secondwind:['DASH GUARD','dash invulnerability lasts longer'],
+ crescendo:['COMBO EDGE','combo 10: sword damage grows']
+};
+for(const [k,info] of Object.entries(AUGS)){
+ PERM_INFO[k]=info;
+ if(!Number.isFinite(SAVE.perm[k]))SAVE.perm[k]=0;
+}
 const PERM_DESC=Object.fromEntries(Object.entries(PERM_INFO).map(([k,v])=>[k,v[1]]));
 const ITEM_INFO={key:['BOSS KEY','need 2 for boss door','key'],smallkey:['SMALL KEY','opens one gold lock','key'],heart:['HEART','heal +2 HP now','heart'],clock:['CLOCK','+3s on your 10s life','clock'],rose:['ROSE','+3 rose essence','rose'],arrows:['ARROW BUNDLE','+6 arrows for bow','bow'],bombs:['BOMB BAG','+3 bombs, breaks walls','bomb'],bomb:['BOMB BAG','+3 bombs, breaks walls','bomb'],shield:['SHIELD BUBBLE','blocks the next hit','shield'],magnet:['ROSE MAGNET','rose flies to you, 8s','magnet'],star:['FEVER STAR','score x2 and speed up, 6s','star'],essence:['ROSE JACKPOT','+11 rose essence','rose'],gift:['GIFT','random reward, icon shows it','gift'],chest:['TREASURE CHEST','rose plus a bonus reward','gift'],freeze:['TIME FREEZE','10s clock stops for 3s','clock'],comet:['COMET DASH','dash blasts foes, 8s','bolt'],vampire:['BLOOD ROSE','kills +0.5s, 5 kills heal','heart'],mirror:['MIRROR SAINT','decoy draws foes, 6s','star'],greed:['CROWN GREED','rose x2, foes faster, 8s','star'],boots:['WIND BOOTS','speed up, dash fast, 8s','bolt'],bell:['LAST BELL','at 0s, revive with +4s once','clock'],keyring:['KEY RING','+2 small keys','key'],feast:['SAINT FEAST','heal full plus shield','heart']};
 const GIFT_POOL=['shield','magnet','clock','heart','essence','star','bomb','freeze','comet','vampire','mirror','greed','boots','bell','keyring','feast','arrows'];
@@ -613,10 +633,11 @@ function beep(f,d,type){if(muted)return;try{unlockAudio();if(!AC)return;
  const o=AC.createOscillator(),g=AC.createGain();o.type=type||'square';o.frequency.value=f;
  g.gain.setValueAtTime(.06,AC.currentTime);g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+d);
  o.connect(g).connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch(e){}}
-const CARD_POOL=['speed','slash','heart','shield','magnet','clock','combo','essence','dash','mochi','ghost','luck','armor','thorns'];
+const CARD_POOL=['speed','slash','heart','shield','magnet','clock','combo','essence','dash','mochi','ghost','luck','armor','thorns',...Object.keys(AUGS)];
 /* 10s loop = meta: every death banks essence + 1 permanent boost forever,
    then essence shop between lives. Stacks survive runs (SAVE.perm). */
 const PERM_COST={speed:12,slash:15,heart:20,shield:18,magnet:10,clock:25,combo:10,essence:14,dash:12,mochi:16,ghost:16,luck:14,armor:20,thorns:18};
+for(const k of Object.keys(AUGS))PERM_COST[k]=18;
 const PERM_CAP=10;let cardPhase='choose',permMsg='';
 const permCost=k=>PERM_COST[k]+SAVE.perm[k]*8;
 function applyPerm(k){up[k]=SAVE.perm[k];
@@ -630,6 +651,26 @@ function buyPerm(k){const c=permCost(k);
  if(SAVE.perm[k]>=PERM_CAP){permMsg='MAX';beep(220,.2);return false}
  if(SAVE.essenceBank<c){permMsg='NEED ROSE';beep(220,.2);return false}
  SAVE.essenceBank-=c;gainPerm(k);permMsg='+1 \u221e';beep(1174,.2,'triangle');return true}
+/* Shuffle without replacement. Maxed cards are excluded unless the whole pool is maxed. */
+function rollCards(){
+ const available=CARD_POOL.filter(k=>(SAVE.perm[k]||0)<PERM_CAP);
+ const pool=(available.length?available:CARD_POOL).slice();
+ for(let i=pool.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]]}
+ return pool.slice(0,3);
+}
+function augRank(k){return Math.max(0,up[k]||0)}
+function augSlashDamage(heavy){return (heavy?augRank('edge'):0)+(combo>=10?augRank('crescendo'):0)}
+function augClear(){
+ life=Math.min(maxLife,life+augRank('renewal')*.3);
+ P.hp=Math.min(P.maxhp,P.hp+Math.floor(augRank('mercy')/3));
+}
+function augDash(){
+ const rank=augRank('cometheart');
+ if(!rank)return;
+ burst(P.x,1,P.z,0xffb766,12+rank,3);
+ for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<1.8)
+  damageEnemy(e,rank,(e.x-P.x)*2,(e.z-P.z)*2);
+}
 function bankEssence(){SAVE.essenceBank+=essence;essence=0;save()}
 function die(cause=''){deathCause=cause;deathLine=DEATH_LINES[SAVE.deathsTotal%DEATH_LINES.length];lives++;deaths++;ghost=ghostRec.slice();ghostRec=[];life=maxLife;P.hp=P.maxhp;
  /* SAINT PULSE death blast: dying is a weapon, ghost keeps fighting next life */
@@ -637,7 +678,7 @@ function die(cause=''){deathCause=cause;deathLine=DEATH_LINES[SAVE.deathsTotal%D
  for(const e of[...enemies])if(!e.boss&&Math.hypot(e.x-P.x,e.z-P.z)<2.9){
   e.stun=Math.max(e.stun||0,2);damageEnemy(e,3,(e.x-P.x)*3,(e.z-P.z)*3)}
  bankEssence();SAVE.deathsTotal++;save();cardPhase='choose';permMsg='';
- cardChoices=CARD_POOL.slice().sort(()=>rnd()-.5).slice(0,3);
+ cardChoices=rollCards();
  burst(P.x,1,P.z,0xffd166,26,4);beep(140,.35,'sawtooth');state='card';unlock('first-death')}
 function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  fam.x=1.2;fam.z=4.4;fam.cd=Math.min(fam.cd,1);
@@ -706,6 +747,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
   return}
  if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;
   addScore(200);beep(523,.25,'triangle');
+  if(room.kind==='fight'||room.kind==='key')augClear();
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
    toast={kind:'clock',t:1.4,label:'ROOM CLEAR +2s'}}
   if(room.kind==='fight'){const sk=!room.smallKeyDropped&&(room.gx+room.gy)%2===0;
@@ -717,12 +759,12 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;e.hp-=n;e.flash=.15;
  burst(e.x,1,e.z,0xff5d8f,10,3.4);hitstop=Math.max(hitstop,.04);
  shake=Math.max(shake,.07);
  if(e.hp<=0){e.dead=true;kills++;if(!SAVE.tutorialDone)finishTutorial();if(kills>=10)unlock('kills10');
-  if(kills>=50)unlock('kills50');essence+=Math.round(((e.boss?20:e.elite?10:2)+up.essence+(relics.includes('crown')?2:0))*pulseMul()*biome.rose*(fxT.greed>0?2:1));
+  if(kills>=50)unlock('kills50');essence+=Math.round(((e.boss?20:e.elite?10:2)+up.essence+augRank('bounty')+(relics.includes('crown')?2:0))*pulseMul()*biome.rose*(fxT.greed>0?2:1));
   if(fxT.vampire>0){life=Math.min(maxLife,life+.5);if(++vampKills>=5){vampKills=0;P.hp=Math.min(P.maxhp,P.hp+1);burst(P.x,1.4,P.z,0xff3b5c,20,3)}}
   if(relics.includes('rose')&&!e.boss&&rnd()<.16)pickups.push({x:e.x,z:e.z,kind:'heart',ph:0});
   if(e.elite){elitesDown++;addScore(600);
    pickups.push({x:e.x,z:e.z,kind:P.hp<P.maxhp?'heart':'clock',ph:0});
-   toast={kind:'star',t:2.2,label:eliteName()+' DOWN +rose'}}life=Math.min(maxLife,life+biome.killT+(relics.includes('sands')?.25:0)); /* kill stretches the clock */
+   toast={kind:'star',t:2.2,label:eliteName()+' DOWN +rose'}}life=Math.min(maxLife,life+biome.killT+augRank('harvest')*.06+(relics.includes('sands')?.25:0)); /* kill stretches the clock */
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
@@ -828,7 +870,7 @@ function hitEye(eye){if(eye.hit)return;eye.hit=true;
  if(room.props.gate)solvePuzzle(room);
  else pickups.push({x:eye.x,z:eye.z+1.4,kind:'heart',ph:0})}
 function slash(){if(slashCd>0||state!=='play')return;
- chain=chainT>0?chain%3+1:1;chainT=.95;slashKind=chain;
+ chain=chainT>0?chain%3+1:1;chainT=.95+augRank('tempo')*.12;slashKind=chain;
  const heavy=chain===3,air=P.y>.25;
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=comboDuration();addScore(70);
@@ -839,8 +881,8 @@ function slash(){if(slashCd>0||state!=='play')return;
  if(near)P.face=Math.atan2(near.x-P.x,near.z-P.z);slashDir=P.face;
  const fx=Math.sin(P.face),fz=Math.cos(P.face);beep(heavy?760:980,.07);
  if(air)P.vy=Math.max(P.vy,2.4); /* air slash hover keeps the juggle alive */
- const range=(relics.includes('thorn')?2.6:2.1)+(heavy?.75:0)+(onBeat?.4:0);
- const dmg=1+up.slash+(life<=3?1:0)+(heavy?2:0)+(onBeat?1:0);
+ const range=(relics.includes('thorn')?2.6:2.1)+(heavy?.75:0)+(onBeat?.4:0)+augRank('reach')*.12;
+ const dmg=1+up.slash+(life<=3?1:0)+(heavy?2:0)+(onBeat?1:0)+augSlashDamage(heavy);
  let hitAny=false;
  for(const e of[...enemies]){const dx=e.x-P.x,dz=e.z-P.z,d=Math.hypot(dx,dz);
   if(d<range+e.r&&(heavy||(dx*fx+dz*fz)/(d||1)>0.15)){hitAny=true;
@@ -857,7 +899,7 @@ function slash(){if(slashCd>0||state!=='play')return;
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
 function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1));
- if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34);
+ if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04);augDash();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
@@ -868,13 +910,13 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
  if(blocking&&sx!==undefined){const dx=sx-P.x,dz=sz-P.z,d=Math.hypot(dx,dz)||1;
   if((dx*Math.sin(P.face)+dz*Math.cos(P.face))/d>0.15){
    if(parryT>0){parryT=0;parries++;invuln=.8;slowT=Math.max(slowT,.45);
-    combo+=3;comboT=comboDuration();essence+=pulseMul();addScore(120);
+    combo+=3;comboT=comboDuration();essence+=pulseMul()+augRank('bulwark');addScore(120);
     chainT=Math.max(chainT,.9);toast={kind:'shield',t:1.2,label:'PARRY +rose'};
     burst(P.x+Math.sin(P.face)*.7,1.2,P.z+Math.cos(P.face)*.7,0xffd166,30,4.4);
     beep(1760,.16,'triangle');
     let ne=null,nd2=3.4;for(const e of enemies){const dd=Math.hypot(e.x-P.x,e.z-P.z);
      if(dd<nd2){nd2=dd;ne=e}}
-    if(ne&&!ne.boss)ne.stun=Math.max(ne.stun||0,1.6);
+    if(ne&&!ne.boss)ne.stun=Math.max(ne.stun||0,1.6+augRank('riposte')*.2);
     return}
    invuln=.45;
    P.vx-=dx/d*4;P.vz-=dz/d*4;burst(P.x+Math.sin(P.face)*.6,1.1,
@@ -1916,8 +1958,16 @@ function permIcon(k,cx,cy,s){if(k==='speed')boltIcon(cx,cy,s);
 function wrapLines(text,maxW,measure){const out=[];let line='';for(const w of String(text).split(' ')){const cand=line?line+' '+w:w;if(line&&measure(cand)>maxW){out.push(line);line=w}else line=cand}if(line)out.push(line);return out}
 function permPips(cx,cy,n){for(let d=0;d<Math.min(10,n);d++){
   x.fillStyle='#ff5d8f';x.beginPath();x.arc(cx-(Math.min(10,n)-1)*5+d*10,cy,4,0,6.29);x.fill()}}
+let permPage=0,permOwned=false;
 function permShopGrid(y0){window.__eshop=[];
- CARD_POOL.forEach((k,i)=>{const cx=138+(i%3)*222,cy=y0+((i/3)|0)*150;
+ const pool=permOwned?CARD_POOL.filter(k=>(SAVE.perm[k]||0)>0):CARD_POOL;
+ const pages=Math.max(1,Math.ceil(pool.length/12));permPage=clamp(permPage,0,pages-1);
+ window.__permNav={pages};
+ x.fillStyle='#ffd166';x.font='900 22px system-ui,sans-serif';
+ x.fillText(permOwned?'OWNED CARDS':'ALL CARDS',360,y0-91);
+ x.fillText('‹     '+(permPage+1)+' / '+pages+'     ›',360,1008);
+ x.fillText(permOwned?'SHOW ALL':'VIEW OWNED',360,1040);
+ pool.slice(permPage*12,permPage*12+12).forEach((k,i)=>{const cx=138+(i%3)*222,cy=y0+((i/3)|0)*150;
   const cost=permCost(k),max=SAVE.perm[k]>=PERM_CAP,afford=SAVE.essenceBank>=cost;
   window.__eshop.push({k,cx,cy});
   panel(cx,cy,198,140,24,max?'rgba(46,196,166,.5)':afford?null:'rgba(70,55,95,.88)',
@@ -2369,6 +2419,15 @@ function pos(e){const r=hc.getBoundingClientRect();
  return{x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H}}
 function pauseHit(p){return Math.hypot(p.x-54,p.y-972)<44||
  (p.x>=18&&p.x<=90&&p.y>=1003&&p.y<=1028)}
+function permNavigation(p){
+ if(p.y>970&&p.y<1020){
+  if(p.x<300)permPage=Math.max(0,permPage-1);
+  else if(p.x>420)permPage=Math.min((window.__permNav||{pages:1}).pages-1,permPage+1);
+  return true;
+ }
+ if(p.y>=1020&&p.y<1060){permOwned=!permOwned;permPage=0;return true}
+ return false;
+}
 function press(p){
  if(paused){for(const b of(window.__pause||[]))
    if(Math.abs(p.x-b.cx)<200&&Math.abs(p.y-b.cy)<64){
@@ -2405,6 +2464,7 @@ function press(p){
     else if(mode==='story'&&level<12)startRun('story',level+1,ng);
     else startRun(mode,level,ng);return}return}
  if(state==='eshop'){
+  if(permNavigation(p))return;
   for(const it of(window.__eshop||[]))
    if(Math.abs(p.x-it.cx)<104&&Math.abs(p.y-it.cy)<78){buyPerm(it.k);return}
   if(p.y>1050&&p.y<1150){state='title';return}return}
@@ -2415,6 +2475,7 @@ function press(p){
    for(const c of cards)if(Math.abs(p.x-c.cx)<100&&Math.abs(p.y-c.cy)<205){
     gainPerm(c.k);cardPhase='shop';permMsg='+1 \u221e';
     addScore(50);beep(880,.18,'triangle');return}return}
+  if(permNavigation(p))return;
   for(const it of(window.__eshop||[]))
    if(Math.abs(p.x-it.cx)<104&&Math.abs(p.y-it.cy)<78){buyPerm(it.k);return}
   const rb=window.__respawn;
@@ -2460,7 +2521,7 @@ addEventListener('keyup',e=>keysDown[e.key.toLowerCase()]=false);
 /* demo / screenshot hooks */
 const qs=new URLSearchParams(location.search);
 let demo=qs.has('demo'),demoT=0,freeze=qs.has('freeze');
-if(qs.has('rich')){SAVE.owned['dress:violet']=1;SAVE.owned['bow:cyan']=1;SAVE.stock={shield:2,fever:1};SAVE.essenceBank=64;SAVE.perm={speed:2,slash:1,heart:1,shield:1,magnet:0,clock:1,combo:2,essence:1,dash:0};up=Object.assign({},SAVE.perm)}
+if(qs.has('rich')){SAVE.owned['dress:violet']=1;SAVE.owned['bow:cyan']=1;SAVE.stock={shield:2,fever:1};SAVE.essenceBank=64;Object.assign(SAVE.perm,{speed:2,slash:1,heart:1,shield:1,magnet:0,clock:1,combo:2,essence:1,dash:0});up=Object.assign({},SAVE.perm)}
 if(qs.get('screen')&&['title','levels','eshop','how','ach','credits'].includes(qs.get('screen')))state=qs.get('screen');
 if(qs.get('screen')==='win'){state='win';score=8420;lives=3;runTime=187;essence=42;level=3}
 if(qs.has('play')||demo){state='play';
@@ -2900,7 +2961,32 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('arena-wave',waves===wav0+1&&enemies.length===3&&!room.cleared);
   enemies=[];checkClear();ok('arena-clear',room.cleared===true);
   ok('item-info-all',GIFT_POOL.length>=16&&GIFT_POOL.every(k=>ITEM_INFO[k]&&ITEM_INFO[k][0]&&ITEM_INFO[k][1])&&RELIC_POOL.length===10&&RELIC_POOL.every(k=>RELIC_INFO[k][1]));
-  ok('card-pool-14',CARD_POOL.length===14&&CARD_POOL.every(k=>PERM_INFO[k]&&PERM_COST[k]>0));
+  ok('card-pool-26',CARD_POOL.length===26&&CARD_POOL.every(k=>PERM_INFO[k]&&PERM_COST[k]>0));
+  {const saved=Object.assign({},SAVE.perm),oldUp=up,oldLife=life,oldHp=P.hp,oldMax=maxLife;
+   try{
+    ok('aug-pool',Object.keys(AUGS).length===12&&Object.keys(AUGS).every(k=>CARD_POOL.includes(k)&&PERM_COST[k]>0));
+    SAVE.perm.edge=0;up=Object.assign({},SAVE.perm);gainPerm('edge');gainPerm('edge');
+    ok('aug-stack',SAVE.perm.edge===2&&augSlashDamage(true)>=2);
+    up.crescendo=3;combo=10;ok('aug-synergy',augSlashDamage(true)===5);
+    up.renewal=2;up.mercy=3;maxLife=10;life=5;P.hp=1;augClear();
+    ok('aug-clear',Math.abs(life-5.6)<.001&&P.hp===2);
+    for(const k of CARD_POOL)SAVE.perm[k]=PERM_CAP;SAVE.perm.harvest=0;SAVE.perm.bounty=0;SAVE.perm.reach=0;
+    const rolled=rollCards();ok('aug-roulette',rolled.length===3&&new Set(rolled).size===3&&rolled.includes('harvest')&&rolled.includes('bounty'));
+    permPage=2;permOwned=false;permShopGrid(352);ok('aug-pages',window.__permNav.pages===3&&window.__eshop.some(c=>c.k==='crescendo'));
+    permOwned=true;permPage=0;permShopGrid(352);ok('aug-owned',window.__eshop.every(c=>SAVE.perm[c.k]>0));
+    permOwned=false;permPage=0;permShopGrid(352);permNavigation({x:500,y:1000});
+    ok('aug-page-touch',permPage===1);permNavigation({x:360,y:1030});
+    ok('aug-owned-touch',permOwned&&permPage===0);
+    SAVE.perm.edge=PERM_CAP;ok('aug-cap',!gainPerm('edge')&&SAVE.perm.edge===PERM_CAP);
+    up.edge=0;up.crescendo=0;up.harvest=2;up.bounty=3;life=2;maxLife=10;
+    const oldRoom=room,oldEnemies=enemies,oldEssence=essence;
+    room={kind:'fight',cleared:true};enemies=[];essence=0;
+    const foe={x:0,z:0,hp:1,vx:0,vz:0};damageEnemy(foe,1,0,0);
+    ok('aug-kill-hooks',life>=2+biome.killT+.12-1e-9&&essence>=5);
+    room=oldRoom;enemies=oldEnemies;essence=oldEssence;
+    up.cometheart=2;const target={x:P.x,z:P.z,hp:10,vx:0,vz:0};
+    enemies=[target];augDash();ok('aug-dash-hook',target.hp===8);enemies=oldEnemies;
+   }finally{SAVE.perm=saved;up=oldUp;life=oldLife;P.hp=oldHp;maxLife=oldMax;permPage=0;permOwned=false;save()}}
   {const e0=essence;applyReward('essence',true);ok('gift-jackpot-exact',essence===e0+11+(up.luck||0)&&toast.label.includes('ROSE JACKPOT'))}
   {life=5;maxLife=10;applyReward('freeze',false);const l0=life;step(30);ok('gift-freeze-clock',fxT.freeze>0&&life===l0)}
   {fxT.freeze=0;life=.05;bellArmed=true;step(10);ok('gift-last-bell',life>3&&!bellArmed)}
