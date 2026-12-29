@@ -2689,6 +2689,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    tr.props.obstacles.forEach(o=>kinds42.add(o.kind))}
   ok('rooms-42-types',rooms42&&kinds42.size>=25);
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilContrastInit',typeof debilContrastInit==='function');
   ok('debil-debilFpsInit',typeof debilFpsInit==='function');
   ok('debil-debilToast',typeof debilToast==='function');
   ok('no-drag-pill',!document.documentElement.innerHTML.includes('DRAG'+' MOVE -'));
@@ -2952,6 +2953,13 @@ function debilFpsInit(){const el=document.createElement('div');el.id='debilFps';
  addEventListener('keydown',e=>{if(e.key==='`'){el.style.display=el.style.display==='block'?'none':'block';
  debilToast(el.style.display==='block'?'FPS ON':'FPS OFF')}})}
 debilFpsInit();
+function debilContrastInit(){const apply=on=>{document.getElementById('wrap').style.filter=
+  on?'contrast(1.35) saturate(1.25) brightness(1.08)':'';
+  try{localStorage.setItem('mega-contrast',on?'1':'0')}catch(e){}};
+ let on=false;try{on=localStorage.getItem('mega-contrast')==='1'}catch(e){}apply(on);
+ addEventListener('keydown',e=>{if(e.key==='F4'){e.preventDefault();on=!on;apply(on);
+ debilToast('CONTRAST '+(on?'HIGH':'NORMAL')+' · F4')}})}
+debilContrastInit();
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
