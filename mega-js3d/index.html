@@ -3226,6 +3226,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilRemapInit',typeof debilRemapInit==='function');
   ok('debil-debilPerfInit',typeof debilPerfInit==='function');
   ok('debil-debilCoachInit',typeof debilCoachInit==='function');
   ok('debil-debilLedgerInit',typeof debilLedgerInit==='function');
@@ -4053,6 +4054,115 @@ function debilPerfInit(){
  };
 }
 debilPerfInit();
+
+
+/* ===== debil: key remapping (Shift+F2) =====
+   Rebind slash/heavy/dodge/jump. Stored locally, translated into
+   the game's own queued inputs, resettable, conflict-checked. */
+const DEBIL_REMAP_ACTIONS=[
+ {id:'slash',label:'Slash',fallback:'j'},
+ {id:'heavy',label:'Heavy',fallback:'h'},
+ {id:'dodge',label:'Weave / dodge',fallback:'k'},
+ {id:'jump',label:'Jump',fallback:' '},
+ {id:'star',label:'Star',fallback:'l'},
+ {id:'power',label:'Power',fallback:'q'},
+ {id:'swap',label:'Swap weapon',fallback:'r'},
+];
+function debilRemapLoad(){
+ try{
+  const raw=localStorage.getItem('mega-debil-remap');
+  if(raw)return JSON.parse(raw);
+ }catch(e){}
+ return{};
+}
+function debilRemapSave(map){
+ try{localStorage.setItem('mega-debil-remap',JSON.stringify(map))}catch(e){}
+}
+function debilRemapInit(){
+ let map=debilRemapLoad();
+ let capturing=null;
+ addEventListener('keydown',e=>{
+  const key=e.key.toLowerCase();
+  if(capturing){
+   e.preventDefault();e.stopPropagation();
+   if(key!=='escape'){
+    const clash=DEBIL_REMAP_ACTIONS.find(a=>a.id!==capturing&&
+     (map[a.id]||a.fallback)===key);
+    if(clash)debilToast('KEY TAKEN BY '+clash.label.toUpperCase());
+    else{
+     map[capturing]=key;debilRemapSave(map);
+     debilToast(capturing.toUpperCase()+' = '+(key===' '?'SPACE':key.toUpperCase()));
+    }
+   }
+   capturing=null;debilRemapPanel(map,v=>{capturing=v});
+   return;
+  }
+  if(e.key==='F2'&&e.shiftKey){
+   e.preventDefault();
+   debilRemapPanel(map,v=>{capturing=v});
+   return;
+  }
+  if(state!=='play')return;
+  for(const a of DEBIL_REMAP_ACTIONS){
+   const bound=map[a.id];
+   if(bound&&key===bound&&typeof queued!=='undefined'){
+    queued[a.id]=true;e.preventDefault();
+   }
+  }
+ },true);
+ window.__DEBIL_REMAP__={
+  get map(){return Object.assign({},map)},
+  reset(){map={};debilRemapSave(map);debilToast('KEYS RESET')},
+ };
+}
+function debilRemapPanel(map,setCapture){
+ let panel=document.getElementById('debilRemap');
+ if(panel)panel.remove();
+ panel=document.createElement('div');
+ panel.id='debilRemap';
+ panel.style.cssText=[
+  'position:fixed','inset:8% 6%','z-index:121','overflow:auto',
+  'background:rgba(10,9,8,.97)','border:2px solid #ece3d0',
+  'color:#ece3d0','font-family:monospace','padding:20px 22px',
+ ].join(';');
+ const title=document.createElement('div');
+ title.textContent='REMAP KEYS · click a row, press a key · SHIFT+F2 closes';
+ title.style.cssText='font-size:15px;letter-spacing:.14em;color:#c9a227;margin-bottom:12px';
+ panel.appendChild(title);
+ DEBIL_REMAP_ACTIONS.forEach(a=>{
+  const row=document.createElement('button');
+  row.type='button';
+  const bound=map[a.id]||a.fallback;
+  row.textContent=a.label+'  =  '+(bound===' '?'SPACE':bound.toUpperCase())+
+   (map[a.id]?'':'  (default)');
+  row.style.cssText=[
+   'display:block','width:100%','text-align:left','margin:7px 0',
+   'padding:11px 13px','background:rgba(236,227,208,.06)',
+   'border:1px solid rgba(236,227,208,.45)','color:#ece3d0',
+   'font-family:monospace','font-size:14px','cursor:pointer',
+  ].join(';');
+  row.onclick=()=>{
+   row.textContent=a.label+'  =  press a key… (ESC cancels)';
+   setCapture(a.id);
+  };
+  panel.appendChild(row);
+ });
+ const reset=document.createElement('button');
+ reset.type='button';
+ reset.textContent='RESET ALL TO DEFAULTS';
+ reset.style.cssText=[
+  'display:block','margin-top:14px','padding:11px 13px',
+  'background:rgba(200,16,46,.18)','border:1px solid #c8102e',
+  'color:#ece3d0','font-family:monospace','font-size:13px','cursor:pointer',
+ ].join(';');
+ reset.onclick=()=>{
+  if(window.__DEBIL_REMAP__)window.__DEBIL_REMAP__.reset();
+  panel.remove();
+ };
+ panel.appendChild(reset);
+ document.body.appendChild(panel);
+}
+debilRemapInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
