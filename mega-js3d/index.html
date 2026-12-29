@@ -122,7 +122,7 @@ let slashFx=0,slashDir=0,dashCd=0,slashCd=0,invuln=0,boss=null;
 let up={speed:0,slash:0,heart:0,shield:0,magnet:0,clock:0,combo:0,essence:0,dash:0};
 let shield=0,magnetT=0,slowT=0,hitstop=0,toast=null,levelMsg='',spikes=[],dashReward=false,spikeCd=0;
 let mode='story',level=1,floorN=1,ng=false,kills=0,deaths=0,perfects=0,giftsGot=0;
-let runTime=0,feverT=0,maxLife=10,relics=[],achToast=null,cardChoices=[];
+let runTime=0,feverT=0,maxLife=10,relics=[],achToast=null,cardChoices=[],copyMsgT=0;
 let smallKeys=0,arrows=0,bombs=0,blocking=false,blockHeld=false,shieldPtr=-1;
 let ghostDmgT=0,decemHits=0;
 let projs=[],placedBombs=[],hook=null,hookCd=0,bombCd=0,bowCd=0,boomCd=0;
@@ -351,7 +351,14 @@ function nextFloor(){floorN++;level=Math.min(12,level+1);keys=0;life=maxLife;
  genDungeon((Date.now()%100000)+floorN*977,level);room=at(2,4);spawnRoom(room);
  state='play';toast={kind:'star',t:1.6};addScore(1000);
  if(floorN>=3)unlock('arcade3');beep(1046,.3,'triangle')}
-function win(){addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
+function rankName(){return lives<=2?'DAWN BREAKER':lives<=4?'SAINT OF TEN SECONDS':lives<=7?'TEMPLE THIEF':lives<=11?'GHOST RUNNER':'FIRST DEATH'}
+function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
+ const tm=Math.floor(runTime/60)+':'+String(Math.floor(runTime%60)).padStart(2,'0');
+ return 'DIE AGAIN, SAINT - '+rankName()+' ('+g+') score '+score+' lives '+lives+' time '+tm+(mode==='daily'?' daily '+dailyKey():' lv '+level)+' - I die every 10s. Slapjam #4'}
+function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
+ try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
+ else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
+function win(){copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -491,7 +498,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- life-=freeze?0:dt;runTime+=dt;feverT=Math.max(0,feverT-dt);if(achToast&&(achToast.t-=dt)<=0)achToast=null;if(life<=0){die();return}
+ life-=freeze?0:dt;runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);if(achToast&&(achToast.t-=dt)<=0)achToast=null;if(life<=0){die();return}
  slashCd-=dt;dashCd-=dt;invuln-=dt;slashFx-=dt;shake=Math.max(0,shake-dt);
  hookCd-=dt;bombCd-=dt;bowCd-=dt;boomCd-=dt;
  blocking=blockHeld||!!keysDown.f||!!keysDown.shift;
@@ -1426,7 +1433,7 @@ function hud(){x.clearRect(0,0,W,H);
   pawIcon(rb.cx-150,rb.cy,1.2,'#fff');
   x.fillStyle='#fff';x.font='900 46px system-ui,sans-serif';
   x.fillText('RESPAWN',rb.cx+36,rb.cy+16);return}
- if(state==='win'){x.fillStyle='rgba(16,6,30,.6)';x.fillRect(0,0,W,H);
+ if(state==='win'){if(copyMsgT>0)copyMsgT=Math.max(0,copyMsgT-1/60);x.fillStyle='rgba(16,6,30,.6)';x.fillRect(0,0,W,H);
   x.fillStyle='#ffd166';x.beginPath();
   x.moveTo(270,430);x.lineTo(300,330);x.lineTo(360,410);x.lineTo(420,330);
   x.lineTo(450,430);x.closePath();x.fill();x.fillRect(270,430,180,34);
@@ -1440,12 +1447,15 @@ function hud(){x.clearRect(0,0,W,H);
   starIcon(360,880,1.5);x.fillStyle='#241428';x.font='900 52px system-ui,sans-serif';
   x.fillText(grade,360,898);
   roseIcon(300,956,1);x.fillStyle='#ff8fab';x.font='900 38px system-ui,sans-serif';x.fillText('+'+essence,392,970);
-  const wb=[{id:'next',cx:185,cy:1050,label:mode==='story'&&level<12?'NEXT LV':'AGAIN'},
-   {id:'menu',cx:535,cy:1050,label:'MENU'}];window.__win=wb;
-  for(const b of wb){x.fillStyle='rgba(255,93,143,.9)';
-   x.beginPath();x.roundRect(b.cx-140,b.cy-58,280,116,32);x.fill();
+  x.fillStyle='#ffd166';x.font='900 40px system-ui,sans-serif';x.fillText(rankName(),360,1018);
+  const wb=[{id:'next',cx:185,cy:1110,label:mode==='story'&&level<12?'NEXT LV':'AGAIN'},
+   {id:'menu',cx:535,cy:1110,label:'MENU'},
+   {id:'copy',cx:360,cy:1224,label:copyMsgT>0?'COPIED!':'COPY RESULT'}];window.__win=wb;
+  for(const b of wb){const bw=b.id==='copy'?440:280,bh=b.id==='copy'?72:116;
+   x.fillStyle=b.id==='copy'?'rgba(70,55,95,.92)':'rgba(255,93,143,.9)';
+   x.beginPath();x.roundRect(b.cx-bw/2,b.cy-bh/2,bw,bh,32);x.fill();
    x.strokeStyle='#ffd166';x.lineWidth=4;x.stroke();
-   x.fillStyle='#fff';x.font='900 40px system-ui,sans-serif';x.fillText(b.label,b.cx,b.cy+15)}
+   x.fillStyle='#fff';x.font='900 '+(b.id==='copy'?34:40)+'px system-ui,sans-serif';x.fillText(b.label,b.cx,b.cy+15)}
   return}
  if(state==='play'&&!paused&&lives<=1&&room.kind!=='shop'){pill(360,852,660,58);
   x.fillStyle='#fff';x.font='900 27px system-ui,sans-serif';x.textAlign='center';
@@ -1524,7 +1534,8 @@ function press(p){
   if(p.y>1120)state='title';return}
  if(state==='win'){for(const b of(window.__win||[]))
    if(Math.abs(p.x-b.cx)<150&&Math.abs(p.y-b.cy)<66){
-    if(b.id==='menu')state='title';
+    if(b.id==='copy')copyResult();
+    else if(b.id==='menu')state='title';
     else if(mode==='story'&&level<12)startRun('story',level+1,ng);
     else startRun(mode,level,ng);return}return}
  if(state==='eshop'){
@@ -1576,6 +1587,7 @@ const qs=new URLSearchParams(location.search);
 let demo=qs.has('demo'),demoT=0,freeze=qs.has('freeze');
 if(qs.has('rich')){SAVE.owned['dress:violet']=1;SAVE.owned['bow:cyan']=1;SAVE.stock={shield:2,fever:1};SAVE.essenceBank=64;SAVE.perm={speed:2,slash:1,heart:1,shield:1,magnet:0,clock:1,combo:2,essence:1,dash:0};up=Object.assign({},SAVE.perm)}
 if(qs.get('screen')&&['title','levels','eshop','how'].includes(qs.get('screen')))state=qs.get('screen');
+if(qs.get('screen')==='win'){state='win';score=8420;lives=3;runTime=187;essence=42;level=3}
 if(qs.has('play')||demo){state='play';
  if(qs.get('mode')||qs.get('level'))startRun(qs.get('mode')||'story',
   +(qs.get('level')||1),qs.has('ng'));
@@ -1678,6 +1690,9 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('decem-drum',room.props.drums.length===5&&decemHits>0&&essence>0&&life>5);
   ok('daily-format',/^\d{4}-\d{2}-\d{2}$/.test(dailyKey()));
   state='how';press({x:360,y:1180});ok('how-back',state==='title');
+  lives=3;score=8420;runTime=187;level=3;
+  ok('result-text',resultText().includes('DIE AGAIN, SAINT')&&resultText().includes('SAINT OF TEN SECONDS')&&resultText().includes('8420'));
+  ok('rank-name',rankName()==='SAINT OF TEN SECONDS');
  }catch(err){R.push('EXC:'+err.message)}
  document.title='TEST '+R.join(' ');
  const dv=document.createElement('div');dv.id='testout';
@@ -1688,7 +1703,7 @@ window.__game={get state(){return state},get room(){return room.kind},
  get bossPhase(){return boss?boss.phase||1:0},get bossPhase(){return boss?boss.phase||1:0},get equip(){return SAVE.equip},get equip(){return SAVE.equip},get perm(){return SAVE.perm},get essenceBank(){return SAVE.essenceBank},get cardPhase(){return cardPhase},
  get tools(){return SAVE.tools},get layout(){return room.layout},get decemHits(){return decemHits},get drums(){return room.props&&room.props.drums?room.props.drums.length:0},get shopItems(){return pickups.filter(p=>p.kind==='shopitem').length},get smallKeys(){return smallKeys},get arrows(){return arrows},get bombs(){return bombs},get blocking(){return blocking},
  get solved(){return room.props?room.props.solved:false},
- startRun,win,die,dailyKey,hookshot,placeBomb,throwBoom,shootBow,buyPerm,gainPerm,permCost,buyShop,unlockTool,hasTool};
+ startRun,win,die,dailyKey,resultText,rankName,copyResult,hookshot,placeBomb,throwBoom,shootBow,buyPerm,gainPerm,permCost,buyShop,unlockTool,hasTool};
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
