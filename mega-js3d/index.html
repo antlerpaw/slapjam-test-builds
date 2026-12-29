@@ -3609,6 +3609,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilSlotsInit',typeof debilSlotsInit==='function');
   ok('debil-debilTutorialInit',typeof debilTutorialInit==='function');
   ok('debil-debilModApiInit',typeof debilModApiInit==='function');
   ok('debil-debilReplayInit',typeof debilReplayInit==='function');
@@ -6227,6 +6228,138 @@ function debilTutorialPanel(store){
  document.body.appendChild(panel);
 }
 debilTutorialInit();
+
+
+/* ===== debil: save slots (Shift+S) =====
+   Three named snapshots of the whole local save surface
+   (mega-/das3d- keys), with timestamps and run summaries.
+   Loading a slot validates first, then reloads cleanly. */
+const DEBIL_SLOTS_KEY='mega-debil-slots';
+function debilSlotsLoad(){
+ try{
+  const raw=localStorage.getItem(DEBIL_SLOTS_KEY);
+  if(raw){
+   const data=JSON.parse(raw);
+   if(Array.isArray(data))return data;
+  }
+ }catch(e){}
+ return[null,null,null];
+}
+function debilSlotsSave(slots){
+ try{localStorage.setItem(DEBIL_SLOTS_KEY,JSON.stringify(slots))}
+ catch(e){}
+}
+function debilSlotsInit(){
+ addEventListener('keydown',e=>{
+  if(e.shiftKey&&e.key.toLowerCase()==='s'){
+   e.preventDefault();
+   debilSlotsPanel();
+  }
+ });
+ window.__DEBIL_SLOTS__={
+  get used(){return debilSlotsLoad().filter(Boolean).length},
+ };
+}
+function debilSlotsPanel(){
+ let panel=document.getElementById('debilSlots');
+ if(panel){panel.remove();return}
+ const slots=debilSlotsLoad();
+ panel=document.createElement('div');
+ panel.id='debilSlots';
+ panel.style.cssText=[
+  'position:fixed','inset:9% 7%','z-index:124','overflow:auto',
+  'background:rgba(10,9,8,.97)','border:2px solid #ece3d0',
+  'color:#ece3d0','font-family:monospace','padding:18px 20px',
+ ].join(';');
+ const title=document.createElement('div');
+ title.textContent='SAVE SLOTS · SHIFT+S closes';
+ title.style.cssText='font-size:15px;letter-spacing:.14em;color:#c9a227;margin-bottom:6px';
+ panel.appendChild(title);
+ const note=document.createElement('div');
+ note.textContent='A slot snapshots every mega-/das3d- key: save, '+
+  'ledger, quests, settings, remap, heatmap, replay. Loading '+
+  'replaces current keys and reloads.';
+ note.style.cssText='font-size:12px;line-height:1.7;opacity:.85;margin-bottom:12px';
+ panel.appendChild(note);
+ slots.forEach((slot,i)=>{
+  const row=document.createElement('div');
+  row.style.cssText=[
+   'padding:12px','margin:8px 0','line-height:1.7','font-size:13px',
+   'background:rgba(236,227,208,.05)',
+   'border:1px solid rgba(236,227,208,.35)',
+  ].join(';');
+  const head=document.createElement('div');
+  head.textContent='SLOT '+(i+1)+(slot?
+   ' · '+slot.name+' · '+slot.savedAt.slice(0,19).replace('T',' ')+
+   ' · best '+slot.best+' · achievements '+slot.achievements:
+   ' · empty');
+  row.appendChild(head);
+  const btnRow=document.createElement('div');
+  btnRow.style.cssText='display:flex;gap:8px;margin-top:8px;flex-wrap:wrap';
+  const mkBtn=(label,fn)=>{
+   const b=document.createElement('button');
+   b.type='button';b.textContent=label;
+   b.style.cssText=[
+    'padding:8px 12px','background:rgba(236,227,208,.08)',
+    'border:1px solid rgba(236,227,208,.5)','color:#ece3d0',
+    'font-family:monospace','font-size:12px','cursor:pointer',
+   ].join(';');
+   b.onclick=fn;btnRow.appendChild(b);return b;
+  };
+  mkBtn(slot?'OVERWRITE':'SAVE HERE',()=>{
+   const data=debilBackupCollect();
+   slots[i]={
+    name:'saint-'+(i+1),
+    savedAt:new Date().toISOString(),
+    best:best,
+    achievements:typeof achCount==='function'?achCount():0,
+    keys:data.keys,
+   };
+   debilSlotsSave(slots);
+   debilToast('SLOT '+(i+1)+' SAVED');
+   panel.remove();debilSlotsPanel();
+  });
+  if(slot){
+   mkBtn('LOAD',()=>{
+    const err=debilBackupValidate(
+     {game:'die-again-saint',keys:slot.keys});
+    if(err){
+     debilToast('SLOT REFUSED · '+err.toUpperCase());return;
+    }
+    for(let k=localStorage.length-1;k>=0;k--){
+     const key=localStorage.key(k);
+     if(key&&/^(mega-|das3d-)/.test(key)&&key!==DEBIL_SLOTS_KEY)
+      localStorage.removeItem(key);
+    }
+    for(const k of Object.keys(slot.keys)){
+     if(k!==DEBIL_SLOTS_KEY)localStorage.setItem(k,slot.keys[k]);
+    }
+    debilToast('SLOT '+(i+1)+' LOADED · RELOADING');
+    setTimeout(()=>location.reload(),900);
+   });
+   mkBtn('DELETE',()=>{
+    slots[i]=null;debilSlotsSave(slots);
+    debilToast('SLOT '+(i+1)+' DELETED');
+    panel.remove();debilSlotsPanel();
+   });
+   mkBtn('EXPORT',()=>{
+    const blob=new Blob([JSON.stringify(
+     {game:'die-again-saint',
+      exportedAt:new Date().toISOString(),keys:slot.keys},
+     null,2)],{type:'application/json'});
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download='die-again-saint-slot'+(i+1)+'.json';
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+   });
+  }
+  row.appendChild(btnRow);
+  panel.appendChild(row);
+ });
+ document.body.appendChild(panel);
+}
+debilSlotsInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
