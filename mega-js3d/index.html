@@ -3226,6 +3226,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilPerfInit',typeof debilPerfInit==='function');
   ok('debil-debilCoachInit',typeof debilCoachInit==='function');
   ok('debil-debilLedgerInit',typeof debilLedgerInit==='function');
   ok('debil-debilSettingsInit',typeof debilSettingsInit==='function');
@@ -4006,6 +4007,52 @@ function debilCoachInit(){
  },900);
 }
 debilCoachInit();
+
+
+/* ===== debil: performance governor =====
+   Samples frame times; when the device struggles it trims purely
+   cosmetic load (particles, shake) and restores it when headroom
+   returns. Gameplay state is never touched. */
+function debilPerfInit(){
+ const tiers=[
+  {name:'FULL',particleCap:900,shakeCap:1},
+  {name:'BALANCED',particleCap:420,shakeCap:.55},
+  {name:'LEAN',particleCap:160,shakeCap:.25},
+ ];
+ let tier=0,samples=[],last=performance.now(),cooldown=0;
+ const apply=()=>{
+  const t=tiers[tier];
+  if(typeof parts!=='undefined'&&parts.length>t.particleCap)
+   parts.splice(0,parts.length-t.particleCap);
+  if(typeof shake!=='undefined')shake=Math.min(shake,t.shakeCap);
+ };
+ const loop=now=>{
+  const dt=now-last;last=now;
+  if(dt>0&&dt<250)samples.push(dt);
+  if(samples.length>=90){
+   const avg=samples.reduce((a,b)=>a+b,0)/samples.length;
+   const sorted=samples.slice().sort((a,b)=>a-b);
+   const p95=sorted[Math.floor(sorted.length*.95)];
+   samples=[];
+   if(cooldown>0)cooldown--;
+   else if((avg>21||p95>34)&&tier<tiers.length-1){
+    tier++;cooldown=4;
+    debilToast('PERF '+tiers[tier].name+' · '+Math.round(1000/avg)+' FPS');
+   }else if(avg<13.5&&p95<20&&tier>0){
+    tier--;cooldown=4;
+    debilToast('PERF '+tiers[tier].name+' RESTORED');
+   }
+  }
+  apply();
+  requestAnimationFrame(loop);
+ };
+ requestAnimationFrame(loop);
+ window.__DEBIL_PERF__={
+  get tier(){return tiers[tier].name},
+  get particleCap(){return tiers[tier].particleCap},
+ };
+}
+debilPerfInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
