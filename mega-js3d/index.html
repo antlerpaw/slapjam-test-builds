@@ -1852,8 +1852,10 @@ function hud(){x.clearRect(0,0,W,H);
   x.lineWidth=12;x.strokeRect(6,6,W-12,H-12)}
  x.fillStyle='#fff';x.font='900 34px system-ui,sans-serif';
  x.fillText(Math.ceil(Math.max(0,life)),360,65);
- keyIcon(424,48,.88,keys>=2?'#ffd166':'rgba(255,255,255,.55)');
- x.font='900 31px system-ui,sans-serif';x.fillText(keys+'/2',468,64);
+ keyIcon(419,40,.52,keys>=2?'#ffd166':'rgba(255,255,255,.55)');
+ x.fillStyle='#fff';x.font='900 19px system-ui,sans-serif';x.textAlign='left';
+ x.fillText('B '+keys+'/2',437,46,68);
+ keyIcon(419,67,.52,'#ffd166');x.fillText('S '+smallKeys,437,73,68);
  roseIcon(526,46,.82);x.fillStyle='#ff8fab';x.textAlign='left';
  x.font='900 15px system-ui,sans-serif';x.fillText('ROSE',550,36);
  x.font='900 31px system-ui,sans-serif';x.fillText(essence+SAVE.essenceBank,550,64,130);
@@ -1897,9 +1899,6 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(smallKeys>0){keyIcon(mx,my-3,.72,'#ffd166');x.fillStyle='#fff';
-  x.font='900 28px system-ui,sans-serif';x.textAlign='left';
-  x.fillText(smallKeys,mx+20,my+10);x.textAlign='center'}
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -2318,6 +2317,15 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     startRun('story',1,false);drawn.length=0;hud();
     ok('hud-kills-reset',kills===0&&drawn.some(a=>a[0]===0&&a[1]===157&&a[2]===980));
    }finally{x.fillText=oldFillText;skullIcon=oldSkull}}
+  {const oldFillText=x.fillText,oldKeys=keys,oldSmallKeys=smallKeys,drawn=[];
+   try{x.fillText=function(text,px,py){drawn.push([text,px,py])};
+    keys=0;smallKeys=0;hud();
+    ok('hud-keys-zero',drawn.some(a=>a[0]==='B 0/2'&&a[1]===437&&a[2]===46)&&drawn.some(a=>a[0]==='S 0'&&a[1]===437&&a[2]===73));
+    drawn.length=0;keys=2;smallKeys=3;hud();
+    ok('hud-keys-update',drawn.some(a=>a[0]==='B 2/2'&&a[1]===437)&&drawn.some(a=>a[0]==='S 3'&&a[1]===437));
+    drawn.length=0;startRun('story',1,false);hud();
+    ok('hud-keys-reset',drawn.some(a=>a[0]==='B 0/2'&&a[1]===437)&&drawn.some(a=>a[0]==='S 0'&&a[1]===437));
+   }finally{x.fillText=oldFillText;keys=oldKeys;smallKeys=oldSmallKeys}}
   ok('hud-timer-colors',timerColor(10,10)==='#2ec4a6'&&timerColor(5,10)==='#ffd166'&&timerColor(2,10)==='#ff3344');
   {const oldFillText=x.fillText,oldEssence=essence,oldBank=SAVE.essenceBank,drawn=[];
    try{x.fillText=function(text,px,py,maxWidth){drawn.push([text,px,py,maxWidth])};
