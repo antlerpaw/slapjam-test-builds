@@ -3609,6 +3609,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilI18nInit',typeof debilI18nInit==='function');
   ok('debil-debilPhotoInit',typeof debilPhotoInit==='function');
   ok('debil-debilSplitsInit',typeof debilSplitsInit==='function');
   ok('debil-debilAtlasInit',typeof debilAtlasInit==='function');
@@ -5682,6 +5683,79 @@ function debilPhotoInit(){
  };
 }
 debilPhotoInit();
+
+
+/* ===== debil: localization EN/PL (Shift+F12) =====
+   Dictionary for debil's UI surfaces plus core game vocabulary.
+   debilT(key) resolves current language with EN fallback; the
+   toggle persists and re-renders debil overlays that opt in. */
+const DEBIL_I18N={
+ en:{
+  settings:'SAINT SETTINGS',codex:'SAINT CODEX',atlas:'ROOM ATLAS',
+  ledger:'RUN LEDGER',quests:'QUESTS',daily:'DAILY',coach:'COACH',
+  drill:'DRILL',splits:'SPLITS',photo:'PHOTO MODE',
+  killTime:'KILL = +TIME',life:'LIFE',score:'SCORE',combo:'COMBO',
+  keys:'KEYS',essence:'ESSENCE',floor:'FLOOR',level:'LEVEL',
+  boss:'BOSS IN ROOM',roomClear:'ROOM CLEAR',eliteDown:'ELITE DOWN',
+  newBest:'NEW BEST PACE',questDone:'QUEST DONE',
+  dailyDone:'DAILY DONE',drillDone:'DRILL COMPLETE',
+  saveExported:'SAVE EXPORTED',saveRestored:'SAVE RESTORED',
+  language:'LANGUAGE',close:'closes',search:'search the codex…',
+  manual:'FIELD MANUAL',remap:'REMAP KEYS',heatmap:'DANGER HEATMAP',
+  recap:'DEATH RECAP',nextRun:'NEXT RUN',vsAverage:'VS YOUR AVERAGE',
+  streak:'streak',runs:'runs',kills:'kills',deaths:'deaths',
+  perfects:'perfect weaves',bestCombo:'best combo',
+ },
+ pl:{
+  settings:'USTAWIENIA ŚWIĘTEJ',codex:'KODEKS ŚWIĘTEJ',atlas:'ATLAS POKOI',
+  ledger:'DZIENNIK BIEGÓW',quests:'ZADANIA',daily:'DZIENNE',coach:'TRENER',
+  drill:'ĆWICZENIE',splits:'MIĘDZYCZASY',photo:'TRYB FOTO',
+  killTime:'ZABÓJSTWO = +CZAS',life:'ŻYCIE',score:'WYNIK',combo:'COMBO',
+  keys:'KLUCZE',essence:'ESENCJA',floor:'PIĘTRO',level:'POZIOM',
+  boss:'BOSS W POKOJU',roomClear:'POKÓJ CZYSTY',eliteDown:'ELITA PADŁA',
+  newBest:'NOWY REKORD TEMPA',questDone:'ZADANIE ZROBIONE',
+  dailyDone:'DZIENNE ZROBIONE',drillDone:'ĆWICZENIE ZALICZONE',
+  saveExported:'ZAPIS WYeksportowany'.toUpperCase(),saveRestored:'ZAPIS PRZYWRÓCONY',
+  language:'JĘZYK',close:'zamyka',search:'szukaj w kodeksie…',
+  manual:'PODRĘCZNIK POLOWY',remap:'ZMIANA KLAWISZY',heatmap:'MAPA ZAGROŻEŃ',
+  recap:'SEKCA ZGONU',nextRun:'NASTĘPNY BIEG',vsAverage:'VS TWOJA ŚREDNIA',
+  streak:'seria',runs:'biegi',kills:'zabójstwa',deaths:'zgony',
+  perfects:'idealne uniki',bestCombo:'najlepsze combo',
+ },
+};
+function debilLang(){
+ try{return localStorage.getItem('mega-debil-lang')||'en'}
+ catch(e){return'en'}
+}
+function debilT(key){
+ const lang=debilLang();
+ return (DEBIL_I18N[lang]&&DEBIL_I18N[lang][key])||
+        DEBIL_I18N.en[key]||key;
+}
+function debilI18nInit(){
+ addEventListener('keydown',e=>{
+  if(e.key==='F12'&&e.shiftKey){
+   e.preventDefault();
+   const next=debilLang()==='en'?'pl':'en';
+   try{localStorage.setItem('mega-debil-lang',next)}catch(err){}
+   document.documentElement.lang=next;
+   debilToast(debilT('language')+' · '+next.toUpperCase());
+   if(window.__DEBIL_ANNOUNCE__)
+    window.__DEBIL_ANNOUNCE__(debilT('language')+' '+next);
+  }
+ });
+ document.documentElement.lang=debilLang();
+ window.__DEBIL_I18N__={
+  get lang(){return debilLang()},
+  t:debilT,
+  keys:Object.keys(DEBIL_I18N.en),
+  missing(lang){
+   return Object.keys(DEBIL_I18N.en)
+    .filter(k=>!(DEBIL_I18N[lang]&&DEBIL_I18N[lang][k]));
+  },
+ };
+}
+debilI18nInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
