@@ -2689,6 +2689,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    tr.props.obstacles.forEach(o=>kinds42.add(o.kind))}
   ok('rooms-42-types',rooms42&&kinds42.size>=25);
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilWakeInit',typeof debilWakeInit==='function');
   ok('debil-debilLowLifeInit',typeof debilLowLifeInit==='function');
   ok('debil-debilHelpInit',typeof debilHelpInit==='function');
   ok('debil-debilPadInit',typeof debilPadInit==='function');
@@ -3012,6 +3013,11 @@ function debilLowLifeInit(){const el=document.createElement('div');el.id='debilL
  setInterval(()=>{const low=state==='play'&&life<=3&&life>0;
  el.style.opacity=low?(0.55+0.45*Math.sin(performance.now()/140)).toFixed(2):'0'},90)}
 debilLowLifeInit();
+function debilWakeInit(){let lock=null;const grab=async()=>{try{
+ if('wakeLock' in navigator&&state==='play'&&!document.hidden)lock=await navigator.wakeLock.request('screen')}catch(e){}};
+ setInterval(grab,15000);addEventListener('pointerdown',grab);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)grab()})}
+debilWakeInit();
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
