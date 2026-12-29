@@ -246,6 +246,7 @@ function bestLabel(n){return 'BEST '+n+' - '+bestRank(n)}
 function timerColor(value,maximum){const ratio=clamp(value/maximum,0,1);return ratio>.6?'#2ec4a6':ratio>.2?'#ffd166':'#ff3344'}
 function timerPulse(value,time){return value<=2?28+Math.sin(time*10)*2.5:28}
 function comboHudY(isBoss,fever){return isBoss?176:fever>0?154:126} /* combo pill never sits on fever/boss bars */
+function heroOccluded(z){return z>3.05} /* south wall + camera hide the hero past here */
 function save(){try{localStorage.setItem('das3d-save-v2',JSON.stringify(SAVE))}catch(e){}}
 SAVE.owned=SAVE.owned||{};SAVE.stock=SAVE.stock||{};
 SAVE.perm=Object.assign({speed:0,slash:0,heart:0,shield:0,magnet:0,clock:0,combo:0,essence:0,dash:0,mochi:0,ghost:0,luck:0,armor:0,thorns:0},SAVE.perm||{});
@@ -1509,6 +1510,9 @@ function scene(){V=[];
  const blink=invuln>0&&Math.floor(t*14)%2===0;
  if(decoy)hero(decoy.x,0,decoy.z,P.face,.4,true);
  if(state!=='card')hero(P.x,P.y,P.z,P.face,blink?.45:1,false);
+ if(state==='play'&&heroOccluded(P.z)){cyl(P.x,2.6+P.y,P.z,.09,2.6,0xffd166,0,0,.55);
+  sph(P.x,4.05+P.y,P.z,.24+.05*Math.sin(t*7),0xffd166,.85,.95);
+  for(let i=0;i<8;i++){const a=i/8*6.283+t*2.4;box(P.x+Math.cos(a)*.72,.07,P.z+Math.sin(a)*.72,.2,.09,.2,0xffd166,a,0,.9)}}
  if(shield>0&&state==='play')sph(P.x,1+P.y,P.z,.88,0x9be7ff,1.08,.16);
  if(blocking&&state==='play'){const bx=P.x+Math.sin(P.face)*.62,
    bz=P.z+Math.cos(P.face)*.62;
@@ -2451,6 +2455,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('storage-guard',STORAGE_GUARD===true&&Number.isFinite(SAVE.best)&&SAVE.best>=0);
   ok('debil-combo-no-overlap',comboHudY(false,0)===126&&comboHudY(false,3)>140&&comboHudY(true,3)>comboHudY(false,3));
   ok('debil-card-wrap',wrapLines('cat bites harder, faster',60,s=>s.length*10).every(l=>l.length*10<=60||!l.includes(' '))&&wrapLines('a b',99,s=>s.length).join(' ')==='a b');
+  ok('debil-hero-beacon',heroOccluded(3.4)&&!heroOccluded(2.6)&&scene.toString().includes('heroOccluded(P.z)'));
   ok('hud-clean',HUD.barH<=72&&HUD.mapCell<=22&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
  }catch(err){R.push('EXC:'+err.message)}
