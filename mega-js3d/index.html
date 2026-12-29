@@ -1166,7 +1166,7 @@ function permShopGrid(y0){window.__eshop=[];
    x.font='900 36px system-ui,sans-serif';x.textAlign='left';
    x.fillText(cost,cx-26,cy+90);x.textAlign='center'}})}
 function hud(){x.clearRect(0,0,W,H);
- if(state==='title'||state==='levels'||state==='eshop'){
+ if(state==='title'||state==='levels'||state==='eshop'||state==='how'){
   x.fillStyle='rgba(16,6,30,.52)';x.fillRect(0,0,W,H);x.textAlign='center';
   if(state==='title'){
    sparkles(14,120,1180);
@@ -1179,12 +1179,15 @@ function hud(){x.clearRect(0,0,W,H);
     {id:'levels',cx:150,cy:776,w:196,h:128,label:'LEVELS'},
     {id:'arcade',cx:360,cy:776,w:196,h:128,label:'ARCADE'},
     {id:'daily',cx:570,cy:776,w:196,h:128,label:'DAILY'},
-    {id:'eshop',cx:360,cy:944,w:560,h:116,label:'\u221e UP'}];
+    {id:'eshop',cx:360,cy:944,w:560,h:116,label:'\u221e UP'},
+    {id:'how',cx:360,cy:514,w:320,h:50,label:'? HOW TO PLAY'}];
    window.__menu=mb;window.__nav=[];window.__passStrip=null;window.__featured=null;
    for(const b of mb){
     panel(b.cx,b.cy,b.w,b.h,32,b.id==='story'?'rgba(255,93,143,.95)':null,
      b.id==='story'?'#ffd166':'rgba(255,209,102,.7)');
     const iy=b.cy-26;
+    if(b.id==='how'){x.fillStyle='#fff';x.font='900 28px system-ui,sans-serif';
+     x.fillText(b.label,b.cx,b.cy+10);continue}
     if(b.id==='story'){x.fillStyle='#fff';x.beginPath();x.moveTo(b.cx-200,iy-30);
      x.lineTo(b.cx-200,iy+30);x.lineTo(b.cx-150,iy);x.closePath();x.fill();
      x.font='900 54px system-ui,sans-serif';x.fillText(b.label,b.cx+36,b.cy+22);continue}
@@ -1225,6 +1228,26 @@ function hud(){x.clearRect(0,0,W,H);
    x.fillStyle='rgba(255,255,255,.65)';x.font='700 23px system-ui,sans-serif';
    x.fillText('cwel build - debil playtest - pedal lore EN',360,1208);
    x.fillText('Osaka assets/submission - Eryksiu UX - AI assets',360,1242);return}
+  if(state==='how'){sparkles(14,130,1100);
+   x.fillStyle='#ffd166';x.font='900 64px system-ui,sans-serif';
+   x.fillText('HOW TO PLAY',360,190);
+   panel(360,640,640,800,36,'rgba(30,14,52,.92)','rgba(255,209,102,.8)');
+   const lines=[['DIE EVERY 10s','your life is 10.0 seconds'],
+    ['DRAG = MOVE','left thumb joystick, WASD too'],
+    ['SWORD = HIT','kill = +time and roses'],
+    ['DASH / JUMP','cross spikes, dodge guardians'],
+    ['KEYS OPEN DOORS','small keys, boss door needs 2'],
+    ['TOOLS UNLOCK','bomb, boomerang, bow, hookshot'],
+    ['DECEM DRUM','step on the lit gold pad on beat'],
+    ['DEATH = CARDS','pick 1 of 3, upgrades stay forever'],
+    ['GOAL','clear rooms, beat the SAINT boss']];
+   lines.forEach((L,i)=>{const ly=318+i*82;
+    x.fillStyle='#ffd166';x.font='900 34px system-ui,sans-serif';
+    x.fillText(L[0],360,ly);
+    x.fillStyle='rgba(255,255,255,.8)';x.font='700 26px system-ui,sans-serif';
+    x.fillText(L[1],360,ly+34)});
+   x.fillStyle='#fff';x.font='900 44px system-ui,sans-serif';
+   x.fillText('\u2039 BACK',360,1180);return}
   if(state==='eshop'){sparkles(14,130,1100);
    x.fillStyle='#ffd166';x.font='900 62px system-ui,sans-serif';
    x.fillText('\u221e UPGRADES',360,196);
@@ -1488,8 +1511,10 @@ function press(p){
     else if(b.id==='levels')state='levels';
     else if(b.id==='arcade')startRun('arcade',1,false);
     else if(b.id==='daily')startRun('daily',3,false);
+    else if(b.id==='how'){state='how';beep(740,.07)}
     else if(b.id==='eshop'){state='eshop';permMsg='';beep(740,.07)}
     return}return}
+ if(state==='how'){if(p.y>1080)state='title';return}
  if(state==='levels'){
   for(const t of(window.__levels||[]))
    if(Math.abs(p.x-t.cx)<92&&Math.abs(p.y-t.cy)<92){
@@ -1542,13 +1567,15 @@ addEventListener('keydown',e=>{const k=e.key.toLowerCase();keysDown[k]=true;
  if(k==='m')muted=!muted;if(k==='p'&&state==='play')paused=!paused;if(paused)return;if(k==='j')slash();if(k==='k')dash();if(k==='l'||k===' ')jump();
  if(k==='q'||k==='1')hookshot();if(k==='e'||k==='2')placeBomb();
  if(k==='r'||k==='3')throwBoom();if(k==='t'||k==='4')shootBow();
+ if(state==='title'&&k==='h')state='how';
+ if(state==='how'&&(k==='h'||k==='escape'))state='title';
  if(state==='title'&&(k==='enter'||k===' '))press({x:360,y:612})});
 addEventListener('keyup',e=>keysDown[e.key.toLowerCase()]=false);
 /* demo / screenshot hooks */
 const qs=new URLSearchParams(location.search);
 let demo=qs.has('demo'),demoT=0,freeze=qs.has('freeze');
 if(qs.has('rich')){SAVE.owned['dress:violet']=1;SAVE.owned['bow:cyan']=1;SAVE.stock={shield:2,fever:1};SAVE.essenceBank=64;SAVE.perm={speed:2,slash:1,heart:1,shield:1,magnet:0,clock:1,combo:2,essence:1,dash:0};up=Object.assign({},SAVE.perm)}
-if(qs.get('screen')&&['title','levels','eshop'].includes(qs.get('screen')))state=qs.get('screen');
+if(qs.get('screen')&&['title','levels','eshop','how'].includes(qs.get('screen')))state=qs.get('screen');
 if(qs.has('play')||demo){state='play';
  if(qs.get('mode')||qs.get('level'))startRun(qs.get('mode')||'story',
   +(qs.get('level')||1),qs.has('ng'));
@@ -1650,6 +1677,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   const pad=room.props.drums[0];P.x=pad.x;P.z=pad.z;P.y=0;joy.dx=0;joy.dy=0;step(3);
   ok('decem-drum',room.props.drums.length===5&&decemHits>0&&essence>0&&life>5);
   ok('daily-format',/^\d{4}-\d{2}-\d{2}$/.test(dailyKey()));
+  state='how';press({x:360,y:1180});ok('how-back',state==='title');
  }catch(err){R.push('EXC:'+err.message)}
  document.title='TEST '+R.join(' ');
  const dv=document.createElement('div');dv.id='testout';
