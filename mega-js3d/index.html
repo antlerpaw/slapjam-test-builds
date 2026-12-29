@@ -2255,7 +2255,11 @@ function hud(){x.clearRect(0,0,W,H);
     x.fillText('+1 \u221e',cx,cy+104);
     x.fillStyle='#ff5d8f';x.font='900 36px system-ui,sans-serif';
     x.fillText('x'+SAVE.perm[c.k]+' \u2192 x'+(SAVE.perm[c.k]+1),cx,cy+146);
-    c.cx=cx;c.cy=cy});window.__cards=cards;return}
+    c.cx=cx;c.cy=cy});window.__cards=cards;
+   const rb={cx:360,cy:1120,w:300,h:80};window.__deathRestart=rb;
+   x.fillStyle='rgba(255,93,143,.95)';x.beginPath();x.roundRect(rb.cx-rb.w/2,rb.cy-rb.h/2,rb.w,rb.h,28);x.fill();
+   x.strokeStyle='#ffd166';x.lineWidth=4;x.stroke();x.fillStyle='#fff';x.font='900 34px system-ui,sans-serif';
+   x.fillText('RESTART',rb.cx,rb.cy+12);return}
   /* shop phase: spend banked essence on more permanent boosts */
   skullIcon(180,238,1.5,'#fff');
   x.fillStyle='#fff';x.font='900 48px system-ui,sans-serif';
@@ -2393,7 +2397,9 @@ function press(p){
    if(Math.abs(p.x-it.cx)<104&&Math.abs(p.y-it.cy)<78){buyPerm(it.k);return}
   if(p.y>1050&&p.y<1150){state='title';return}return}
  if(state==='card'){
-  if(cardPhase==='choose'){const cards=window.__cards||[];
+  if(cardPhase==='choose'){const rb=window.__deathRestart;
+   if(rb&&Math.abs(p.x-rb.cx)<rb.w/2&&Math.abs(p.y-rb.cy)<rb.h/2){startRun(mode,level,ng);return}
+   const cards=window.__cards||[];
    for(const c of cards)if(Math.abs(p.x-c.cx)<100&&Math.abs(p.y-c.cy)<205){
     gainPerm(c.k);cardPhase='shop';permMsg='+1 \u221e';
     addScore(50);beep(880,.18,'triangle');return}return}
@@ -2554,7 +2560,17 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     ok('death-cause-'+cause.toLowerCase(),state==='card'&&deathCause===cause)}
    const oldFillText=x.fillText,drawn=[];try{x.fillText=function(text){drawn.push(text)};hud();
     ok('death-cause-render',drawn.includes('CAUSE OF DEATH: TRAP'))}finally{x.fillText=oldFillText}
-   die();ok('death-cause-unknown',deathCause==='')}
+   die();ok('death-cause-unknown',deathCause==='');
+   startRun('story',3,true);score=123;essence=7;die('FOE');
+   try{x.fillText=function(text){drawn.push(text)};hud()}finally{x.fillText=oldFillText}
+   const restart=window.__deathRestart,bank=SAVE.essenceBank,totalDeaths=SAVE.deathsTotal;
+   ok('death-restart-render',drawn.includes('RESTART')&&restart&&restart.cy-restart.h/2>1041);
+   press({x:restart.cx,y:restart.cy});
+   ok('death-restart-run',state==='play'&&mode==='story'&&level===3&&ng&&score===0&&lives===1&&deaths===0);
+   ok('death-restart-persist',SAVE.essenceBank===bank&&SAVE.deathsTotal===totalDeaths);
+   die();hud();const choice=window.__cards[0];press({x:choice.cx,y:choice.cy});hud();
+   ok('death-choice-still-works',cardPhase==='shop');const respawnButton=window.__respawn;press({x:respawnButton.cx,y:respawnButton.cy});
+   ok('death-respawn-still-works',state==='play'&&lives===2)}
   const winIndex=SAVE.wins;win();ok('win-line-rotation',winLine===WIN_LINES[winIndex%WIN_LINES.length]&&state==='win');
   startRun('story',1,false);const bannerRoom=rooms.find(r=>r.kind==='boss');spawnRoom(bannerRoom);
   ok('room-banner-trigger',toast.label===ROOM_BANNERS.boss.join(' - '));
