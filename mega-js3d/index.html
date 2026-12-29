@@ -1660,7 +1660,8 @@ const endJoy=e=>{if(e.pointerId===shieldPtr){blockHeld=false;shieldPtr=-1}
 hc.addEventListener('pointerup',endJoy);hc.addEventListener('pointercancel',endJoy);hc.addEventListener('lostpointercapture',endJoy);
 const resetInputs=()=>{for(const k in keysDown)keysDown[k]=false;
  joy.on=false;joy.dx=0;joy.dy=0;joy.ox=138;joy.oy=1112;blockHeld=false;shieldPtr=-1};
-addEventListener('blur',resetInputs);
+const autoPause=()=>{resetInputs();if(state==='play')paused=true};
+addEventListener('blur',autoPause);
 addEventListener('keydown',e=>{const k=e.key.toLowerCase();keysDown[k]=true;if(e.repeat)return;
  if(k==='m')muted=!muted;if(k==='p'&&state==='play')paused=!paused;if(paused)return;if(k==='j')slash();if(k==='k')dash();if(k==='l'||k===' ')jump();
  if(k==='q'||k==='1')hookshot();if(k==='e'||k==='2')placeBomb();
@@ -1792,6 +1793,9 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('pointercapture-endjoy',!joy.on&&joy.dx===0&&!blockHeld&&shieldPtr===-1&&typeof hc.setPointerCapture==='function');
   keysDown.w=true;keysDown.f=true;joy.on=true;joy.dx=1;blockHeld=true;shieldPtr=88;resetInputs();
   ok('input-reset',!keysDown.w&&!keysDown.f&&!joy.on&&joy.dx===0&&!blockHeld&&shieldPtr===-1);
+  state='play';paused=false;keysDown.w=true;autoPause();
+  ok('auto-pause',paused===true&&!keysDown.w);paused=false;
+  state='title';autoPause();ok('auto-pause-title',paused===false);
   ok('biomes-12',BIOMES.length===12&&THEMES.length===12&&new Set(BIOMES.map(b=>b.name)).size===12);
   startRun('story',6,false);life=9;maxLife=10;
   ok('biome-rule',biome.name==='GILDED HALL'&&biome.rose===2);
@@ -1809,12 +1813,12 @@ window.__game={get state(){return state},get room(){return room.kind},
  get bossPhase(){return boss?boss.phase||1:0},get bossPhase(){return boss?boss.phase||1:0},get equip(){return SAVE.equip},get equip(){return SAVE.equip},get perm(){return SAVE.perm},get essenceBank(){return SAVE.essenceBank},get cardPhase(){return cardPhase},
  get tools(){return SAVE.tools},get visibleBtns(){return visibleBtns().map(b=>b.id)},get layout(){return room.layout},get biome(){return biome.name},get famBites(){return fam.bites},get decemHits(){return decemHits},get drums(){return room.props&&room.props.drums?room.props.drums.length:0},get shopItems(){return pickups.filter(p=>p.kind==='shopitem').length},get smallKeys(){return smallKeys},get arrows(){return arrows},get bombs(){return bombs},get blocking(){return blocking},
  get solved(){return room.props?room.props.solved:false},
- startRun,win,die,resetInputs,dailyKey,resultText,rankName,copyResult,achCount,hookshot,placeBomb,throwBoom,shootBow,buyPerm,gainPerm,permCost,buyShop,unlockTool,hasTool};
+ startRun,win,die,resetInputs,autoPause,dailyKey,resultText,rankName,copyResult,achCount,hookshot,placeBomb,throwBoom,shootBow,buyPerm,gainPerm,permCost,buyShop,unlockTool,hasTool};
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
  else if(slowT>0){slowT-=dt;dt*=.35}
  update(dt);scene();hud();requestAnimationFrame(frame)}
-document.addEventListener('visibilitychange',()=>{if(document.hidden){resetInputs();if(state==='play')paused=true}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)autoPause()});
 if(state!=='play')spawnRoom(room);requestAnimationFrame(frame);
 </script></body></html>
