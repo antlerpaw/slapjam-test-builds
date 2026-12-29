@@ -2689,6 +2689,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    tr.props.obstacles.forEach(o=>kinds42.add(o.kind))}
   ok('rooms-42-types',rooms42&&kinds42.size>=25);
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilFpsInit',typeof debilFpsInit==='function');
   ok('debil-debilToast',typeof debilToast==='function');
   ok('no-drag-pill',!document.documentElement.innerHTML.includes('DRAG'+' MOVE -'));
   ok('shop-room-exists',rooms.some(r=>r.on&&r.kind==='shop'));
@@ -2942,6 +2943,15 @@ function debilScreenshot(){const c=document.getElementById('gl');if(!c)return;
  try{const a=document.createElement('a');a.download='die-again-saint-'+Date.now()+'.png';
  a.href=c.toDataURL('image/png');a.click();debilToast('CASE PHOTO SAVED · F2')}catch(e){debilToast('PHOTO FAILED')}}
 addEventListener('keydown',e=>{if(e.key==='F2'){e.preventDefault();debilScreenshot()}});
+function debilFpsInit(){const el=document.createElement('div');el.id='debilFps';
+ el.style.cssText='position:fixed;right:10px;bottom:10px;z-index:99;background:rgba(10,9,8,.85);border:1px solid #c9a227;color:#c9a227;font-family:monospace;font-size:12px;padding:4px 7px;display:none;pointer-events:none';
+ document.body.appendChild(el);let frames=0,lastT=performance.now(),worst=0,prev=lastT;
+ const loop=now=>{frames++;worst=Math.max(worst,now-prev);prev=now;
+  if(now-lastT>=500){el.textContent=Math.round(frames*1000/(now-lastT))+' FPS · worst '+Math.round(worst)+'ms';
+  frames=0;worst=0;lastT=now}requestAnimationFrame(loop)};requestAnimationFrame(loop);
+ addEventListener('keydown',e=>{if(e.key==='`'){el.style.display=el.style.display==='block'?'none':'block';
+ debilToast(el.style.display==='block'?'FPS ON':'FPS OFF')}})}
+debilFpsInit();
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
