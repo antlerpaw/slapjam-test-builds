@@ -127,7 +127,7 @@ body {
   var bar=document.getElementById('dad-bar'),pct=document.getElementById('dad-pct'),box=document.getElementById('dad-loading');
   var t=setInterval(function(){
     var pr=document.getElementById('status-progress');
-    if(!document.getElementById('status')){clearInterval(t);if(box)box.remove();return;}
+    var nt=document.getElementById('status-notice');if(!document.getElementById('status')||(nt&&nt.style.display==='block')){clearInterval(t);if(box)box.remove();return;}
     if(pr&&pr.max>0){var v=Math.min(100,Math.round(100*pr.value/pr.max));bar.style.width=v+'%';pct.textContent='Loading... '+v+'%';}
   },200);
 })();
