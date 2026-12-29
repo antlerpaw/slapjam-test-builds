@@ -3609,6 +3609,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilTutorialInit',typeof debilTutorialInit==='function');
   ok('debil-debilModApiInit',typeof debilModApiInit==='function');
   ok('debil-debilReplayInit',typeof debilReplayInit==='function');
   ok('debil-debilMusicInit',typeof debilMusicInit==='function');
@@ -6091,6 +6092,141 @@ function debilModApiInit(){
  window.__DEBIL_MODAPI__=api;
 }
 debilModApiInit();
+
+
+/* ===== debil: tutorial campaign (Shift+T) =====
+   Twelve lessons in order, each observed from live play with a
+   plain instruction and a completion check. Progress persists;
+   lessons never block play, they just witness it. */
+const DEBIL_LESSONS=[
+ {id:'move',title:'Move',goal:1,
+  text:'Move with the stick or WASD. The saint only dies standing still.',
+  get:()=>Math.hypot(P.x,P.z-2.6)>.8?1:0},
+ {id:'slash',title:'Slash',goal:1,
+  text:'Tap slash (or J) near a soul. Kills feed your 10 second life.',
+  get:()=>kills},
+ {id:'feed-clock',title:'Feed the clock',goal:5,
+  text:'Kill five souls. Watch the life timer jump on every kill.',
+  get:()=>kills},
+ {id:'weave',title:'Weave',goal:1,
+  text:'Dodge (K) through a red telegraph at the last moment for a perfect weave.',
+  get:()=>perfects},
+ {id:'combo',title:'Combo',goal:6,
+  text:'Reach combo x6. Style rank starts paying attention at x3.',
+  get:()=>combo},
+ {id:'pickup',title:'Pickups',goal:1,
+  text:'Walk over a heart, clock or rose. Icons tell you what they do.',
+  get:()=>giftsGot},
+ {id:'key',title:'Keys',goal:1,
+  text:'Hold a boss key. Two keys open the boss door.',
+  get:()=>keys},
+ {id:'door',title:'Doors',goal:2,
+  text:'Clear a room and leave through a side door. Seen rooms fill the atlas (Shift+F9).',
+  get:()=>rooms.filter(r=>r.on&&r.seen).length},
+ {id:'essence',title:'Essence',goal:40,
+  text:'Hold 40 essence. Roulette (E) and shops turn it into power.',
+  get:()=>essence},
+ {id:'floor2',title:'Descend',goal:2,
+  text:'Reach floor 2. Deeper floors pay better and bite harder.',
+  get:()=>floorN},
+ {id:'elite',title:'Elite warden',goal:1,
+  text:'Bring down an elite warden. Weave the windup, punish after.',
+  get:()=>elitesDown},
+ {id:'style',title:'Style',goal:15,
+  text:'Reach combo x15 for S rank. The recap will grade you honestly.',
+  get:()=>combo},
+];
+function debilTutorialLoad(){
+ try{
+  const raw=localStorage.getItem('mega-debil-tutorial');
+  if(raw)return JSON.parse(raw);
+ }catch(e){}
+ return{done:{},peak:{}};
+}
+function debilTutorialInit(){
+ const store=debilTutorialLoad();
+ const save=()=>{
+  try{localStorage.setItem('mega-debil-tutorial',
+   JSON.stringify(store))}catch(e){}
+ };
+ const current=()=>DEBIL_LESSONS.find(l=>!store.done[l.id])||null;
+ const el=document.createElement('div');
+ el.id='debilLesson';
+ el.style.cssText=[
+  'position:fixed','left:50%','top:8px','transform:translateX(-50%)',
+  'z-index:94','max-width:90vw','background:rgba(10,9,8,.85)',
+  'border:1px solid rgba(201,162,39,.75)','color:#ece3d0',
+  'font-family:monospace','font-size:12px','line-height:1.6',
+  'padding:6px 11px','pointer-events:none','text-align:center',
+  'display:none',
+ ].join(';');
+ document.body.appendChild(el);
+ setInterval(()=>{
+  const lesson=current();
+  if(!lesson||state!=='play'){
+   el.style.display='none';return;
+  }
+  let v=0;try{v=lesson.get()}catch(e){}
+  if(v>(store.peak[lesson.id]||0)){
+   store.peak[lesson.id]=v;save();
+  }
+  if(v>=lesson.goal){
+   store.done[lesson.id]=new Date().toISOString();save();
+   debilToast('LESSON DONE · '+lesson.title.toUpperCase());
+   if(window.__DEBIL_ANNOUNCE__)
+    window.__DEBIL_ANNOUNCE__('Lesson complete: '+lesson.title);
+   return;
+  }
+  const idx=DEBIL_LESSONS.indexOf(lesson)+1;
+  el.textContent='LESSON '+idx+'/'+DEBIL_LESSONS.length+' · '+
+   lesson.title+' — '+lesson.text+
+   ' ('+Math.min(v,lesson.goal)+'/'+lesson.goal+')';
+  el.style.display='block';
+ },600);
+ addEventListener('keydown',e=>{
+  if(e.shiftKey&&e.key.toLowerCase()==='t'){
+   e.preventDefault();
+   debilTutorialPanel(store);
+  }
+ });
+ window.__DEBIL_TUTORIAL__={
+  get current(){const l=current();return l?l.id:null},
+  get done(){return Object.keys(store.done).length},
+  get total(){return DEBIL_LESSONS.length},
+ };
+}
+function debilTutorialPanel(store){
+ let panel=document.getElementById('debilTutorial');
+ if(panel){panel.remove();return}
+ panel=document.createElement('div');
+ panel.id='debilTutorial';
+ panel.style.cssText=[
+  'position:fixed','inset:8% 6%','z-index:124','overflow:auto',
+  'background:rgba(10,9,8,.97)','border:2px solid #c9a227',
+  'color:#ece3d0','font-family:monospace','padding:18px 20px',
+ ].join(';');
+ const doneCount=Object.keys(store.done).length;
+ const title=document.createElement('div');
+ title.textContent='TUTORIAL CAMPAIGN · '+doneCount+'/'+
+  DEBIL_LESSONS.length+' · SHIFT+T closes';
+ title.style.cssText='font-size:15px;letter-spacing:.14em;color:#c9a227;margin-bottom:12px';
+ panel.appendChild(title);
+ DEBIL_LESSONS.forEach((lesson,i)=>{
+  const done=!!store.done[lesson.id];
+  const row=document.createElement('div');
+  row.style.cssText=[
+   'padding:9px 11px','margin:6px 0','line-height:1.6',
+   'font-size:13px',
+   'background:'+(done?'rgba(201,162,39,.14)':'rgba(236,227,208,.05)'),
+   'border-left:3px solid '+(done?'#c9a227':'rgba(236,227,208,.4)'),
+  ].join(';');
+  row.textContent=(done?'✓ ':'· ')+(i+1)+'. '+lesson.title+' — '+
+   lesson.text+' (goal '+lesson.goal+')';
+  panel.appendChild(row);
+ });
+ document.body.appendChild(panel);
+}
+debilTutorialInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
