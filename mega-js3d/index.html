@@ -3226,6 +3226,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilBackupInit',typeof debilBackupInit==='function');
   ok('debil-debilQuestsInit',typeof debilQuestsInit==='function');
   ok('debil-debilAnnouncerInit',typeof debilAnnouncerInit==='function');
   ok('debil-debilDailyInit',typeof debilDailyInit==='function');
@@ -4359,6 +4360,72 @@ function debilQuestsInit(){
  };
 }
 debilQuestsInit();
+
+
+/* ===== debil: save backup / restore (Shift+F4 / Shift+F5) =====
+   Exports every mega-* and das3d-* localStorage key debil and the
+   game use, restores from a picked file after validation. The
+   player owns their saint; moving devices should not kill it. */
+const DEBIL_BACKUP_PREFIXES=['mega-','das3d-'];
+function debilBackupCollect(){
+ const out={};
+ for(let i=0;i<localStorage.length;i++){
+  const k=localStorage.key(i);
+  if(k&&DEBIL_BACKUP_PREFIXES.some(p=>k.startsWith(p)))
+   out[k]=localStorage.getItem(k);
+ }
+ return{game:'die-again-saint',exportedAt:new Date().toISOString(),keys:out};
+}
+function debilBackupExport(){
+ const data=debilBackupCollect();
+ const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(blob);
+ a.download='die-again-saint-save.json';
+ a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+ debilToast('SAVE EXPORTED · '+Object.keys(data.keys).length+' KEYS');
+}
+function debilBackupValidate(data){
+ if(!data||data.game!=='die-again-saint')return'not a saint save';
+ if(!data.keys||typeof data.keys!=='object')return'no keys object';
+ for(const k of Object.keys(data.keys)){
+  if(!DEBIL_BACKUP_PREFIXES.some(p=>k.startsWith(p)))
+   return'foreign key '+k;
+  if(typeof data.keys[k]!=='string')return'bad value for '+k;
+  if(data.keys[k].length>200000)return'oversized value for '+k;
+ }
+ return null;
+}
+function debilBackupImport(){
+ const input=document.createElement('input');
+ input.type='file';input.accept='application/json,.json';
+ input.onchange=()=>{
+  const file=input.files&&input.files[0];
+  if(!file)return;
+  file.text().then(text=>{
+   let data=null;
+   try{data=JSON.parse(text)}catch(e){}
+   const err=debilBackupValidate(data);
+   if(err){debilToast('RESTORE REFUSED · '+err.toUpperCase());return}
+   let n=0;
+   for(const k of Object.keys(data.keys)){
+    try{localStorage.setItem(k,data.keys[k]);n++}catch(e){}
+   }
+   debilToast('SAVE RESTORED · '+n+' KEYS · RELOADING');
+   setTimeout(()=>location.reload(),900);
+  });
+ };
+ input.click();
+}
+function debilBackupInit(){
+ addEventListener('keydown',e=>{
+  if(e.key==='F4'&&e.shiftKey){e.preventDefault();debilBackupExport()}
+  if(e.key==='F5'&&e.shiftKey){e.preventDefault();debilBackupImport()}
+ });
+ window.__DEBIL_BACKUP__={collect:debilBackupCollect,validate:debilBackupValidate};
+}
+debilBackupInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
