@@ -1849,7 +1849,8 @@ function hud(){x.clearRect(0,0,W,H);
  keyIcon(424,48,.88,keys>=2?'#ffd166':'rgba(255,255,255,.55)');
  x.font='900 31px system-ui,sans-serif';x.fillText(keys+'/2',468,64);
  roseIcon(526,46,.82);x.fillStyle='#ff8fab';x.textAlign='left';
- x.fillText(essence+SAVE.essenceBank,550,64);
+ x.font='900 15px system-ui,sans-serif';x.fillText('ROSE',550,36);
+ x.font='900 31px system-ui,sans-serif';x.fillText(essence+SAVE.essenceBank,550,64,130);
  /* debil slice: low-time readability - red vignette + kill hint under 3s */
  if(state==='play'&&life<=3){const vg=x.createRadialGradient(360,640,300,360,640,760);
   vg.addColorStop(0,'rgba(255,40,80,0)');vg.addColorStop(1,'rgba(255,40,80,.34)');
@@ -2302,6 +2303,14 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     ok('hud-kills-reset',kills===0&&drawn.some(a=>a[0]===0&&a[1]===157&&a[2]===980));
    }finally{x.fillText=oldFillText;skullIcon=oldSkull}}
   ok('hud-timer-colors',timerColor(10,10)==='#2ec4a6'&&timerColor(5,10)==='#ffd166'&&timerColor(2,10)==='#ff3344');
+  {const oldFillText=x.fillText,oldEssence=essence,oldBank=SAVE.essenceBank,drawn=[];
+   try{x.fillText=function(text,px,py,maxWidth){drawn.push([text,px,py,maxWidth])};
+    essence=12;SAVE.essenceBank=345;hud();
+    ok('hud-rose-label',drawn.some(a=>a[0]==='ROSE'&&a[1]===550&&a[2]===36));
+    ok('hud-rose-total',drawn.some(a=>a[0]===357&&a[1]===550&&a[2]===64&&a[3]===130));
+    drawn.length=0;essence=0;SAVE.essenceBank=0;hud();
+    ok('hud-rose-zero',drawn.some(a=>a[0]===0&&a[1]===550&&a[2]===64));
+   }finally{x.fillText=oldFillText;essence=oldEssence;SAVE.essenceBank=oldBank}}
   ok('hud-heartbeat',timerPulse(2,Math.PI/20)!==timerPulse(2,0)&&timerPulse(2.1,Math.PI/20)===28);
   ok('hud-elements',hud.toString().includes('bestLabel(best)')&&hud.toString().includes('timerPulse(life,t)')&&hud.toString().includes('if(combo>0'));
   /* sword+shield start: tools locked, then unlock */
