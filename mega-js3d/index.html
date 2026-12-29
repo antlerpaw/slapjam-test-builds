@@ -2175,7 +2175,7 @@ const autoPause=()=>{resetInputs();if(state==='play')paused=true};
 addEventListener('blur',autoPause);
 addEventListener('keydown',e=>{unlockAudio();const k=e.key.toLowerCase();keysDown[k]=true;if(e.repeat)return;
  if((k==='f'||k==='shift')&&state==='play')parryT=.24;
- if(k==='m')toggleMute();if(k==='p'&&state==='play')paused=!paused;if(paused)return;if(k==='j')slash();if(k==='k')dash();if(k==='l'||k===' ')jump();
+ if(k==='m')toggleMute();if((k==='p'||k==='escape')&&state==='play')paused=!paused;if(paused)return;if(k==='j')slash();if(k==='k')dash();if(k==='l'||k===' ')jump();
  if(k==='q'||k==='1')hookshot();if(k==='e'||k==='2')placeBomb();
  if(k==='r'||k==='3')throwBoom();if(k==='t'||k==='4')shootBow();
  if(state==='title'&&k==='h')state='how';
@@ -2472,6 +2472,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('debil-card-wrap',wrapLines('cat bites harder, faster',60,s=>s.length*10).every(l=>l.length*10<=60||!l.includes(' '))&&wrapLines('a b',99,s=>s.length).join(' ')==='a b');
   ok('debil-hero-beacon',heroOccluded(3.4)&&!heroOccluded(2.6)&&scene.toString().includes('heroOccluded(P.z)'));
   ok('debil-reduced-motion',shakeScale(true)<shakeScale(false)&&typeof REDUCED_MOTION==='boolean');
+  state='play';paused=false;window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));const escP=paused;window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));ok('debil-escape-pause',escP===true&&paused===false);
   ok('hud-clean',HUD.barH<=72&&HUD.mapCell<=22&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
  }catch(err){R.push('EXC:'+err.message)}
