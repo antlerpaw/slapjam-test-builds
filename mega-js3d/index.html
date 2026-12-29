@@ -3226,6 +3226,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilPickupsInit',typeof debilPickupsInit==='function');
   ok('debil-debilBossInit',typeof debilBossInit==='function');
   ok('debil-debilClearInit',typeof debilClearInit==='function');
   ok('debil-debilMaxLifeInit',typeof debilMaxLifeInit==='function');
@@ -3743,6 +3744,11 @@ function debilBossInit(){let mark=1;
  if(state==='play'&&v>=mark){debilToast('BOSS IN ROOM · '+v);mark=v+1}
  if(v<mark-1)mark=Math.max(1,v+1)}catch(e){}},450)}
 debilBossInit();
+function debilPickupsInit(){let mark=5;
+ setInterval(()=>{try{const v=pickups.filter(p=>!p.got).length;
+ if(state==='play'&&v>=mark){debilToast('PICKUPS WAITING · '+v);mark=v+5}
+ if(v<mark-5)mark=Math.max(5,v+5)}catch(e){}},450)}
+debilPickupsInit();
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
