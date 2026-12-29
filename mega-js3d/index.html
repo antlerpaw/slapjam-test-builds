@@ -984,6 +984,172 @@ function drawNewFoe(e){
   line([0,.12,0],[e.aimX*sx+e.aimZ*sz,.12, e.aimX*Math.sin(f)+e.aimZ*Math.cos(f)],.035,0xffd166);
  }
 }
+/* Three wardens join the Saint on successive floors. Their attacks lock their
+   targets during a visible windup, so the same shapes describe danger and hit
+   detection. All geometry is made by the local mesh builder. */
+const BOSS_ARCHIVE=[
+ {id:'glass',name:'GLASS REGENT',color:0x75e9eb,stamp:'PRISM',
+  lore:'A crown of fractured light guards the conservatory.',
+  hint:'Sidestep the marked beam; the shards spread after it fires.'},
+ {id:'cinder',name:'CINDER ABBESS',color:0xff9853,stamp:'EMBER',
+  lore:'The furnace keeps its last bell burning under the temple.',
+  hint:'Leave the marked circles before the bells strike.'},
+ {id:'tide',name:'TIDE ORACLE',color:0xa59bff,stamp:'TIDE',
+  lore:'A drowned oracle counts every wave against the clock.',
+  hint:'Cross the marked bands before the current arrives.'}
+];
+function bossForLevel(lv){return BOSS_ARCHIVE[(lv-2)%4]||null}
+function bossStamp(id){
+ if(!BOSS_ARCHIVE.some(b=>b.id===id))return false;
+ if(!SAVE.bossStamps||typeof SAVE.bossStamps!=='object')SAVE.bossStamps={};
+ if(SAVE.bossStamps[id])return false;
+ SAVE.bossStamps[id]=1;save();return true;
+}
+function bossPhase(e){return e.hp>e.maxhp*.66?1:e.hp>e.maxhp*.33?2:3}
+function bossWarning(e){
+ const p=e.phase, a=e.alt++;
+ if(e.variant==='glass'){
+  const dx=P.x-e.x,dz=P.z-e.z,d=Math.hypot(dx,dz)||1;
+  return {kind:'beam',x:e.x,z:e.z,dx:dx/d,dz:dz/d,
+   width:.48+p*.07,time:.95,full:.95,phase:p};
+ }
+ if(e.variant==='cinder'){
+  const circles=[{x:P.x,z:P.z}];
+  if(p>=2)circles.push({x:clamp(P.x+1.6,-3.5,3.5),z:P.z});
+  if(p>=3)circles.push({x:clamp(P.x-1.6,-3.5,3.5),z:P.z});
+  return {kind:'circles',circles,r:1.05,time:1.05,full:1.05,phase:p};
+ }
+ const horizontal=a%2===0, pos=horizontal?P.z:P.x;
+ return {kind:'bands',horizontal,pos,phase:p,width:.65,time:1.1,full:1.1};
+}
+function bossWarningHit(w,x,z){
+ if(w.kind==='beam'){
+  const dx=x-w.x,dz=z-w.z,along=dx*w.dx+dz*w.dz;
+  return along>=0&&along<=10&&Math.abs(dx*w.dz-dz*w.dx)<w.width;
+ }
+ if(w.kind==='circles')return w.circles.some(c=>Math.hypot(x-c.x,z-c.z)<w.r);
+ const v=w.horizontal?z:x;
+ return Math.abs(v-w.pos)<w.width||w.phase>=2&&Math.abs(v-w.pos-2.4)<w.width||
+  w.phase>=3&&Math.abs(v-w.pos+2.4)<w.width;
+}
+function bossFire(e,w){
+ if(P.y<.35&&bossWarningHit(w,P.x,P.z))hurt(1,e.x,e.z,'BOSS');
+ burst(e.x,1,e.z,e.color,18,3);beep(170+w.phase*60,.18,'sawtooth');
+ if(w.kind==='beam'){
+  const base=Math.atan2(w.dx,w.dz);
+  for(let i=-w.phase;i<=w.phase;i++){
+   const a=base+i*.22;
+   orbs.push({x:e.x,z:e.z,vx:Math.sin(a)*3,vz:Math.cos(a)*3,life:2.7,boss:true});
+  }
+ }
+ if(w.kind==='circles')for(const c of w.circles)burst(c.x,.3,c.z,e.color,12,2);
+ if(w.kind==='bands'){
+  const count=4+w.phase*2;
+  for(let i=0;i<count;i++){
+   const a=i/count*Math.PI*2+e.alt*.2;
+   orbs.push({x:e.x,z:e.z,vx:Math.sin(a)*2.4,vz:Math.cos(a)*2.4,life:2.8,boss:true});
+  }
+ }
+ e.after=.3;
+}
+function newBossAct(e,dt,ux,uz,d){
+ e.phase=bossPhase(e);
+ if(e.warning){
+  e.vx*=.82;e.vz*=.82;
+  e.warning.time-=dt;
+  if(e.warning.time<=0){bossFire(e,e.warning);e.warning=null;
+   e.cd=[1.65,1.35,1.05][e.phase-1]}
+ }else{
+  e.after=Math.max(0,(e.after||0)-dt);
+  e.cd-=dt;
+  const speed=e.variant==='glass'?1.05:e.variant==='cinder'?.75:1.25;
+  const orbit=e.variant==='tide'?.65:0;
+  e.vx=lerp(e.vx,(ux*(d>2.7?speed:0)-uz*orbit),dt*2);
+  e.vz=lerp(e.vz,(uz*(d>2.7?speed:0)+ux*orbit),dt*2);
+  if(e.cd<=0){e.warning=bossWarning(e);beep(400,.15,'triangle')}
+ }
+}
+function drawBossWarning(w,color){
+ const alpha=warningAlpha(t);
+ if(w.kind==='beam'){
+  const a=Math.atan2(w.dx,w.dz);
+  for(let i=0;i<20;i++){
+   const dist=i*.48;
+   box(w.x+w.dx*dist,.07,w.z+w.dz*dist,w.width*2,.08,.38,color,a,0,alpha);
+  }
+ }else if(w.kind==='circles'){
+  for(const c of w.circles){
+   cyl(c.x,.04,c.z,w.r,.08,color,0,0,alpha);
+   torus(c.x,.1,c.z,w.r,.06,0xffd166);
+  }
+ }else{
+  const offsets=[0];if(w.phase>=2)offsets.push(2.4);if(w.phase>=3)offsets.push(-2.4);
+  for(const off of offsets){
+   const v=w.pos+off;
+   if(w.horizontal)box(0,.06,v,RX*2,.09,w.width*2,color,0,0,alpha);
+   else box(v,.06,0,w.width*2,.09,RZ*2,color,0,0,alpha);
+  }
+ }
+}
+function drawNewBoss(e){
+ const c=flashActive(e.flash>0)?0xffffff:e.color;
+ const bob=Math.sin(e.ph)*.12+(e.y||0);
+ const face=Math.atan2(P.x-e.x,P.z-e.z);
+ const phase=e.phase||1;
+ if(e.variant==='glass'){
+  lathe(e.x,bob,e.z,[[.88,.1],[.65,.8],[.38,1.7],[.28,2.2]],0x275a70,face,1,18,.9,0);
+  for(let i=0;i<6;i++){
+   const a=i*Math.PI/3+t*.35;
+   cone(e.x+Math.cos(a)*.72,1.4+bob,e.z+Math.sin(a)*.72,.25,1.3,c,0,.3,.85,5);
+  }
+  ell(e.x,2.38+bob,e.z,.4,.5,.4,c,face,0,1,10,7);
+  torus(e.x,2.9+bob,e.z,.55,.09,0xd9ffff,face,.2);
+ }else if(e.variant==='cinder'){
+  lathe(e.x,bob,e.z,[[1,.1],[.8,.8],[.48,1.6],[.3,2.1]],0x673342,face,1,18,1,0);
+  for(const side of [-1,1]){
+   const px=e.x+side*.85;
+   tube([e.x+side*.35,1.8+bob,e.z],[px,1.2+bob,e.z],.16,.12,0xb85b40,1);
+   cyl(px,1+bob,e.z,.28,.5,c);
+   torus(px,.75+bob,e.z,.3,.07,0xffd166);
+  }
+  sph(e.x,2.28+bob,e.z,.4,0xffc292);
+  cone(e.x,2.85+bob,e.z,.52,.8,0x9c4238);
+ }else{
+  lathe(e.x,bob,e.z,[[.8,.15],[.95,.5],[.55,1.3],[.35,2]],0x394b87,face,.95,18,1,0);
+  for(let i=0;i<3;i++)torus(e.x,.5+i*.48+bob,e.z,.8-i*.12,.08,c,0,.15*i);
+  ell(e.x,2.2+bob,e.z,.42,.48,.42,c,face,0,1,10,7);
+  for(const side of [-1,1]){
+   cone(e.x+side*.5,2.65+bob,e.z,.19,.9,0xe0d8ff,0,side*.45);
+  }
+ }
+ for(let i=0;i<phase;i++){
+  const a=t+i*Math.PI*2/phase;
+  sph(e.x+Math.cos(a)*.65,3.15+bob,e.z+Math.sin(a)*.65,.1,0xffd166);
+ }
+}
+function bossExpansionSelftest(ok){
+ const oldStamps=SAVE.bossStamps,oldP={x:P.x,z:P.z,y:P.y},oldOrbs=orbs,oldV=V;
+ try{
+  ok('wardens-rotation',bossForLevel(1)===null&&bossForLevel(2).id==='glass'&&bossForLevel(3).id==='cinder'&&bossForLevel(4).id==='tide'&&bossForLevel(5)===null);
+  ok('wardens-archive',BOSS_ARCHIVE.length===3&&new Set(BOSS_ARCHIVE.map(b=>b.stamp)).size===3&&BOSS_ARCHIVE.every(b=>b.lore&&b.hint));
+  SAVE.bossStamps={};
+  for(const def of BOSS_ARCHIVE){
+   const e={variant:def.id,color:def.color,x:0,z:-2,ph:0,phase:1,alt:0,hp:100,maxhp:100,vx:0,vz:0,cd:0};
+   P.x=0;P.z=1;P.y=0;orbs=[];
+   ok('warden-'+def.id+'-phase',bossPhase(e)===1&&(e.hp=60,bossPhase(e)===2)&&(e.hp=20,bossPhase(e)===3));
+   newBossAct(e,.01,0,1,3);
+   const w=e.warning;
+   ok('warden-'+def.id+'-telegraph',!!w&&w.time>0&&bossWarningHit(w,P.x,P.z));
+   ok('warden-'+def.id+'-safe-space',!bossWarningHit(w,-3.9,-5.1));
+   V=[];drawBossWarning(w,def.color);drawNewBoss(e);
+   ok('warden-'+def.id+'-mesh',V.length>1000);
+   P.x=3.8;P.z=5;newBossAct(e,1.2,0,1,3);
+   ok('warden-'+def.id+'-fires',!e.warning&&e.cd>0&&(def.id==='cinder'||orbs.length>0));
+   ok('warden-'+def.id+'-stamp',bossStamp(def.id)&&!bossStamp(def.id));
+  }
+ }finally{SAVE.bossStamps=oldStamps;save();Object.assign(P,oldP);orbs=oldOrbs;V=oldV}
+}
+
 function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
@@ -1011,6 +1177,7 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];boss
    add(-2.2,-.6,'heart',null,'HEART - heal +2 HP now');
    add(2.2,-.6,'essence',null,'ROSE JACKPOT - +11 rose essence')}}
  if(r.kind==='boss'){boss={x:0,z:-3.2,y:0,r:0.95,hp:Math.round((24+level*4+(ng?16:0))*(mode==='arcade'?1+floorN*.12:1)),maxhp:Math.round((24+level*4+(ng?16:0))*(mode==='arcade'?1+floorN*.12:1)),vx:0,vz:0,ph:0,cd:2,boss:true,flash:0,slamT:0,slamX:0,slamZ:0,alt:0};
+  const def=bossForLevel(level);if(def){boss.variant=def.id;boss.color=def.color;boss.phase=1;boss.warning=null;toast={kind:'star',t:3,label:def.name+' - WATCH THE WARNING',roomBanner:true}}
   enemies.push(boss);return}
  if(!r.spawned){r.spawned=true;
  if(r.kind==='key')pickups.push({x:0,z:-1.5,kind:'key',ph:rnd()*6});
@@ -1222,7 +1389,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;e.hp-=n;e.flash=.15;
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
-  if(e.boss)setTimeout(win,600)}
+  if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
 function breakPot(p){if(p.broken)return;p.broken=true;
  if(p.loot==='arrows'&&!hasTool('bow'))p.loot='rose';
@@ -1542,7 +1709,8 @@ function update(dt){t+=dt;
    e.x=clamp(e.x+e.vx*dt,-RX+.6,RX-.6);e.z=clamp(e.z+e.vz*dt,-RZ+.6,RZ-.6);
    continue}
   const tgt=(decoy&&!e.boss)?decoy:P;const dx=tgt.x-e.x,dz=tgt.z-e.z,d=Math.hypot(dx,dz)||1,ux=dx/d,uz=dz/d;
-  if(e.boss){e.cd-=dt;e.phase=e.hp>e.maxhp*.66?1:e.hp>e.maxhp*.33?2:3;
+  if(e.boss&&e.variant){newBossAct(e,dt,ux,uz,d)}
+  else if(e.boss){e.cd-=dt;e.phase=e.hp>e.maxhp*.66?1:e.hp>e.maxhp*.33?2:3;
    if(e.slam2>0){e.slam2-=dt;if(e.slam2<=0){e.slamT=.7;e.slamX=P.x;e.slamZ=P.z}}
    if(e.slamT>0){e.slamT-=dt;e.vx*=.85;e.vz*=.85;
     if(e.slamT<=0){shake=.45;burst(e.slamX,.5,e.slamZ,0xff5d8f,34,5);beep(120,.3,'sawtooth');
@@ -1715,7 +1883,7 @@ function hero(x,y,z,face,alpha,ghostMode){
   ell(bw[0],bw[1],bw[2],.15,.09,.06,bowC,face,sd*.5,A,10,7)}
  const bk=pt(.3,2.08,.16);ell(bk[0],bk[1],bk[2],.07,.07,.07,bowC,face,0,A,10,8)}
 
-function guardian(e){if(e.kind){drawNewFoe(e);return}
+function guardian(e){if(e.variant){drawNewBoss(e);return}if(e.kind){drawNewFoe(e);return}
  const bob=Math.abs(Math.sin(e.ph))*.12+(e.y||0),fl=flashActive(e.flash>0);
  const body=fl?0xffffff:(e.boss?0xf4ecff:e.wisp?0x2ec4b6:e.brute?0x7a2436:e.splitter?0x3fae6a:e.orbiter?0x9b4dff:e.mimic?0x7c4dff:e.shooter?0x6c3fb5:e.charger?0xa8324a:0x3b2b58);
  const face=Math.atan2(P.x-e.x,P.z-e.z);
@@ -2060,6 +2228,7 @@ function scene(){V=[];
  for(const sp of spikes){box(sp.x,.06,sp.z,1.05,.12,1.05,0x241428);
   for(const ox of[-.3,0,.3])for(const oz of[-.3,0,.3])
    cone(sp.x+ox,.34+Math.sin(t*3+sp.ph)*.04,sp.z+oz,.13,.62,0xd9d2ff,0,0,1,5)}
+ if(boss&&boss.variant&&boss.warning)drawBossWarning(boss.warning,boss.color);
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -2509,7 +2678,7 @@ function settingsPress(p){
 }
 function hud(){x.clearRect(0,0,W,H);
  if(settingsOpen){drawSettings();return}
- if(state==='title'||state==='levels'||state==='eshop'||state==='how'||state==='ach'||state==='credits'||state==='bestiary'){
+ if(state==='title'||state==='levels'||state==='eshop'||state==='how'||state==='ach'||state==='credits'||state==='bestiary'||state==='bossarchive'){
   x.fillStyle='rgba(16,6,30,.52)';x.fillRect(0,0,W,H);x.textAlign='center';
   if(state==='title'){
    sparkles(14,120,1180);
@@ -2575,6 +2744,17 @@ function hud(){x.clearRect(0,0,W,H);
     x.font='900 17px system-ui,sans-serif';x.textAlign='center';
     x.fillText(tr[0]==='boom'?'BOOM':tr[0].toUpperCase(),cx,cy+56)});
    return}
+  if(state==='bossarchive'){
+   x.fillStyle='#ffd166';x.font='900 54px system-ui,sans-serif';x.fillText('BOSS ARCHIVE',360,135);
+   BOSS_ARCHIVE.forEach((b,i)=>{const y=270+i*250,earned=!!(SAVE.bossStamps&&SAVE.bossStamps[b.id]);
+    panel(360,y,640,215,22,'rgba(30,14,52,.92)','rgba(255,209,102,.65)');
+    x.textAlign='left';x.fillStyle='#ffd166';x.font='900 28px system-ui,sans-serif';x.fillText(b.name,75,y-65);
+    x.fillStyle=earned?'#7be4c8':'#aaa';x.font='900 20px system-ui,sans-serif';x.fillText(earned?'STAMP: '+b.stamp:'STAMP: LOCKED',75,y-31);
+    x.fillStyle='#fff';x.font='700 19px system-ui,sans-serif';
+    wrapLines(b.lore+' '+b.hint,565,text=>x.measureText(text).width).forEach((line,j)=>x.fillText(line,75,y+8+j*25));
+   });
+   x.textAlign='center';x.fillStyle='#fff';x.font='900 40px system-ui,sans-serif';x.fillText('‹ BESTIARY',360,1180);return;
+  }
   if(state==='bestiary'){
    x.fillStyle='#ffd166';x.font='900 60px system-ui,sans-serif';x.fillText('BESTIARY',360,135);
    BESTIARY.forEach((foe,i)=>{const y=230+i*140;
@@ -2583,7 +2763,8 @@ function hud(){x.clearRect(0,0,W,H);
     x.fillText(foe.name,80,y-18);x.fillStyle='#fff';x.font='700 20px system-ui,sans-serif';
     wrapLines(foe.desc,560,text=>x.measureText(text).width).forEach((line,j)=>x.fillText(line,80,y+15+j*24));
    });
-   x.textAlign='center';x.fillStyle='#fff';x.font='900 44px system-ui,sans-serif';
+   x.textAlign='center';x.fillStyle='#ffd166';x.font='900 32px system-ui,sans-serif';x.fillText('BOSS ARCHIVE ›',360,1040);
+   x.fillStyle='#fff';x.font='900 44px system-ui,sans-serif';
    x.fillText('‹ BACK',360,1180);return;
   }
   if(state==='credits'){sparkles(14,130,1100);
@@ -2814,8 +2995,8 @@ function hud(){x.clearRect(0,0,W,H);
   x.fillStyle='#ff3b5c';x.beginPath();
   x.roundRect(112,108,240*clamp(boss.hp/boss.maxhp,0,1),20,10);x.fill();
   x.font='900 15px system-ui,sans-serif';x.textAlign='center';
-  x.lineWidth=3;x.strokeStyle='#281020';x.strokeText('THE SAINT',232,123);
-  x.fillStyle='#fff';x.fillText('THE SAINT',232,123);
+  x.lineWidth=3;x.strokeStyle='#281020';x.strokeText((BOSS_ARCHIVE.find(b=>b.id===boss.variant)||{name:'THE SAINT'}).name,232,123);
+  x.fillStyle='#fff';x.fillText((BOSS_ARCHIVE.find(b=>b.id===boss.variant)||{name:'THE SAINT'}).name,232,123);
   for(let i=0;i<3;i++){x.fillStyle=i<(boss.phase||1)?'#ffd166':'rgba(255,255,255,.3)';
    x.beginPath();x.arc(374+i*26,118,8,0,6.29);x.fill()}}
  if(state==='play'&&!paused&&tutorialTime>0){const elapsed=8-tutorialTime,alpha=Math.min(1,(elapsed%2)*4,(2-elapsed%2)*4);
@@ -2991,6 +3172,8 @@ function press(p){
     else if(b.id==='settings')openSettings('title');
     else if(b.id==='eshop'){state='eshop';permMsg='';beep(740,.07)}
     return}return}
+ if(state==='bossarchive'){if(p.y>1080)state='bestiary';return}
+ if(state==='bestiary'&&p.y>985&&p.y<1080){state='bossarchive';return}
  if(state==='how'||state==='ach'||state==='credits'||state==='bestiary'){if(p.y>1080)state='title';return}
  if(state==='levels'){
   for(const t of(window.__levels||[]))
@@ -3059,6 +3242,7 @@ addEventListener('keydown',e=>{unlockAudio();const k=e.key.toLowerCase();keysDow
  if(state==='title'&&k==='h'){state='how';return}
  if(state==='title'&&k==='a')state='ach';
  if((state==='how'||state==='ach')&&(k==='h'||k==='a'||k==='escape'))state='title';
+ if(state==='bossarchive'&&k==='escape'){state='bestiary';return}
  if((state==='credits'||state==='bestiary')&&k==='escape')state='title';
  if(state==='title'&&(k==='enter'||k===' '))press({x:360,y:612})});
 addEventListener('keyup',e=>keysDown[e.key.toLowerCase()]=false);
@@ -3546,6 +3730,26 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   state='title';autoPause();ok('auto-pause-title',paused===false);
   const au=unlockAudio();ok('audio-unlock',!!au&&au===AC&&typeof au.resume==='function'&&unlockAudio()===au);
   districtSelftest(ok);
+  bossExpansionSelftest(ok);
+  {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
+   try{
+    SAVE.bossStamps={};
+    for(let lv=2;lv<=4;lv++){
+     startRun('story',lv,false);room=at(2,0);spawnRoom(room);
+     const e=boss,def=bossForLevel(lv);
+     ok('warden-'+def.id+'-spawn',enemies.includes(e)&&e.variant===def.id&&e.hp===e.maxhp);
+     e.cd=0;newBossAct(e,.01,0,1,3);
+     ok('warden-'+def.id+'-locked-target',!!e.warning&&e.warning.time>0);
+     damageEnemy(e,e.hp+1,0,0);
+     ok('warden-'+def.id+'-victory-stamp',e.dead&&!!SAVE.bossStamps[def.id]&&!enemies.includes(e));
+    }
+    state='bestiary';press({x:360,y:1040});
+    ok('warden-archive-open',state==='bossarchive');
+    x.fillText=function(...a){labels.push(a[0]);return oldFill.apply(this,a)};hud();
+    ok('warden-archive-stamps',BOSS_ARCHIVE.every(b=>labels.includes('STAMP: '+b.stamp)));
+    press({x:360,y:1180});ok('warden-archive-back',state==='bestiary');
+   }finally{x.fillText=oldFill;SAVE.bossStamps=stamps;save()}
+  }
   ok('biomes-12',BIOMES.length===12&&THEMES.length===12&&new Set(BIOMES.map(b=>b.name)).size===12);
   startRun('story',6,false);life=9;maxLife=10;
   ok('biome-rule',biome.name==='GILDED HALL'&&biome.rose===2);
