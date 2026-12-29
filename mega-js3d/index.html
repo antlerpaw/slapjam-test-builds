@@ -3226,6 +3226,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilMaxLifeInit',typeof debilMaxLifeInit==='function');
   ok('debil-debilScoreInit',typeof debilScoreInit==='function');
   ok('debil-debilShieldInit',typeof debilShieldInit==='function');
   ok('debil-debilMinutesInit',typeof debilMinutesInit==='function');
@@ -3725,6 +3726,11 @@ function debilScoreInit(){let mark=5000;
  if(state==='play'&&v>=mark){debilToast('SCORE · '+v);mark=v+5000}
  if(v<mark-5000)mark=Math.max(5000,v+5000)}catch(e){}},450)}
 debilScoreInit();
+function debilMaxLifeInit(){let mark=1;
+ setInterval(()=>{try{const v=maxLife;
+ if(state==='play'&&v>=mark){debilToast('MAX LIFE · '+v);mark=v+1}
+ if(v<mark-1)mark=Math.max(1,v+1)}catch(e){}},450)}
+debilMaxLifeInit();
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
