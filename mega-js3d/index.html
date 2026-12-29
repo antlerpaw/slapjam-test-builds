@@ -779,6 +779,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  for(const p of room.props.pots){const dx=p.x-P.x,dz=p.z-P.z,d=Math.hypot(dx,dz);
   if(d<2.2&&(dx*fx+dz*fz)/(d||1)>0.2)breakPot(p)}
  checkClear()}
+function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
 function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1));
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34);
@@ -2091,7 +2092,7 @@ function hud(){x.clearRect(0,0,W,H);
    b.id==='shield'&&blocking?'#fff':'rgba(255,255,255,.42)';
   x.lineWidth=b.id==='slash'?3:2;x.stroke();
   if(cd>0){x.strokeStyle='rgba(255,209,102,.9)';x.lineWidth=4;x.lineCap='round';
-   x.beginPath();x.arc(b.x,b.y,b.r-4,-1.57,-1.57+(b.id==='dash'?dashProgress():clamp(1-cd/.8,0,1))*6.283);x.stroke()}
+   x.beginPath();x.arc(b.x,b.y,b.r-4,-1.57,-1.57+(b.id==='slash'?slashProgress():b.id==='dash'?dashProgress():clamp(1-cd/.8,0,1))*6.283);x.stroke()}
   const is=b.r/58;
   x.save();if(dim)x.globalAlpha=.45;
   if(b.id==='slash')swordIcon(b.x,b.y,1.12);
@@ -2469,11 +2470,17 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   slashCd=0;slash();const ch1=chain;slashCd=0;slash();slashCd=0;
   const hpBeforeHeavy=enemies[0].hp;slash();
   ok('chain-heavy',ch1===1&&chain===3&&slashKind===3&&hpBeforeHeavy-enemies[0].hp>=3);
+  {ok('slash-ring-heavy-start',slashProgress()===0);slashCd=.26;ok('slash-ring-heavy-half',Math.abs(slashProgress()-.5)<1e-9);
+   slashKind=1;slashCd=.26;ok('slash-ring-light-start',slashProgress()===0);slashCd=.13;ok('slash-ring-light-half',Math.abs(slashProgress()-.5)<1e-9);
+   slashCd=0;ok('slash-ring-ready',slashProgress()===1);
+   const oldArc=x.arc,arcs=[];try{x.arc=function(...args){arcs.push(args);return oldArc.apply(this,args)};slashCd=.13;hud();
+    const b=CORE_BTNS.find(b=>b.id==='slash');ok('slash-ring-hud',arcs.some(a=>a[0]===b.x&&a[1]===b.y&&a[2]===b.r-4&&Math.abs(a[4]-(-1.57+Math.PI))<.001));
+   }finally{x.arc=oldArc;slashCd=0}}
   ok('style-rank',combo>=3&&['C','B','A','S','SS','SSS'].includes(styleRank()));
   const jug0=juggles;P.y=1;P.vy=0;slashCd=0;chainT=0;slash();
   ok('air-juggle',juggles>jug0&&enemies[0].y>0&&enemies[0].vy>0&&P.vy>0);
   P.y=0;slashCd=.4;dashCd=0;const can0=cancels;dash();
-  ok('dash-cancel',cancels===can0+1&&slashCd===0);
+  ok('dash-cancel',cancels===can0+1&&slashCd===0&&slashProgress()===1);
   {const duration=dashCdDuration;ok('dash-ring-start',duration>0&&dashProgress()===0);
    dashCd=duration/2;ok('dash-ring-half',Math.abs(dashProgress()-.5)<1e-9);
    dashCd=0;ok('dash-ring-ready',dashProgress()===1);
