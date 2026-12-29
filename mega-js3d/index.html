@@ -2039,6 +2039,7 @@ function hud(){x.clearRect(0,0,W,H);
   x.beginPath();x.arc(54,972,29,0,6.29);x.fill();
   x.strokeStyle='rgba(255,255,255,.4)';x.lineWidth=2;x.stroke();
   x.fillStyle='rgba(255,255,255,.9)';x.fillRect(45,958,6,28);x.fillRect(57,958,6,28);
+  x.font='900 18px system-ui,sans-serif';x.textAlign='center';x.fillText('PAUSE',54,1021);x.textAlign='left';
   window.__pauseBtn={cx:54,cy:972}}
  /* joystick + ONE clean button cluster: dark glass discs, icon only.
     Sword is the single pink accent; shield tints only while blocking;
@@ -2084,6 +2085,8 @@ function hud(){x.clearRect(0,0,W,H);
 /* ---------- input ---------- */
 function pos(e){const r=hc.getBoundingClientRect();
  return{x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H}}
+function pauseHit(p){return Math.hypot(p.x-54,p.y-972)<44||
+ (p.x>=18&&p.x<=90&&p.y>=1003&&p.y<=1028)}
 function press(p){
  if(paused){for(const b of(window.__pause||[]))
    if(Math.abs(p.x-b.cx)<200&&Math.abs(p.y-b.cy)<64){
@@ -2138,7 +2141,7 @@ function press(p){
   else if(b.id==='bomb')placeBomb();else if(b.id==='boom')throwBoom();
   else if(b.id==='bow')shootBow();return}}
 hc.addEventListener('pointerdown',e=>{unlockAudio();e.preventDefault();try{hc.setPointerCapture(e.pointerId)}catch(_){}const p=pos(e);
- if(state==='play'&&!paused&&Math.hypot(p.x-54,p.y-972)<44){paused=true;return}
+ if(state==='play'&&!paused&&pauseHit(p)){paused=true;return}
  const sb=visibleBtns().find(b=>b.id==='shield');
  if(state==='play'&&!paused&&Math.hypot(p.x-sb.x,p.y-sb.y)<sb.r+14){
   blockHeld=true;shieldPtr=e.pointerId;parryT=.24}
@@ -2366,6 +2369,10 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('pointercapture-endjoy',!joy.on&&joy.dx===0&&!blockHeld&&shieldPtr===-1&&typeof hc.setPointerCapture==='function');
   keysDown.w=true;keysDown.f=true;joy.on=true;joy.dx=1;blockHeld=true;shieldPtr=88;resetInputs();
   ok('input-reset',!keysDown.w&&!keysDown.f&&!joy.on&&joy.dx===0&&!blockHeld&&shieldPtr===-1);
+  state='play';paused=false;hud();
+  ok('pause-affordance',window.__pauseBtn.cx===54&&pauseHit({x:54,y:972})&&
+   pauseHit({x:54,y:1020})&&!pauseHit({x:120,y:1020}));
+  paused=true;hud();press({x:360,y:580});ok('pause-resume',!paused);
   state='play';paused=false;keysDown.w=true;autoPause();
   ok('auto-pause',paused===true&&!keysDown.w);paused=false;
   state='title';autoPause();ok('auto-pause-title',paused===false);
