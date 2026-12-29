@@ -247,6 +247,8 @@ function timerColor(value,maximum){const ratio=clamp(value/maximum,0,1);return r
 function timerPulse(value,time){return value<=2?28+Math.sin(time*10)*2.5:28}
 function comboHudY(isBoss,fever){return isBoss?176:fever>0?154:126} /* combo pill never sits on fever/boss bars */
 function heroOccluded(z){return z>3.05} /* south wall + camera hide the hero past here */
+const REDUCED_MOTION=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+function shakeScale(reduced){return reduced?.2:1}
 function save(){try{localStorage.setItem('das3d-save-v2',JSON.stringify(SAVE))}catch(e){}}
 SAVE.owned=SAVE.owned||{};SAVE.stock=SAVE.stock||{};
 SAVE.perm=Object.assign({speed:0,slash:0,heart:0,shield:0,magnet:0,clock:0,combo:0,essence:0,dash:0,mochi:0,ghost:0,luck:0,armor:0,thorns:0},SAVE.perm||{});
@@ -1545,7 +1547,7 @@ function scene(){V=[];
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
- const shx=shake?(rnd()-.5)*shake*.7:0,shy=shake?(rnd()-.5)*shake*.5:0;
+ const shs=shakeScale(REDUCED_MOTION),shx=shake?(rnd()-.5)*shake*.7*shs:0,shy=shake?(rnd()-.5)*shake*.5*shs:0;
  const cam=[P.x*.34+shx,12.4+shy,P.z*.22+10.9];
  const look=[P.x*.5,0,P.z*.42-2.1];
  gl.uniformMatrix4fv(uM,false,mvp(cam,look));gl.uniform1f(uT,performance.now()/1000);gl.uniform3f(uCam,cam[0],cam[1],cam[2]);gl.uniform3f(uHero,P.x,P.y,P.z);
@@ -2456,6 +2458,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('debil-combo-no-overlap',comboHudY(false,0)===126&&comboHudY(false,3)>140&&comboHudY(true,3)>comboHudY(false,3));
   ok('debil-card-wrap',wrapLines('cat bites harder, faster',60,s=>s.length*10).every(l=>l.length*10<=60||!l.includes(' '))&&wrapLines('a b',99,s=>s.length).join(' ')==='a b');
   ok('debil-hero-beacon',heroOccluded(3.4)&&!heroOccluded(2.6)&&scene.toString().includes('heroOccluded(P.z)'));
+  ok('debil-reduced-motion',shakeScale(true)<shakeScale(false)&&typeof REDUCED_MOTION==='boolean');
   ok('hud-clean',HUD.barH<=72&&HUD.mapCell<=22&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
  }catch(err){R.push('EXC:'+err.message)}
