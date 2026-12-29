@@ -1584,7 +1584,7 @@ function press(p){
   else if(b.id==='jump')jump();else if(b.id==='hook')hookshot();
   else if(b.id==='bomb')placeBomb();else if(b.id==='boom')throwBoom();
   else if(b.id==='bow')shootBow();return}}
-hc.addEventListener('pointerdown',e=>{e.preventDefault();const p=pos(e);
+hc.addEventListener('pointerdown',e=>{e.preventDefault();try{hc.setPointerCapture(e.pointerId)}catch(_){}const p=pos(e);
  if(state==='play'&&!paused&&Math.hypot(p.x-54,p.y-972)<44){paused=true;return}
  const sb=visibleBtns().find(b=>b.id==='shield');
  if(state==='play'&&!paused&&Math.hypot(p.x-sb.x,p.y-sb.y)<sb.r+14){
@@ -1598,7 +1598,7 @@ hc.addEventListener('pointermove',e=>{if(!joy.on||e.pointerId!==joy.id)return;
 const endJoy=e=>{if(e.pointerId===shieldPtr){blockHeld=false;shieldPtr=-1}
  if(e.pointerId===joy.id){joy.on=false;joy.dx=0;joy.dy=0;
  joy.ox=138;joy.oy=1112}};
-hc.addEventListener('pointerup',endJoy);hc.addEventListener('pointercancel',endJoy);
+hc.addEventListener('pointerup',endJoy);hc.addEventListener('pointercancel',endJoy);hc.addEventListener('lostpointercapture',endJoy);
 addEventListener('keydown',e=>{const k=e.key.toLowerCase();keysDown[k]=true;
  if(k==='m')muted=!muted;if(k==='p'&&state==='play')paused=!paused;if(paused)return;if(k==='j')slash();if(k==='k')dash();if(k==='l'||k===' ')jump();
  if(k==='q'||k==='1')hookshot();if(k==='e'||k==='2')placeBomb();
@@ -1726,6 +1726,8 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   for(const tk of TOOL_ORDER)SAVE.tools[tk]=1;
   const vb=visibleBtns();
   ok('buttons-clean-tools',vb.length===8&&vb.filter(b=>TOOL_ORDER.includes(b.id)).every(b=>b.r===35&&b.y===936));
+  joy.on=true;joy.id=77;joy.dx=1;shieldPtr=77;blockHeld=true;endJoy({pointerId:77});
+  ok('pointercapture-endjoy',!joy.on&&joy.dx===0&&!blockHeld&&shieldPtr===-1&&typeof hc.setPointerCapture==='function');
  }catch(err){R.push('EXC:'+err.message)}
  document.title='TEST '+R.join(' ');
  const dv=document.createElement('div');dv.id='testout';
