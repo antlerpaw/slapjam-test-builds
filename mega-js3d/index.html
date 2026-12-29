@@ -2689,6 +2689,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    tr.props.obstacles.forEach(o=>kinds42.add(o.kind))}
   ok('rooms-42-types',rooms42&&kinds42.size>=25);
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilToast',typeof debilToast==='function');
   ok('no-drag-pill',!document.documentElement.innerHTML.includes('DRAG'+' MOVE -'));
   ok('shop-room-exists',rooms.some(r=>r.on&&r.kind==='shop'));
   const step=n=>{for(let i=0;i<n;i++)update(1/60)};
@@ -2932,6 +2933,15 @@ window.__game={get state(){return state},get room(){return room.kind},
  get secrets(){return rooms.filter(r=>r.kind==='secret').length},
  get secretsFound(){return secretsFound},get gfx2026(){return GFX2026},get models2026(){return MODELS2026},get verts(){return V.length/10},get secretType(){return room.secretType||null},
  startRun,win,die,resetInputs,autoPause,unlockAudio,dailyKey,resultText,rankName,copyResult,achCount,hookshot,placeBomb,throwBoom,shootBow,buyPerm,gainPerm,permCost,buyShop,unlockTool,hasTool,applyReward,itemLabel,shopDesc};
+function debilToast(msg){let el=document.getElementById('debilToast');
+ if(!el){el=document.createElement('div');el.id='debilToast';
+ el.style.cssText='position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:99;background:rgba(10,9,8,.92);border:1.5px solid #ece3d0;color:#ece3d0;font-family:monospace;font-size:12px;letter-spacing:.14em;padding:6px 10px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap';
+ document.body.appendChild(el)}el.textContent=msg;el.style.opacity='1';
+ clearTimeout(debilToast.t);debilToast.t=setTimeout(()=>el.style.opacity='0',2200)}
+function debilScreenshot(){const c=document.getElementById('gl');if(!c)return;
+ try{const a=document.createElement('a');a.download='die-again-saint-'+Date.now()+'.png';
+ a.href=c.toDataURL('image/png');a.click();debilToast('CASE PHOTO SAVED · F2')}catch(e){debilToast('PHOTO FAILED')}}
+addEventListener('keydown',e=>{if(e.key==='F2'){e.preventDefault();debilScreenshot()}});
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
