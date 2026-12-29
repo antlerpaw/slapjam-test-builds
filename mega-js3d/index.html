@@ -2689,6 +2689,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    tr.props.obstacles.forEach(o=>kinds42.add(o.kind))}
   ok('rooms-42-types',rooms42&&kinds42.size>=25);
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilFullscreen',typeof debilFullscreen==='function');
   ok('debil-debilCopyResult',typeof debilCopyResult==='function');
   ok('debil-debilPaceInit',typeof debilPaceInit==='function');
   ok('debil-debilCalmInit',typeof debilCalmInit==='function');
@@ -2981,6 +2982,10 @@ function debilCopyResult(){const txt=(typeof resultText==='function')?resultText
  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(done,()=>debilToast(txt.slice(0,40)));
  else debilToast(txt.slice(0,40))}
 addEventListener('keydown',e=>{if(e.key==='F7'){e.preventDefault();debilCopyResult()}});
+function debilFullscreen(){const st=document.getElementById('wrap');if(!st)return;
+ if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+ else if(st.requestFullscreen)st.requestFullscreen().catch(()=>debilToast('FULLSCREEN REFUSED'))}
+addEventListener('keydown',e=>{if(e.key==='F8'){e.preventDefault();debilFullscreen()}});
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
