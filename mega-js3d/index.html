@@ -2689,6 +2689,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    tr.props.obstacles.forEach(o=>kinds42.add(o.kind))}
   ok('rooms-42-types',rooms42&&kinds42.size>=25);
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilNetInit',typeof debilNetInit==='function');
   ok('debil-debilTitleInit',typeof debilTitleInit==='function');
   ok('debil-debilHueInit',typeof debilHueInit==='function');
   ok('debil-debilTouchInit',typeof debilTouchInit==='function');
@@ -3051,6 +3052,9 @@ function debilTitleInit(){const base=document.title;let start=Date.now();
  document.title=base+' · '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+
  ' · '+Math.round(score)}else document.title=base},1000)}
 debilTitleInit();
+function debilNetInit(){addEventListener('offline',()=>debilToast('OFFLINE · SAINT CONTINUES'));
+ addEventListener('online',()=>debilToast('BACK ONLINE'))}
+debilNetInit();
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
