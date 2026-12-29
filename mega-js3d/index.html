@@ -3609,6 +3609,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilMusicInit',typeof debilMusicInit==='function');
   ok('debil-debilI18nInit',typeof debilI18nInit==='function');
   ok('debil-debilPhotoInit',typeof debilPhotoInit==='function');
   ok('debil-debilSplitsInit',typeof debilSplitsInit==='function');
@@ -5756,6 +5757,106 @@ function debilI18nInit(){
  };
 }
 debilI18nInit();
+
+
+/* ===== debil: generative saint music (Shift+M) =====
+   A small step sequencer over WebAudio: minor-key bass, sparse
+   bell melody, intensity follows combo/life/boss. Starts only
+   on user gesture, respects mute, stops cleanly. No samples. */
+const DEBIL_MUSIC={
+ scales:{
+  saint:[0,2,3,5,7,8,10],
+  rose:[0,2,4,5,7,9,11],
+  void:[0,1,5,6,7,10,11],
+ },
+ roots:{saint:110,rose:130.81,void:98},
+};
+function debilMusicInit(){
+ let on=false,timer=null,step=0,mode='saint';
+ const ctx=()=>{
+  if(typeof unlockAudio==='function')unlockAudio();
+  return (typeof AC!=='undefined')?AC:null;
+ };
+ const note=(freq,at,dur,type,gain)=>{
+  const ac=ctx();if(!ac)return;
+  const osc=ac.createOscillator();
+  const g=ac.createGain();
+  osc.type=type;osc.frequency.value=freq;
+  g.gain.setValueAtTime(0,at);
+  g.gain.linearRampToValueAtTime(gain,at+.02);
+  g.gain.exponentialRampToValueAtTime(.0001,at+dur);
+  osc.connect(g);g.connect(ac.destination);
+  osc.start(at);osc.stop(at+dur+.05);
+ };
+ const intensity=()=>{
+  if(state!=='play')return .35;
+  let v=.45;
+  if(combo>=10)v+=.25;
+  if(combo>=20)v+=.15;
+  if(life<=3)v+=.2;
+  if(boss)v+=.25;
+  return Math.min(1,v);
+ };
+ const tick=()=>{
+  const ac=ctx();if(!ac||!on)return;
+  if(typeof muted!=='undefined'&&muted)return;
+  const scale=DEBIL_MUSIC.scales[mode];
+  const root=DEBIL_MUSIC.roots[mode];
+  const now=ac.currentTime+.03;
+  const bar=Math.floor(step/16)%4;
+  const chords=[0,5,3,4];
+  const chordRoot=chords[bar];
+  if(step%4===0){
+   const deg=scale[chordRoot%scale.length];
+   note(root*Math.pow(2,deg/12),now,.9,'triangle',.10*intensity());
+   note(root*2*Math.pow(2,deg/12),now,.5,'sine',.035*intensity());
+  }
+  if(step%2===0&&Math.random()<.55*intensity()){
+   const deg=scale[Math.floor(Math.random()*scale.length)];
+   const oct=Math.random()<.3?4:2;
+   note(root*oct*Math.pow(2,(deg+chordRoot)/12),now,.7,
+        'sine',.05*intensity());
+  }
+  if(life<=3&&state==='play'&&step%4===2){
+   note(root*6,now,.18,'square',.018);
+  }
+  if(boss&&step%8===6){
+   note(root/2,now,1.1,'sawtooth',.05);
+  }
+  step++;
+ };
+ const start=()=>{
+  const ac=ctx();
+  if(!ac){debilToast('AUDIO UNAVAILABLE');return}
+  if(ac.state==='suspended')ac.resume();
+  on=true;step=0;
+  timer=setInterval(tick,155);
+  debilToast('SAINT MUSIC ON · '+mode.toUpperCase());
+ };
+ const stop=()=>{
+  on=false;
+  if(timer)clearInterval(timer);
+  timer=null;
+  debilToast('SAINT MUSIC OFF');
+ };
+ addEventListener('keydown',e=>{
+  if(e.shiftKey&&e.key.toLowerCase()==='m'){
+   e.preventDefault();
+   if(on)stop();else start();
+  }
+  if(e.shiftKey&&e.key.toLowerCase()==='n'&&on){
+   const modes=Object.keys(DEBIL_MUSIC.scales);
+   mode=modes[(modes.indexOf(mode)+1)%modes.length];
+   debilToast('MUSIC MODE · '+mode.toUpperCase());
+  }
+ });
+ window.__DEBIL_MUSIC__={
+  get on(){return on},
+  get mode(){return mode},
+  start:start,stop:stop,
+ };
+}
+debilMusicInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
