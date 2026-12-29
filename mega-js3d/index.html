@@ -354,6 +354,111 @@ function districtSelftest(ok){
  districtHazards=[];districtMusicRoom=null;
 }
 
+/* Ten hand-built floor plans. Points are solid, circular collision footprints;
+   the same coordinates drive the scenery and the small map. Door approaches
+   and the centre stay open so every connected door remains usable. */
+const SHAPE_ROOMS=[
+ {name:'CLOISTER',color:0x86d8c5,style:0,points:[[-2.7,-3.1],[-2.7,-1.3],[-2.7,1.3],[2.7,-3.1],[2.7,-1.3],[2.7,1.3]]},
+ {name:'CRESCENT',color:0xffbc8e,style:1,points:[[-2.8,-2.8],[-1.5,-3.7],[1.5,-3.7],[2.8,-2.8],[-3,1.5],[3,1.5]]},
+ {name:'TWIN COURTS',color:0xe2aaff,style:2,points:[[-3,-2.8],[-1.5,-2.8],[1.5,-2.8],[3,-2.8],[-2.2,1.8],[2.2,1.8]]},
+ {name:'ZIGZAG',color:0xffd074,style:3,points:[[-2.8,-3.3],[-1.2,-2.6],[1.5,-1.8],[3,-1.1],[-3,1.2],[-1.5,2.1],[1.5,2.9]]},
+ {name:'PETAL COURT',color:0xff8fb9,style:4,points:[[-2.9,-3.2],[-1.5,-2.2],[1.5,-2.2],[2.9,-3.2],[-2.7,1.6],[2.7,1.6]]},
+ {name:'LANTERN WALK',color:0xffdb81,style:5,points:[[-2.6,-3.6],[2.6,-3.6],[-2.6,-1.8],[2.6,-1.8],[-2.6,1.8],[2.6,1.8]]},
+ {name:'SHATTERED RING',color:0x92ddff,style:6,points:[[-2.6,-2.7],[-1.3,-3.5],[1.3,-3.5],[2.6,-2.7],[-2.7,1.5],[-1.4,2.5],[1.4,2.5],[2.7,1.5]]},
+ {name:'STEPPED HALL',color:0xc9b3ff,style:7,points:[[-3,-3.5],[-1.5,-3.5],[2,-2.2],[3.2,-2.2],[-3.2,1.1],[-2,1.1],[1.5,2.9],[3,2.9]]},
+ {name:'BELL GARDEN',color:0xb5e88b,style:8,points:[[-3,-3.4],[3,-3.4],[-1.8,-2.2],[1.8,-2.2],[-3,1.8],[3,1.8],[-1.5,2.9],[1.5,2.9]]},
+ {name:'SUNBURST',color:0xffb476,style:9,points:[[-3,-3.5],[-1.6,-2.5],[1.6,-2.5],[3,-3.5],[-3,1],[-1.8,2.4],[1.8,2.4],[3,1]]}
+];
+const SHAPE_FIRST=44,SHAPE_QUOTA=2;
+function shapeFor(layout){return SHAPE_ROOMS[layout-SHAPE_FIRST]||null}
+function assignShapeRooms(fights,sd,lvl){
+ /* The first six fights retain their existing special roles. A small quota
+    gives the remaining fights variety without displacing the districts. */
+ const candidates=fights.slice(6).filter(r=>!r.district);
+ const count=Math.min(SHAPE_QUOTA,candidates.length);
+ const start=((sd>>>0)+(lvl||0)*3)%SHAPE_ROOMS.length;
+ for(let i=0;i<count;i++)candidates[i].layout=SHAPE_FIRST+(start+i*3)%SHAPE_ROOMS.length;
+}
+function shapeFloor(shape,ix,iz,x,z,base){
+ const a=shape.color, d=Math.hypot(x,z+.5);
+ switch(shape.style){
+  case 0:return Math.abs(x)>2.4&&iz%2===0?a:base;
+  case 1:return Math.abs(d-3.2)<.48?a:base;
+  case 2:return iz===3||iz===8?a:base;
+  case 3:return (ix+iz*2)%7===0?a:base;
+  case 4:return Math.abs(Math.abs(x)-Math.abs(z+1))<.55?a:base;
+  case 5:return ix===2||ix===6?a:base;
+  case 6:return Math.abs(d-2.8)<.55?a:base;
+  case 7:return (iz+Math.floor(ix/2))%4===0?a:base;
+  case 8:return (ix*3+iz*5)%11===0?a:base;
+  case 9:return ix===4||iz===6||Math.abs(Math.abs(x)-Math.abs(z))<.35?a:base;
+ }
+ return base;
+}
+function shapeProp(ob,shape){
+ const x=ob.x,z=ob.z,c=shape.color;
+ /* Each plan has its own silhouette, all drawn with the local mesh builder. */
+ switch(shape.style){
+  case 0:
+   box(x,.42,z,1,.84,1,0x526d69);cyl(x,1.05,z,.28,.8,c);
+   box(x,1.52,z,1,.15,1,c);break;
+  case 1:
+   sph(x,.4,z,.55,0x77594e,.7);torus(x,1,z,.38,.09,c,0,Math.PI/2);
+   sph(x,1,z,.13,0xfff0d6);break;
+  case 2:
+   box(x,.55,z,.92,1.1,.92,0x624b75);box(x,1.16,z,1.05,.14,1.05,c);
+   cone(x,1.48,z,.32,.55,c,0,0,1,4);break;
+  case 3:
+   box(x,.42,z,.95,.84,.8,0x73563e);box(x,.9,z,.8,.16,.9,c);
+   box(x,1.2,z,.3,.5,.3,c,Math.PI/4);break;
+  case 4:
+   cyl(x,.26,z,.52,.52,0x674254);
+   for(let j=0;j<5;j++){const a=j*6.283/5;
+    sph(x+Math.cos(a)*.27,.76,z+Math.sin(a)*.27,.24,c,.65)}
+   sph(x,.9,z,.19,0xffe5a1);break;
+  case 5:
+   cyl(x,.62,z,.12,1.24,0x70513e);box(x,1.34,z,.63,.65,.63,c);
+   box(x,1.72,z,.8,.12,.8,0x70513e);sph(x,1.36,z,.18,0xfff1bc);break;
+  case 6:
+   sph(x,.42,z,.54,0x58677d,.65);cone(x,1,z,.42,1.15,c,0,.18,.9,5);
+   cone(x+.23,.68,z-.2,.2,.65,0xe4f8ff,0,-.2,.9,5);break;
+  case 7:
+   box(x,.28,z,1.05,.56,1.05,0x554869);box(x,.68,z,.76,.28,.76,c);
+   box(x,.95,z,.48,.26,.48,0xe2d3ff);break;
+  case 8:
+   cyl(x,.45,z,.18,.9,0x5a704a);cone(x,1.05,z,.5,.65,c,0,Math.PI);
+   sph(x,.69,z,.14,0xffe8a0);break;
+  case 9:
+   cyl(x,.38,z,.52,.76,0x785444);torus(x,.86,z,.36,.09,c);
+   cone(x,1.22,z,.34,.7,c,0,0,1,8);break;
+ }
+}
+/* Grid reachability is also useful to validate the layouts against the
+   player's collision radius, rather than just looking at their coordinates. */
+function shapeRoutesOpen(shape){
+ const step=.2,nx=40,nz=52,queue=[],seen=new Set();
+ const free=(ix,iz)=>ix>=0&&ix<=nx&&iz>=0&&iz<=nz&&
+  shape.points.every(p=>Math.hypot(-4+ix*step-p[0],-5.2+iz*step-p[1])>=.98);
+ const start=[20,26];if(!free(...start))return false;
+ queue.push(start);seen.add(start.join(','));
+ for(let head=0;head<queue.length;head++){
+  const [ix,iz]=queue[head];
+  for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
+   const ax=ix+dx,az=iz+dz,key=ax+','+az;
+   if(!seen.has(key)&&free(ax,az)){seen.add(key);queue.push([ax,az])}
+  }
+ }
+ return [[20,0],[20,52],[0,26],[40,26]].every(p=>seen.has(p.join(',')));
+}
+function shapeMap(r,rx,ry,size){
+ const shape=shapeFor(r.layout);if(!shape||!r.seen)return;
+ x.fillStyle=r===room?'#39223a':'#fff1d7';
+ for(const p of shape.points){
+  const px=rx+size*(.5+p[0]/10),py=ry+size*(.5+p[1]/12);
+  x.fillRect(px-1,py-1,2,2);
+ }
+}
+
 /* ELITE GUARDIANS: one gold miniboss per dungeon, name from biome,
    hp x3, rose x5, drops heart/clock. No new buttons, clean cluster. */
 const ELITE_NAMES=['ROSE WARDEN','MOSS WARDEN','VOID WARDEN','EMBER WARDEN',
@@ -391,6 +496,7 @@ function genDungeon(sd,lvl){seed=sd>>>0||11;rooms=[];
  const foundryRoom=fights[5]||fights.find(r=>r!==glassRoom)||rooms.find(r=>r.on&&r.kind==='key');
  if(glassRoom){glassRoom.district='glass';glassRoom.layout=42}
  if(foundryRoom){foundryRoom.district='foundry';foundryRoom.layout=43}
+ assignShapeRooms(fights,sd,lvl);
  const eliteRoom=fights.find(r=>r.layout!==8)||fights[0];
  if(eliteRoom)eliteRoom.elite=true;
  /* SECRET ROOMS: hidden cells off normal rooms. No door, no minimap
@@ -642,6 +748,9 @@ function setupProps(r){if(r.props){if(!r.props.solved)
   39:[[0,-3.6],[-2.8,-2.4],[2.8,-2.4],[-3.3,.4],[3.3,.4],[-1.8,3],[1.8,3]],
   40:[[0,-3.8],[-2.9,-2.6],[2.9,-2.6],[-2.9,.2],[2.9,.2],[0,1.8]],
   41:[[0,-2],[-3,-3.7],[3,-3.7],[-3.4,.6],[3.4,.6],[-2,3.2],[2,3.2]]}[L]||[];
+ const shape=shapeFor(L);
+ if(shape&&r.kind==='fight')for(const [x,z] of shape.points)
+  q.obstacles.push({x,z,r:.55,kind:'shape'});
  if(r.district&&L>=42){
   const points=r.district==='glass'?[[-3,-3.5],[3,-3.5],[-2.8,1.8],[2.8,1.8]]:
    [[-3,-3.4],[3,-3.4],[-2.8,2.4],[2.8,2.4]];
@@ -1731,6 +1840,7 @@ function scene(){V=[];
    else if(L===39)fc=(ix===0||ix===8||iz===0||iz===11)?0xffd166:fc;
    else if(L===40)fc=(ix===4||iz===6||Math.abs(dd-2.6)<.4)?0xc9973f:fc;
    else if(L===41)fc=dd<1.8?0x9be7ff:dd<2.8?0xff9ec4:fc}
+  if(shapeFor(L))fc=shapeFloor(shapeFor(L),ix,iz,x,z,fc);
   if(room.district&&L>=42)fc=districtTile(room.district,ix,iz,x,z);
   box(x,-.09,z,1.06,.18,.91,fc)}
  if(room.district&&L>=42)districtScenery(room.district);
@@ -1793,6 +1903,7 @@ function scene(){V=[];
    if(lit)for(let k=0;k<8;k++){const a=k/8*6.283+t*2;
     box(dm.x+Math.cos(a)*.78,.5,dm.z+Math.sin(a)*.78,.16,.16,.08,0xffd166,a)}})}
  for(const ob of room.props.obstacles){
+  if(ob.kind==='shape'){shapeProp(ob,shapeFor(L));continue}
   if(ob.kind==='district'){districtProp(room.district,ob.x,ob.z);continue}
   if(ob.kind==='pillar'){cyl(ob.x,1.1,ob.z,.34,2.2,theme[2]);
    box(ob.x,2.32,ob.z,.95,.24,.95,theme[3]);box(ob.x,.16,ob.z,.9,.32,.9,theme[3])}
@@ -2447,6 +2558,7 @@ function hud(){x.clearRect(0,0,W,H);
   const rx=mx0+r.gx*mw,ry=my0+r.gy*mw;
   x.fillStyle=r===room?'#ffd166':r.kind==='secret'?'rgba(255,209,102,.85)':!r.seen?'rgba(255,255,255,.16)':r.cleared?'rgba(255,255,255,.34)':'rgba(255,93,143,.75)';
   x.beginPath();x.roundRect(rx+1.5,ry+1.5,mw-3,mw-3,5);x.fill();
+  shapeMap(r,rx,ry,mw);
   if(r.kind==='boss'&&r.seen)skullIcon(rx+mw/2,ry+mw/2,.44,'#fff');
   else if(r.kind==='key'&&r.seen&&!r.cleared)keyIcon(rx+mw/2,ry+mw/2,.4,'#241428');
   else if(r.kind==='gift'&&r.seen&&!r.cleared)giftIcon(rx+mw/2,ry+mw/2,.4);
@@ -3018,6 +3130,40 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    setupProps(tr);if(L&&!tr.props.obstacles.length)rooms42=false;
    tr.props.obstacles.forEach(o=>kinds42.add(o.kind))}
   ok('rooms-42-types',rooms42&&kinds42.size>=25);
+  {let geometry=true,meshes=true,floors=true,doors=true;
+   const signatures=new Set();
+   for(let i=0;i<SHAPE_ROOMS.length;i++){
+    const sh=SHAPE_ROOMS[i],tr={gx:1,gy:2,kind:'fight',layout:SHAPE_FIRST+i};
+    setupProps(tr);const obs=tr.props.obstacles.filter(o=>o.kind==='shape');
+    signatures.add(JSON.stringify(sh.points));
+    geometry=geometry&&obs.length===sh.points.length&&obs.every(o=>o.r>0);
+    doors=doors&&obs.every(o=>Math.hypot(o.x,o.z-5)<1.2===false&&Math.hypot(o.x,o.z+5)<1.2===false&&Math.hypot(o.x-4,o.z)<1.2===false&&Math.hypot(o.x+4,o.z)<1.2===false);
+    V=[];shapeProp(obs[0],sh);meshes=meshes&&V.length>100;
+    let colored=false;for(let ix=0;ix<9;ix++)for(let iz=0;iz<12;iz++)
+     if(shapeFloor(sh,ix,iz,-3.9+ix*1.1,-5.1+iz*.95,0)!==0)colored=true;
+    floors=floors&&colored;
+   }
+   ok('shape-ten-unique',SHAPE_ROOMS.length===10&&signatures.size===10);
+   ok('shape-collision-geometry',geometry);ok('shape-door-approaches',doors);
+   ok('shape-meshes',meshes);ok('shape-floor-patterns',floors);
+   ok('shape-routes',SHAPE_ROOMS.every(shapeRoutesOpen));
+   const trials=Array.from({length:12},()=>({}));assignShapeRooms(trials,11,1);
+   ok('shape-quota',trials.filter(r=>shapeFor(r.layout)).length===SHAPE_QUOTA&&trials.slice(0,6).every(r=>r.layout===undefined));
+   const actual=rooms.filter(r=>r.on&&shapeFor(r.layout));
+   ok('shape-generated-quota',actual.length===Math.min(SHAPE_QUOTA,rooms.filter(r=>r.on&&r.kind==='fight').slice(6).filter(r=>!r.district).length));
+   const variants=new Set();for(let sd=0;sd<10;sd++){
+    const sample=Array.from({length:8},()=>({}));assignShapeRooms(sample,sd,1);
+    sample.forEach(r=>{if(shapeFor(r.layout))variants.add(r.layout)});
+   }
+   ok('shape-rotation',variants.size===10);
+   const oldFillRect=x.fillRect,marks=[];
+   try{x.fillRect=(...args)=>marks.push(args);
+    shapeMap({layout:44,seen:false},0,0,20);const hidden=marks.length===0;
+    shapeMap({layout:44,seen:true},0,0,20);
+    ok('shape-minimap-marks',hidden&&marks.length===SHAPE_ROOMS[0].points.length&&hud.toString().includes('shapeMap(r,rx,ry,mw)'));
+   }finally{x.fillRect=oldFillRect}
+
+  }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
   ok('debil-debilBombsInit',typeof debilBombsInit==='function');
   ok('debil-debilArrowsInit',typeof debilArrowsInit==='function');
