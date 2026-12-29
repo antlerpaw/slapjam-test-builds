@@ -3226,6 +3226,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilAnnouncerInit',typeof debilAnnouncerInit==='function');
   ok('debil-debilDailyInit',typeof debilDailyInit==='function');
   ok('debil-debilRemapInit',typeof debilRemapInit==='function');
   ok('debil-debilPerfInit',typeof debilPerfInit==='function');
@@ -4232,6 +4233,48 @@ function debilDailyInit(){
  };
 }
 debilDailyInit();
+
+
+/* ===== debil: aria-live announcer =====
+   Narrates major run events for screen readers. Polite, throttled,
+   off switch in settings (mega-announcer, default on). */
+function debilAnnouncerInit(){
+ try{
+  if(localStorage.getItem('mega-announcer')===null)
+   localStorage.setItem('mega-announcer','1');
+ }catch(e){}
+ const el=document.createElement('div');
+ el.id='debilAnnouncer';
+ el.setAttribute('aria-live','polite');
+ el.setAttribute('role','status');
+ el.style.cssText=[
+  'position:absolute','width:1px','height:1px','overflow:hidden',
+  'clip:rect(0 0 0 0)','white-space:nowrap',
+ ].join(';');
+ document.body.appendChild(el);
+ let lastSay=0,lastState=state,lastFloor=floorN,lastBoss=false;
+ const say=msg=>{
+  if(!debilSettingGet('mega-announcer'))return;
+  const now=Date.now();
+  if(now-lastSay<1600)return;
+  lastSay=now;el.textContent='';
+  setTimeout(()=>{el.textContent=msg},40);
+ };
+ setInterval(()=>{
+  if(state!==lastState){
+   if(state==='play')say('Run started. Life '+Math.round(life)+' seconds. Kill to feed the clock.');
+   if(state==='title')say('Title screen. Die again, saint.');
+   lastState=state;
+  }
+  if(floorN!==lastFloor){lastFloor=floorN;say('Floor '+floorN+'.')}
+  const bossNow=!!boss;
+  if(bossNow&&!lastBoss)say('Boss in the room.');
+  lastBoss=bossNow;
+  if(state==='play'&&life<=3&&life>2.4)say('Life critical, three seconds.');
+ },500);
+ window.__DEBIL_ANNOUNCE__=say;
+}
+debilAnnouncerInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
