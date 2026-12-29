@@ -2689,6 +2689,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    tr.props.obstacles.forEach(o=>kinds42.add(o.kind))}
   ok('rooms-42-types',rooms42&&kinds42.size>=25);
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilCopyResult',typeof debilCopyResult==='function');
   ok('debil-debilPaceInit',typeof debilPaceInit==='function');
   ok('debil-debilCalmInit',typeof debilCalmInit==='function');
   ok('debil-debilContrastInit',typeof debilContrastInit==='function');
@@ -2975,6 +2976,11 @@ function debilPaceInit(){const el=document.createElement('div');el.id='debilPace
  setInterval(()=>{el.style.display=state==='play'?'block':'none';
  el.textContent='SCORE '+Math.round(score)+' · COMBO x'+combo+' · LIFE '+Math.max(0,life).toFixed(1)},250)}
 debilPaceInit();
+function debilCopyResult(){const txt=(typeof resultText==='function')?resultText():'DIE AGAIN SAINT';
+ const done=()=>debilToast('RESULT COPIED · F7');
+ if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(done,()=>debilToast(txt.slice(0,40)));
+ else debilToast(txt.slice(0,40))}
+addEventListener('keydown',e=>{if(e.key==='F7'){e.preventDefault();debilCopyResult()}});
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
