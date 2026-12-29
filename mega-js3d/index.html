@@ -102,12 +102,12 @@ function genDungeon(sd,lvl){seed=sd>>>0||11;rooms=[];
  at(2,4).on=true;for(let y=0;y<GH;y++)at(2,y).on=true;
  at(2,4).kind='start';at(2,4).cleared=true;at(2,0).kind='boss';
  const rest=rooms.filter(r=>r.on&&r.kind==='fight').sort(()=>rnd()-.5);
- const kinds=['key','gift','key','shrine','gift','shrine'];
+ const kinds=['key','shop','key','shrine','gift','shrine'];
  kinds.forEach((k,i)=>{if(rest[i])rest[i].kind=k});
  lockEdge=null;const gr=rooms.find(r=>r.on&&r.kind==='gift');
  if(gr)for(const[dx,dy]of[[0,1],[1,0],[-1,0],[0,-1]]){const nn=at(gr.gx+dx,gr.gy+dy);
   if(nn&&nn.on&&nn.kind!=='boss'){lockEdge=[gr.gx+','+gr.gy,nn.gx+','+nn.gy].sort().join('|');break}}
- theme=THEMES[(lvl-1)%THEMES.length]}
+ rooms.forEach(r=>r.layout=r.on?(rnd()*8)|0:0);at(2,4).layout=0;at(2,0).layout=7;const shr=rooms.find(r=>r.kind==='shop');if(shr)shr.layout=6;theme=THEMES[(lvl-1)%THEMES.length]}
 genDungeon(11,1);
 const RX=4.4,RZ=5.6; /* room half extents, world units */
 let state='title',t=0,life=10,lives=1,keys=0,essence=0,combo=0,comboT=0,score=0,shake=0;
@@ -117,7 +117,8 @@ let up={speed:0,slash:0,heart:0,shield:0,magnet:0,clock:0,combo:0,essence:0,dash
 let shield=0,magnetT=0,slowT=0,hitstop=0,toast=null,spikes=[],dashReward=false,spikeCd=0;
 let mode='story',level=1,floorN=1,ng=false,kills=0,deaths=0,perfects=0,giftsGot=0;
 let runTime=0,feverT=0,maxLife=10,relics=[],achToast=null,cardChoices=[];
-let smallKeys=0,arrows=12,bombs=6,blocking=false,blockHeld=false,shieldPtr=-1;
+let smallKeys=0,arrows=0,bombs=0,blocking=false,blockHeld=false,shieldPtr=-1;
+let ghostDmgT=0;
 let projs=[],placedBombs=[],hook=null,hookCd=0,bombCd=0,bowCd=0,boomCd=0;
 let unlockedDoors=new Set();
 let SAVE={best:0,unlocked:1,cleared:{},ng:false,ach:{},daily:{},arcadeBest:0,wins:0,owned:{},equip:{dress:'rose',bow:'gold',ears:'pink',trail:'gold'},stock:{}};
@@ -129,6 +130,21 @@ SAVE.owned=SAVE.owned||{};SAVE.stock=SAVE.stock||{};
 SAVE.perm=Object.assign({speed:0,slash:0,heart:0,shield:0,magnet:0,clock:0,combo:0,essence:0,dash:0},SAVE.perm||{});
 if(SAVE.essenceBank==null)SAVE.essenceBank=0;if(SAVE.deathsTotal==null)SAVE.deathsTotal=0;
 SAVE.equip=Object.assign({dress:'rose',bow:'gold',ears:'pink',trail:'gold'},SAVE.equip||{});
+/* Zelda progression: start SWORD+SHIELD, tools unlock over time, forever. */
+SAVE.tools=Object.assign({bomb:0,boom:0,bow:0,hook:0},SAVE.tools||{});
+const TOOL_ORDER=['bomb','boom','bow','hook'];
+const TOOL_INFO={bomb:['BOMB','breaks cracked walls'],boom:['BOOMERANG','stuns + grabs loot'],bow:['BOW','2 dmg, hits eye switches'],hook:['HOOKSHOT','pulls you to gold rings']};
+const PERM_DESC={speed:'move faster',slash:'sword +1 dmg',heart:'+1 max HP',shield:'start shielded',magnet:'rose flies to you',clock:'+0.5s per life',combo:'longer combo',essence:'+rose per kill',dash:'faster dash'};
+const ITEM_LABEL={key:'BOSS KEY - need 2',smallkey:'SMALL KEY - opens gold lock',heart:'HEART +1 HP',clock:'CLOCK +2.5s',rose:'ROSE essence',arrows:'ARROWS +6',bombs:'BOMBS +3',shield:'SHIELD bubble',magnet:'MAGNET - rose flies to you',star:'FEVER - score x2',essence:'ROSE +8 essence',gift:'GIFT',chest:'CHEST +rose',bomb:'BOMBS +3'};
+function hasTool(k){return !!SAVE.tools[k]}
+function nextTool(){return TOOL_ORDER.find(k=>!SAVE.tools[k])||null}
+function unlockTool(k){if(!k||SAVE.tools[k])return false;SAVE.tools[k]=1;
+ if(k==='bomb')bombs=Math.max(bombs,6);if(k==='bow')arrows=Math.max(arrows,12);
+ save();toast={kind:k,t:3,label:TOOL_INFO[k][0]+' UNLOCKED - '+TOOL_INFO[k][1]};
+ beep(1174,.35,'triangle');burst(P.x,1.4,P.z,0xffd166,36,4);return true}
+function lockedTool(k){toast={kind:'lock',t:2.2,label:TOOL_INFO[k][0]+' locked - find it in gift/shrine/shop'};
+ beep(220,.15);return true}
+function pulseMul(){return life<=3?3:life<=7?2:1} /* 10s core: late life = rich life */
 /* hero colors: id,slot,name,css,hex */
 const COS=[
  ['rose','dress','ROSE','#ff5d8f',0xff5d8f,0,0],['violet','dress','VIOLET','#9b4dff',0x9b4dff,150,0],
@@ -168,19 +184,34 @@ function doorTo(r,dx,dy){const n=at(r.gx+dx,r.gy+dy);return n&&n.on?n:null}
 function locked(){return enemies.length>0}
 function setupProps(r){if(r.props){if(!r.props.solved)
    for(const b of r.props.blocks){b.x=b.hx;b.z=b.hz}return}
- const q={blocks:[],switches:[],cracks:[],posts:[],pots:[],eyes:[],
+ const q={blocks:[],switches:[],cracks:[],posts:[],pots:[],eyes:[],obstacles:[],
   gate:null,solved:false,secret:false,chestTaken:false};
- const side=(r.gx+r.gy)%2?1:-1;
+ const side=(r.gx+r.gy)%2?1:-1,L=r.layout||0;
+ /* 8 layouts: 0 open,1 pillars,2 cross,3 ring,4 lanes,5 checker,6 garden,7 arena */
+ const OB={1:[[-2.4,-2.8],[2.4,-2.8],[-2.4,2.2],[2.4,2.2]],
+  2:[[-2.2,0],[2.2,0],[0,-3.2],[-2.2,-3.2],[2.2,3.4]],
+  3:[[-2.2,-1.6],[2.2,-1.6],[-2.6,.8],[2.6,.8],[-1.4,-3.4],[1.4,-3.4]],
+  4:[[-3,-1.8],[-1,-1.8],[1.4,-1.8],[3.2,-1.8],[-3.2,1.4],[-1.2,1.4],[1,1.4],[3,1.4]],
+  5:[[-1.7,-1.7],[1.7,-1.7],[-1.7,1.7],[1.7,1.7],[0,0]],
+  6:[[-3.2,-3.4],[3.2,-3.4],[-3.4,.6],[3.4,.6]],
+  7:[[-3,-3.6],[3,-3.6],[-3,3.2],[3,3.2]]}[L]||[];
+ if(r.kind!=='boss'&&r.kind!=='shop')
+  for(const[ox,oz]of OB)q.obstacles.push({x:ox,z:oz,r:.58,
+   kind:L===6?'tree':L===1?'pillar':L===3?'stone':'block'});
+ if(r.kind==='shop')for(const ox of[-3.2,3.2])
+  q.obstacles.push({x:ox,z:-3.6,r:.58,kind:'tree'});
  q.posts.push({x:-3.3,z:-3.85},{x:3.3,z:-3.85}); /* hookshot anchors */
- if(r.kind!=='boss'){q.pots.push({x:-3.5,z:3.9,broken:false,loot:'heart'},
-   {x:3.5,z:3.9,broken:false,loot:(r.gx+r.gy)%2?'arrows':'bombs'},
-   {x:side*3.5,z:-.5,broken:false,loot:'rose'});
-  q.cracks.push({x:-side*RX,z:1.8,side:-side,broken:false})}
- if(r.kind==='start'||r.kind==='fight'||r.kind==='key'){
+ if(r.kind!=='boss'){const py=L===6?2.6:3.9;
+  q.pots.push({x:-3.5,z:py,broken:false,loot:'heart'},
+   {x:3.5,z:py,broken:false,loot:(r.gx+r.gy)%2?'arrows':'bombs'},
+   {x:side*3.5,z:L===4?-.2:-.5,broken:false,loot:'rose'});
+  if(L!==6)q.cracks.push({x:-side*RX,z:1.8,side:-side,broken:false})}
+ /* push-block puzzle only in some rooms, not every room */
+ if(r.kind==='start'||r.kind==='key'||(r.kind==='fight'&&[1,2,5].includes(L))){
   q.blocks.push({x:side*1.8,z:-.6,hx:side*1.8,hz:-.6});
   q.switches.push({x:side*1.8,z:-3.1,pressed:false});
   q.gate={x:-side*3.35,z:-4.25,open:false}}
- if(r.kind==='gift'||r.kind==='shrine'||r.kind==='fight')
+ if((r.kind==='gift'||r.kind==='shrine'||r.kind==='fight')&&(hasTool('bow')||hasTool('boom')||nextTool()==='bow'))
   q.eyes.push({x:side*2.6,z:-RZ+.15,hit:false});
  r.props=q}
 function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
@@ -202,10 +233,22 @@ function spawnRoom(r){enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
   fx:['shield','magnet','clock','heart','essence','star','bomb'][(r.gx+r.gy*2+level)%7]});
  if(r.kind==='shrine'){pickups.push({x:0,z:-1.5,kind:'relic',ph:rnd()*6,
    fx:['paw','thorn','bell','rose','moon'][(r.gx*3+r.gy+level)%5]});
-  pickups.push({x:1.8,z:-1.5,kind:'heart',ph:2})}}
- if(r.kind==='fight'||r.kind==='key')for(const sx of[-2.7,2.7])
-  spikes.push({x:sx,z:-2.6+rnd()*4.4,ph:rnd()*6});
- let n=r.kind==='start'||r.kind==='shrine'||r.kind==='gift'?0:
+  pickups.push({x:1.8,z:-1.5,kind:'heart',ph:2})}
+ if((r.kind==='gift'||r.kind==='shrine')&&nextTool())
+  pickups.push({x:-1.9,z:-1.5,kind:'tool',fx:nextTool(),ph:1});
+ if(r.kind==='shop'){r.cleared=true;const nt=nextTool();
+  const stock=[nt?{fx:'tool:'+nt,price:20}:{fx:'star',price:14},
+   level%2?{fx:'heart',price:6}:{fx:'shield',price:8},
+   hasTool('bomb')&&bombs<6?{fx:'bombs',price:5}:
+   hasTool('bow')&&arrows<12?{fx:'arrows',price:5}:
+   (r.gx+r.gy)%2?{fx:'clock',price:7}:{fx:'smallkey',price:12}];
+  stock.forEach((it,i)=>pickups.push({x:-2.4+i*2.4,z:-2.2,kind:'shopitem',
+   fx:it.fx,price:it.price,ph:i*2}))}}
+ if((r.kind==='fight'||r.kind==='key')&&[2,5,7].includes(r.layout||0))
+  for(const[sx,sz]of(r.layout===5?[[-2.7,-2.7],[2.7,-2.7],[-2.7,2.7],[2.7,2.7]]:
+   r.layout===7?[[0,-2.2],[-2.7,.6],[2.7,.6]]:[[-2.7,-1],[2.7,1.4]]))
+   spikes.push({x:sx,z:sz,ph:rnd()*6});
+ let n=['start','shrine','gift','shop'].includes(r.kind)?0:
   2+((rnd()*3)|0)+Math.min(3,((level-1)/3)|0)+(ng?1:0);
  if(r.kind==='gift'&&level>=3&&rnd()<.55)enemies.push({x:2.4,z:-3.2,r:.55,hp:6,
   vx:0,vz:0,ph:0,mimic:true,awake:false,cd:1,flash:0,tele:0});
@@ -213,7 +256,13 @@ function spawnRoom(r){enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
  for(let i=0;i<n;i++){const roll=rnd(),wisp=roll<.18,brute=roll>.88,
    splitter=!wisp&&!brute&&level>=2&&roll>.72&&roll<=.88,
    orbiter=!wisp&&!brute&&!splitter&&level>=3&&roll<.34;
-  enemies.push({x:-3+rnd()*6,z:-3.6+rnd()*4.6,r:brute?.72:wisp?.36:.5,
+  const form=r.layout||0,fa=i/Math.max(1,n)*6.283;
+  const fp=form===3?[Math.cos(fa)*2.4,-1+Math.sin(fa)*2.2]:
+   form===4?[-3+(i%4)*2,-2.8+((i/4)|0)*2.4]:
+   form===1?[[-3,-3],[3,-3],[-3,1],[3,1],[-1.5,-1.5],[1.5,-1.5]][i%6]:
+   form===6?[[-2.6,-2.6],[2.6,-2.6],[0,-3.4],[-2.6,.4],[2.6,.4]][i%5]:
+   [-3+rnd()*6,-3.6+rnd()*4.6];
+  enemies.push({x:fp[0],z:fp[1],r:brute?.72:wisp?.36:.5,
    hp:Math.ceil((brute?7:wisp?2:splitter?4:3)*hpMul),vx:0,vz:0,ph:rnd()*6,wisp,brute,splitter,orbiter,
    shooter:!wisp&&!brute&&!splitter&&!orbiter&&rnd()<.32,
    charger:!wisp&&!brute&&!splitter&&!orbiter&&rnd()<.28,
@@ -243,18 +292,27 @@ function buyPerm(k){const c=permCost(k);
  SAVE.essenceBank-=c;gainPerm(k);permMsg='+1 \u221e';beep(1174,.2,'triangle');return true}
 function bankEssence(){SAVE.essenceBank+=essence;essence=0;save()}
 function die(){lives++;deaths++;ghost=ghostRec.slice();ghostRec=[];life=maxLife;P.hp=P.maxhp;
+ /* SAINT PULSE death blast: dying is a weapon, ghost keeps fighting next life */
+ burst(P.x,1,P.z,0xff5d8f,44,6);shake=Math.max(shake,.4);
+ for(const e of[...enemies])if(!e.boss&&Math.hypot(e.x-P.x,e.z-P.z)<2.9){
+  e.stun=Math.max(e.stun||0,2);damageEnemy(e,3,(e.x-P.x)*3,(e.z-P.z)*3)}
  bankEssence();SAVE.deathsTotal++;cardPhase='choose';permMsg='';
  cardChoices=CARD_POOL.slice().sort(()=>rnd()-.5).slice(0,3);
  burst(P.x,1,P.z,0xffd166,26,4);beep(140,.35,'sawtooth');state='card';unlock('first-death')}
 function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
- arrows=Math.max(arrows,6);bombs=Math.max(bombs,3);
+ if(hasTool('bow'))arrows=Math.max(arrows,6);if(hasTool('bomb'))bombs=Math.max(bombs,3);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()}
 function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;
- smallKeys=0;arrows=12;bombs=6;projs=[];placedBombs=[];hook=null;
+ smallKeys=0;
+ /* deeper levels grant the tool that level was built around */
+ for(const[lv,tk]of[[2,'bomb'],[3,'boom'],[4,'bow'],[5,'hook']])
+  if(level>=lv)SAVE.tools[tk]=1;save();
+ arrows=hasTool('bow')?12:0;bombs=hasTool('bomb')?6:0;
+ projs=[];placedBombs=[];hook=null;
  blocking=false;blockHeld=false;unlockedDoors=new Set();
  up=Object.assign({},SAVE.perm);maxLife=10+Math.min(3,up.clock*.5);
  P.maxhp=3+Math.min(5,up.heart);P.hp=P.maxhp;
@@ -270,10 +328,10 @@ function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;
  if(mode==='daily'){const k=dailyKey();sd=[...k].reduce((a,c)=>a*31+c.charCodeAt(0),7)}
  if(mode==='arcade')sd=(Date.now()%100000)+floorN*131;
  genDungeon(sd,level);room=at(2,4);spawnRoom(room);state='play';paused=false;
- toast={kind:mode==='arcade'?'bolt':mode==='daily'?'clock':ng?'star':'heart',t:1.4};
+ toast={kind:'heart',t:2.4,label:nextTool()?'SWORD+SHIELD - find '+TOOL_INFO[nextTool()][0]:'ALL TOOLS UNLOCKED'};
  beep(660,.15,'triangle')}
 function nextFloor(){floorN++;level=Math.min(12,level+1);keys=0;life=maxLife;
- arrows=Math.max(arrows,8);bombs=Math.max(bombs,4);unlockedDoors=new Set();
+ if(hasTool('bow'))arrows=Math.max(arrows,8);if(hasTool('bomb'))bombs=Math.max(bombs,4);unlockedDoors=new Set();
  P.hp=Math.min(P.maxhp,P.hp+2);P.x=0;P.z=3.8;P.face=Math.PI;ghost=[];ghostRec=[];
  genDungeon((Date.now()%100000)+floorN*977,level);room=at(2,4);spawnRoom(room);
  state='play';toast={kind:'star',t:1.6};addScore(1000);
@@ -291,6 +349,8 @@ function win(){addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;c
 function checkClear(){enemies=enemies.filter(e=>!e.dead);
  if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;
   addScore(200);beep(523,.25,'triangle');
+  if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
+   toast={kind:'clock',t:1.4,label:'ROOM CLEAR +2s'}}
   if(room.kind==='fight'){const sk=!room.smallKeyDropped&&(room.gx+room.gy)%2===0;
    if(sk)room.smallKeyDropped=true;
    pickups.push({x:0,z:0,kind:sk?'smallkey':P.hp<P.maxhp&&rnd()<.4?'heart':rnd()<.3?'clock':'rose',ph:0})}}}
@@ -300,7 +360,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;e.hp-=n;e.flash=.15;
  burst(e.x,1,e.z,0xff5d8f,10,3.4);hitstop=Math.max(hitstop,.04);
  shake=Math.max(shake,.07);
  if(e.hp<=0){e.dead=true;kills++;if(kills>=10)unlock('kills10');
-  if(kills>=50)unlock('kills50');essence+=(e.boss?20:2)+up.essence;
+  if(kills>=50)unlock('kills50');essence+=((e.boss?20:2)+up.essence)*pulseMul();life=Math.min(maxLife,life+.4); /* kill stretches the clock */
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
@@ -308,13 +368,33 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;e.hp-=n;e.flash=.15;
   if(e.boss)setTimeout(win,600)}
  checkClear()}
 function breakPot(p){if(p.broken)return;p.broken=true;
+ if(p.loot==='arrows'&&!hasTool('bow'))p.loot='rose';
+ if(p.loot==='bombs'&&!hasTool('bomb'))p.loot='heart';
  burst(p.x,.7,p.z,0xc46a3a,16,3);beep(300,.12,'triangle');addScore(30);
  pickups.push({x:p.x,z:p.z,kind:p.loot,ph:0})}
+function shopName(pk){return pk.fx.startsWith('tool:')?
+ TOOL_INFO[pk.fx.slice(5)][0]:pk.fx.toUpperCase()}
+function buyShop(pk){if(!pk||pk.got)return false;
+ const total=essence+SAVE.essenceBank;
+ if(total<pk.price){toast={kind:'lock',t:2,label:'NEED '+pk.price+' ROSE - kills in last 3s pay x3'};
+  beep(220,.15);return false}
+ const fromEss=Math.min(essence,pk.price);essence-=fromEss;
+ SAVE.essenceBank-=(pk.price-fromEss);pk.got=true;save();
+ if(pk.fx.startsWith('tool:'))unlockTool(pk.fx.slice(5));
+ else{if(pk.fx==='heart')P.hp=Math.min(P.maxhp,P.hp+2);
+  if(pk.fx==='shield')shield=Math.min(3,shield+1);
+  if(pk.fx==='clock')life=Math.min(maxLife,life+3);
+  if(pk.fx==='smallkey')smallKeys++;
+  if(pk.fx==='bombs')bombs+=3;if(pk.fx==='arrows')arrows+=6;
+  if(pk.fx==='star'){feverT=6;unlock('fever')}
+  toast={kind:pk.fx==='smallkey'?'key':pk.fx,t:2,
+   label:shopName(pk)+' - '+(ITEM_LABEL[pk.fx]||'bought')}}
+ beep(1174,.25,'triangle');burst(pk.x,1.2,pk.z,0xffd166,26,4);return true}
 function aimAt(range){let near=null,nd=range||7.5;
  for(const e of enemies){if(e.mimic&&!e.awake)continue;
   const d=Math.hypot(e.x-P.x,e.z-P.z);if(d<nd){nd=d;near=e}}
  if(near)P.face=Math.atan2(near.x-P.x,near.z-P.z);return near}
-function hookshot(){if(hookCd>0||hook||state!=='play')return;hookCd=.75;
+function hookshot(){if(!hasTool('hook'))return lockedTool('hook');if(hookCd>0||hook||state!=='play')return;hookCd=.75;
  let tgt=null,kind=null,td=1e9;
  for(const e of enemies){const d=Math.hypot(e.x-P.x,e.z-P.z);
   if(d<4.6&&d<td){td=d;tgt=e;kind='enemy'}}
@@ -326,7 +406,7 @@ function hookshot(){if(hookCd>0||hook||state!=='play')return;hookCd=.75;
  if(tgt){tx=tgt.x;tz=tgt.z;P.face=Math.atan2(tx-P.x,tz-P.z)}
  else{tx=P.x+Math.sin(P.face)*5.5;tz=P.z+Math.cos(P.face)*5.5}
  hook={x:P.x,z:P.z,tx,tz,tgt,kind,phase:'out',t:0};beep(900,.12,'sine')}
-function placeBomb(){if(bombCd>0||state!=='play')return;
+function placeBomb(){if(!hasTool('bomb'))return lockedTool('bomb');if(bombCd>0||state!=='play')return;
  if(bombs<=0){beep(200,.15);toast={kind:'bomb',t:.8};return}
  bombCd=.5;bombs--;
  placedBombs.push({x:clamp(P.x+Math.sin(P.face)*.85,-RX+.6,RX-.6),
@@ -346,11 +426,11 @@ function explodeBomb(b){shake=Math.max(shake,.45);
   if(d<2&&d>0){bl.x=clamp(bl.x+(bl.x-b.x)/d*1.1,-RX+.7,RX-.7);
    bl.z=clamp(bl.z+(bl.z-b.z)/d*1.1,-RZ+.7,RZ-.7)}}
  if(Math.hypot(P.x-b.x,P.z-b.z)<1.65&&P.y<.8)hurt(1,b.x,b.z)}
-function throwBoom(){if(boomCd>0||state!=='play')return;
+function throwBoom(){if(!hasTool('boom'))return lockedTool('boom');if(boomCd>0||state!=='play')return;
  if(projs.some(p=>p.kind==='boom'))return;boomCd=.4;aimAt(7);
  projs.push({kind:'boom',x:P.x,z:P.z,vx:Math.sin(P.face)*10.5,
   vz:Math.cos(P.face)*10.5,t:0,life:2.4});beep(760,.1,'sine')}
-function shootBow(){if(bowCd>0||state!=='play')return;
+function shootBow(){if(!hasTool('bow'))return lockedTool('bow');if(bowCd>0||state!=='play')return;
  if(arrows<=0){beep(200,.15);toast={kind:'bow',t:.8};return}
  bowCd=.38;arrows--;aimAt(8);
  projs.push({kind:'arrow',x:P.x,z:P.z,vx:Math.sin(P.face)*16,
@@ -366,7 +446,7 @@ function slash(){if(slashCd>0||state!=='play')return;slashCd=.34;slashFx=.2;beep
  const fx=Math.sin(P.face),fz=Math.cos(P.face);beep(980,.07);
  for(const e of[...enemies]){const dx=e.x-P.x,dz=e.z-P.z,d=Math.hypot(dx,dz);
   if(d<(relics.includes('thorn')?2.6:2.1)+e.r&&(dx*fx+dz*fz)/(d||1)>0.25)
-   damageEnemy(e,1+up.slash,fx*5,fz*5)}
+   damageEnemy(e,1+up.slash+(life<=3?1:0),fx*5,fz*5)}
  for(const p of room.props.pots){const dx=p.x-P.x,dz=p.z-P.z,d=Math.hypot(dx,dz);
   if(d<2&&(dx*fx+dz*fz)/(d||1)>0.2)breakPot(p)}
  checkClear()}
@@ -396,14 +476,14 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- life-=dt;runTime+=dt;feverT=Math.max(0,feverT-dt);if(achToast&&(achToast.t-=dt)<=0)achToast=null;if(life<=0){die();return}
+ life-=freeze?0:dt;runTime+=dt;feverT=Math.max(0,feverT-dt);if(achToast&&(achToast.t-=dt)<=0)achToast=null;if(life<=0){die();return}
  slashCd-=dt;dashCd-=dt;invuln-=dt;slashFx-=dt;shake=Math.max(0,shake-dt);
  hookCd-=dt;bombCd-=dt;bowCd-=dt;boomCd-=dt;
  blocking=blockHeld||!!keysDown.f||!!keysDown.shift;
  magnetT=Math.max(0,magnetT-dt);spikeCd-=dt;if(toast&&(toast.t-=dt)<=0)toast=null;
  if(dashCd>.55&&!dashReward){const danger=enemies.some(e=>Math.hypot(e.x-P.x,e.z-P.z)<1.25)||
    orbs.some(o=>Math.hypot(o.x-P.x,o.z-P.z)<1.1);
-  if(danger){dashReward=true;slowT=.5;essence++;perfects++;if(perfects>=5)unlock('perfect5');combo+=2;comboT=2.2+up.combo*.5;addScore(90);
+  if(danger){dashReward=true;slowT=.5;essence+=pulseMul();life=Math.min(maxLife,life+1);perfects++;if(perfects>=5)unlock('perfect5');combo+=2;comboT=2.2+up.combo*.5;addScore(90);
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
@@ -444,6 +524,14 @@ function update(dt){t+=dt;
  for(const p of[...room.props.posts,...room.props.pots.filter(p=>!p.broken)]){
   const dx=P.x-p.x,dz=P.z-p.z,d=Math.hypot(dx,dz);
   if(d<.62&&d>0){P.x=p.x+dx/d*.62;P.z=p.z+dz/d*.62}}
+ for(const ob of room.props.obstacles){const dx=P.x-ob.x,dz=P.z-ob.z,d=Math.hypot(dx,dz);
+  if(d<ob.r+.42&&d>0){P.x=ob.x+dx/d*(ob.r+.42);P.z=ob.z+dz/d*(ob.r+.42)}}
+ /* ghost of last life fights beside you */
+ ghostDmgT-=dt;
+ if(ghost.length&&ghostDmgT<=0){const g=ghost[Math.floor((t*11)%ghost.length)];
+  if(g&&g.gx===room.gx&&g.gy===room.gy)for(const e of[...enemies])
+   if(!e.boss&&Math.hypot(e.x-g.x,e.z-g.z)<1.05){ghostDmgT=.8;
+    damageEnemy(e,1,(e.x-g.x)*2,(e.z-g.z)*2);break}}
  /* hookshot chain + pull */
  if(hook&&hook.phase!=='hold'){hook.t+=dt;
   if(hook.phase==='out'){const dx=hook.tx-hook.x,dz=hook.tz-hook.z,d=Math.hypot(dx,dz);
@@ -545,6 +633,8 @@ function update(dt){t+=dt;
   else{e.vx=lerp(e.vx,ux*1.9,dt*2.4);e.vz=lerp(e.vz,uz*1.9,dt*2.4)}
   for(const o of enemies)if(o!==e){const sx=e.x-o.x,sz=e.z-o.z,sd=Math.hypot(sx,sz);
    if(sd>0&&sd<e.r+o.r+.15){e.x+=sx/sd*dt*1.6;e.z+=sz/sd*dt*1.6}}
+  for(const ob of room.props.obstacles){const ox=e.x-ob.x,oz=e.z-ob.z,od=Math.hypot(ox,oz);
+   if(od>0&&od<ob.r+e.r){e.x=ob.x+ox/od*(ob.r+e.r);e.z=ob.z+oz/od*(ob.r+e.r)}}
   const spd=e.wisp?1.45:e.brute?.62:1;
   e.x=clamp(e.x+e.vx*spd*dt,-RX+.6,RX-.6);e.z=clamp(e.z+e.vz*spd*dt,-RZ+.6,RZ-.6);
   if(d<e.r+.45){P.x=clamp(P.x+dx/d*dt*3.2,-RX+.4,RX-.4);P.z=clamp(P.z+dz/d*dt*3.2,-RZ+.4,RZ-.4)}
@@ -566,6 +656,7 @@ function update(dt){t+=dt;
  orbs=orbs.filter(o=>o.life>0&&Math.abs(o.x)<RX&&Math.abs(o.z)<RZ);
  for(const pk of pickups){pk.ph+=dt*3;const d=Math.hypot(pk.x-P.x,pk.z-P.z);
   if(pk.kind!=='chest'&&pk.kind!=='key'&&pk.kind!=='smallkey'&&(pk.kind==='rose'||magnetT>0)&&d<(magnetT>0?5:2.6)){pk.x=lerp(pk.x,P.x,dt*5);pk.z=lerp(pk.z,P.z,dt*5)}
+  if(pk.kind==='shopitem')continue; /* tap prompt buys, no accidental walk-buy */
   if(d<.85&&!pk.got){pk.got=true;addScore(120);beep(1046,.14,'triangle');
    burst(pk.x,1,pk.z,0xffd166,16,3);
    if(pk.kind==='key')keys++;
@@ -593,15 +684,23 @@ function update(dt){t+=dt;
     if(pk.fx==='essence')essence+=8;
     if(pk.fx==='star'){feverT=6;unlock('fever')}
     if(pk.fx==='bomb')bombs+=3}
-   if(pk.kind==='rose')essence+=3+up.essence}}
+   if(pk.kind==='rose')essence+=3+up.essence;
+   if(pk.kind==='tool'){if(!unlockTool(pk.fx))essence+=10}
+   if(pk.kind!=='tool'&&ITEM_LABEL[pk.kind]&&!(toast&&toast.label))
+    toast={kind:pk.kind==='smallkey'?'key':pk.kind,t:1.6,label:ITEM_LABEL[pk.kind]};
+   if(pk.kind==='gift'&&ITEM_LABEL[pk.fx])
+    toast={kind:pk.fx==='essence'?'rose':pk.fx,t:1.8,label:ITEM_LABEL[pk.fx]};
+   if(pk.kind==='relic')toast={kind:'star',t:2,label:'RELIC '+pk.fx.toUpperCase()+
+    ' - '+{paw:'speed up',thorn:'longer slash',bell:'+1.5s per life',
+    rose:'heal +2',moon:'shield +1'}[pk.fx]}}}
  pickups=pickups.filter(p=>!p.got);
  for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
  parts=parts.filter(p=>p.life>0);
  if(demo){demoT+=dt;const tgt=enemies[0]||pickups[0];
   if(tgt){const dx=tgt.x-P.x,dz=tgt.z-P.z,d=Math.hypot(dx,dz)||1;
    joy.dx=dx/d;joy.dy=dz/d;if(d<1.7&&enemies.length)slash();
-   else if(d>3.4&&Math.floor(t*2)%7===0)shootBow();
-   else if(d>2.6&&Math.floor(t*2)%11===0)throwBoom()}
+   else if(d>3.4&&hasTool('bow')&&Math.floor(t*2)%7===0)shootBow();
+   else if(d>2.6&&hasTool('boom')&&Math.floor(t*2)%11===0)throwBoom()}
   else{joy.dx=0;joy.dy=-1}
   if(demoT>1.4&&P.y===0)jump(),demoT=0}}
 /* ---------- 3D scene ---------- */
@@ -689,6 +788,36 @@ function pickup3d(pk){const y=.85+Math.sin(pk.ph)*.16,ry=t*2.4;
   box(pk.x,.86,pk.z,1.08,.24,.86,0xd93a4e,ry);
   box(pk.x,.62,pk.z+.42,.24,.34,.1,0xffd166,ry);
   sph(pk.x,1.12+Math.sin(pk.ph)*.08,pk.z,.17,0xffd166)}
+ else if(pk.kind==='tool'||pk.kind==='shopitem'){
+  const fx=pk.kind==='tool'?pk.fx:(pk.fx.startsWith('tool:')?pk.fx.slice(5):pk.fx);
+  box(pk.x,.3,pk.z,.95,.6,.95,0x5b3a7a,ry);box(pk.x,.66,pk.z,1.05,.14,1.05,0xffd166,ry);
+  for(let i=0;i<10;i++){const a=i/10*6.283;
+   box(pk.x+Math.cos(a)*.72,.08,pk.z+Math.sin(a)*.72,.18,.1,.18,0xffd166,a,0,.8)}
+  const iy=y+.35;
+  if(fx==='bomb'){sph(pk.x,iy,pk.z,.4,0x241428);cyl(pk.x,iy+.48,pk.z,.09,.24,0x8a5a2b);
+   sph(pk.x+.12,iy+.66,pk.z,.11,0xffd166)}
+  else if(fx==='boom'){box(pk.x,iy,pk.z,1,.16,.32,0x3fae6a,t*3);
+   box(pk.x,iy,pk.z,.32,.16,1,0xffd166,t*3)}
+  else if(fx==='bow'||fx==='arrows'){for(const ox of[-.16,0,.16])
+    box(pk.x+ox,iy,pk.z,.06,.9,.06,0xd9b380,ry);
+   cone(pk.x,iy+.6,pk.z,.14,.32,0xaebfff,ry,0,1,6)}
+  else if(fx==='hook'){cyl(pk.x,iy,pk.z,.07,.9,0xcfc4ff);
+   for(let i=0;i<8;i++){const a=i/8*6.283;
+    box(pk.x+Math.cos(a)*.3,iy+.45+Math.sin(a)*.3,pk.z,.13,.13,.1,0xffd166,a)}}
+  else if(fx==='heart'){sph(pk.x-.18,iy+.14,pk.z,.24,0xff3b5c);
+   sph(pk.x+.18,iy+.14,pk.z,.24,0xff3b5c);
+   cone(pk.x,iy-.22,pk.z,.34,.62,0xff3b5c,0,Math.PI,1,8)}
+  else if(fx==='shield'){box(pk.x,iy,pk.z,.7,.9,.14,0x4db8ff,ry);
+   box(pk.x,iy,pk.z,.48,.68,.18,0xdff4ff,ry)}
+  else if(fx==='clock'){for(let i=0;i<10;i++){const a=i/10*6.283;
+    box(pk.x+Math.cos(a)*.34,iy+Math.sin(a)*.34,pk.z,.15,.15,.1,0x9be7ff,ry)}}
+  else if(fx==='smallkey'){for(let i=0;i<8;i++){const a=i/8*6.283;
+    box(pk.x+Math.cos(a)*.19,iy+.18,pk.z+Math.sin(a)*.04,.11,.11,.08,0xffd166,ry)}
+   box(pk.x,iy-.2,pk.z,.09,.5,.08,0xffd166,ry)}
+  else if(fx==='bombs'){sph(pk.x,iy,pk.z,.36,0x241428);
+   cyl(pk.x,iy+.42,pk.z,.08,.22,0x8a5a2b)}
+  else{cone(pk.x,iy+.2,pk.z,.36,.75,0xffd166,ry,0,1,6);
+   sph(pk.x,iy-.25,pk.z,.24,0xff5d8f)}}
  else{sph(pk.x,y+.18,pk.z,.27,0xff5d8f,.9);sph(pk.x,y+.3,pk.z,.17,0xff8fab,.9);
   cyl(pk.x,y-.28,pk.z,.05,.55,0x3fae6a)}}
 function torii(x,z,ry,barred,bossGate,sc){sc=sc||1;const red=bossGate?0xffd166:0xd93a4e;
@@ -706,10 +835,19 @@ function scene(){V=[];
  for(const[mx,mh,mc]of[[-13,7,0x2c1850],[-6,9.5,0x35205e],[6,8.5,0x2c1850],[13,6.5,0x35205e],[0,5.5,0x241243]])
   cone(mx,mh/2-1,-21,mh*.85,mh,mc,0,0,1,6);
  /* floor tiles + rose carpet */
+ const L=room.layout||0;
  for(let ix=0;ix<9;ix++)for(let iz=0;iz<12;iz++){
   const x=-RX+.5+ix*1.1,z=-RZ+.48+iz*.95;
-  box(x,-.09,z,1.06,.18,.91,(ix+iz)%2?theme[0]:theme[1])}
- box(0,.015,0,1.7,.05,RZ*2-.6,theme[4]);box(0,.03,0,1.25,.05,RZ*2-.6,theme[4]);
+  let fc=(ix+iz)%2?theme[0]:theme[1];
+  if(L===4)fc=iz%3===0?theme[3]:fc;                    /* lanes */
+  else if(L===5)fc=(ix+iz)%2?theme[4]:theme[1];        /* checker */
+  else if(L===3){const dd=Math.hypot(x,z+1);fc=dd<1.4?theme[4]:dd<2.6?theme[3]:fc} /* ring */
+  else if(L===6)fc=(ix*3+iz*7)%5===0?0x2f5d50:fc;      /* garden */
+  else if(L===2)fc=(ix===4||iz===6)?theme[4]:fc;       /* cross */
+  else if(L===7)fc=Math.hypot(x,z)<2.3?theme[4]:fc;    /* arena */
+  box(x,-.09,z,1.06,.18,.91,fc)}
+ if(L===0||L===7){box(0,.015,0,1.7,.05,RZ*2-.6,theme[4]);
+  box(0,.03,0,1.25,.05,RZ*2-.6,theme[4])}
  /* walls with door gaps */
  const dirs=[{dx:0,dy:-1,x:0,z:-RZ,ry:0,h:1.45},{dx:0,dy:1,x:0,z:RZ,ry:0,h:.62},
   {dx:-1,dy:0,x:-RX,z:0,ry:Math.PI/2,h:1.9},{dx:1,dy:0,x:RX,z:0,ry:Math.PI/2,h:1.9}];
@@ -752,6 +890,23 @@ function scene(){V=[];
     ry=Math.atan2(tgt.d[0],tgt.d[1]);
    box(px,.07,pz,.62,.1,.3,0xffd166,ry,0,.55+.35*Math.sin(t*5-i))}}
 
+ for(const ob of room.props.obstacles){
+  if(ob.kind==='pillar'){cyl(ob.x,1.1,ob.z,.34,2.2,theme[2]);
+   box(ob.x,2.32,ob.z,.95,.24,.95,theme[3]);box(ob.x,.16,ob.z,.9,.32,.9,theme[3])}
+  else if(ob.kind==='tree'){cyl(ob.x,.8,ob.z,.16,1.6,0x4a2c33);
+   sph(ob.x,2.1,ob.z,.85,0xff9ec4,.85);sph(ob.x-.45,1.7,ob.z+.25,.55,0xffb7d5,.85);
+   sph(ob.x+.45,1.75,ob.z-.2,.5,0xff8fab,.85)}
+  else if(ob.kind==='stone'){sph(ob.x,.5,ob.z,.62,theme[2],.85);
+   sph(ob.x,.95,ob.z,.34,theme[3],.8)}
+  else{box(ob.x,.55,ob.z,1.05,1.1,1.05,theme[2]);
+   box(ob.x,1.16,ob.z,.88,.12,.88,theme[3])}}
+ if(room.kind==='shop'){ /* keeper cat behind counter, rose sign */
+  box(0,.5,-4.35,4.6,1,.8,0x5b3a7a);box(0,1.06,-4.35,4.8,.14,.95,0xd93a4e);
+  sph(0,1.75,-4.7,.42,0x3b2b58);sph(0,1.62,-4.42,.3,0xffe9d6);
+  for(const sd of[-1,1])cone(sd*.3,2.25,-4.7,.15,.45,0x3b2b58,0,sd*.25);
+  for(const sd of[-1,1])box(sd*.14,1.68,-4.18,.09,.13,.05,0xffee55);
+  sph(0,2.75,-4.6,.34,0xff5d8f,.9);cyl(0,2.3,-4.6,.05,.6,0x3fae6a);
+  torii(0,-4.9,0,false,false,.8)}
  /* Zelda props: switch, push block, gate, cracks, posts, pots, eye */
  for(const sw of room.props.switches){cyl(sw.x,.07,sw.z,.58,.14,0x8a5a2b);
   cyl(sw.x,sw.pressed?.1:.17,sw.z,.46,.16,sw.pressed?0x3fae6a:0xff3344);
@@ -964,7 +1119,9 @@ function permShopGrid(y0){window.__eshop=[];
   x.fillStyle='rgba(255,255,255,.85)';x.font='900 24px system-ui,sans-serif';
   x.fillText(k.toUpperCase(),cx,cy-70);
   x.fillStyle='rgba(16,6,30,.55)';x.beginPath();x.arc(cx,cy-22,40,0,6.29);x.fill();
-  permIcon(k,cx,cy-22,1.05);permPips(cx,cy+28,SAVE.perm[k]);
+  permIcon(k,cx,cy-30,1.0);
+  x.fillStyle='rgba(255,255,255,.75)';x.font='700 20px system-ui,sans-serif';
+  x.fillText(PERM_DESC[k],cx,cy+24);permPips(cx,cy+44,SAVE.perm[k]);
   x.fillStyle='#fff';x.font='900 30px system-ui,sans-serif';
   x.fillText('\u221e x'+SAVE.perm[k],cx+16,cy+60);
   if(max){x.fillStyle='#bff5e8';x.font='900 32px system-ui,sans-serif';x.fillText('MAX',cx,cy+86)}
@@ -978,9 +1135,9 @@ function hud(){x.clearRect(0,0,W,H);
    sparkles(14,120,1180);
    x.fillStyle='#fff';x.font='900 76px system-ui,sans-serif';x.fillText('DIE AGAIN,',360,250);
    x.fillStyle='#ffd166';x.font='900 124px system-ui,sans-serif';x.fillText('SAINT',360,372);
-   pill(360,452,412,62);skullIcon(196,452,.9,'#fff');clockIcon(252,452,.85);
+   pill(360,452,560,62);skullIcon(128,452,.9,'#fff');clockIcon(184,452,.85);
    x.fillStyle='#fff';x.font='900 34px system-ui,sans-serif';
-   x.fillText('DIE EVERY 10s',428,464);
+   x.fillText('DIE EVERY 10s - KILL = +TIME',452,464);
    const mb=[{id:'story',cx:360,cy:612,w:560,h:132,label:'PLAY  LV '+SAVE.unlocked},
     {id:'levels',cx:150,cy:776,w:196,h:128,label:'LEVELS'},
     {id:'arcade',cx:360,cy:776,w:196,h:128,label:'ARCADE'},
@@ -1006,7 +1163,22 @@ function hud(){x.clearRect(0,0,W,H);
     x.fillStyle='#fff';x.font='900 30px system-ui,sans-serif';
     x.fillText(b.label,b.cx,b.cy+46)}
    x.fillStyle='rgba(255,255,255,.65)';x.font='700 24px system-ui,sans-serif';
-   x.fillText('AI assets - Slapjam build',360,1086);return}
+   /* tool progression row: sword+shield start, rest unlock */
+   const trow=[['sword',1],['shield',1],['bomb',hasTool('bomb')],
+    ['boom',hasTool('boom')],['bow',hasTool('bow')],['hook',hasTool('hook')]];
+   trow.forEach((tr,i)=>{const cx=150+i*84,cy=1064;
+    x.fillStyle=tr[1]?'rgba(255,209,102,.25)':'rgba(70,55,95,.55)';
+    x.beginPath();x.arc(cx,cy,36,0,6.29);x.fill();
+    x.strokeStyle='rgba(255,209,102,.7)';x.lineWidth=3;x.stroke();
+    if(tr[0]==='sword')swordIcon(cx,cy,.85);
+    else if(tr[0]==='shield')shieldIcon(cx,cy,.8);
+    else if(tr[0]==='bomb')bombIcon(cx,cy,.85);
+    else if(tr[0]==='boom')boomIcon(cx,cy,.85);
+    else if(tr[0]==='bow')bowIcon(cx,cy,.85);
+    else hookIcon(cx,cy,.85);
+    if(!tr[1])lockIcon(cx+24,cy+24,.55)});
+   x.fillStyle='rgba(255,255,255,.65)';x.font='700 24px system-ui,sans-serif';
+   x.fillText('AI assets - Slapjam build',360,1148);return}
   if(state==='eshop'){sparkles(14,130,1100);
    x.fillStyle='#ffd166';x.font='900 62px system-ui,sans-serif';
    x.fillText('\u221e UPGRADES',360,196);
@@ -1054,6 +1226,10 @@ function hud(){x.clearRect(0,0,W,H);
  x.fillText(mode==='arcade'?'F'+floorN:ng?'NG+'+level:level,112,165);
  if(combo>1){boltIcon(196,152,.8);x.fillStyle='#ffe14d';
   x.font='900 40px system-ui,sans-serif';x.fillText('x'+combo,252,167)}
+ if(state==='play'&&life<=7){pill(300,206,280,54);
+  roseIcon(196,202,.8);x.fillStyle=life<=3?'#ff8fab':'#ffd166';
+  x.font='900 32px system-ui,sans-serif';
+  x.fillText('ROSE x'+pulseMul()+(life<=3?' +DMG':''),330,218)}
  if(feverT>0){x.fillStyle='rgba(255,255,255,.2)';x.beginPath();
   x.roundRect(210,118,300,14,7);x.fill();x.fillStyle='#ffe14d';x.beginPath();
   x.roundRect(210,118,300*clamp(feverT/6,0,1),14,7);x.fill()}
@@ -1086,7 +1262,9 @@ function hud(){x.clearRect(0,0,W,H);
   x.beginPath();x.roundRect(rx+2,ry+2,mw-4,mw-4,7);x.fill();
   if(r.kind==='boss'&&r.seen)skullIcon(rx+mw/2,ry+mw/2,.62,'#fff');
   else if(r.kind==='key'&&r.seen&&!r.cleared)keyIcon(rx+mw/2,ry+mw/2,.55,'#241428');
-  else if(r.kind==='gift'&&r.seen&&!r.cleared)giftIcon(rx+mw/2,ry+mw/2,.55)}
+  else if(r.kind==='gift'&&r.seen&&!r.cleared)giftIcon(rx+mw/2,ry+mw/2,.55);
+  else if(r.kind==='shop'&&r.seen)roseIcon(rx+mw/2,ry+mw/2-2,.6);
+  else if(r.kind==='shrine'&&r.seen&&!r.cleared)starIcon(rx+mw/2,ry+mw/2,.55)}
  if(toast){const ty=(boss&&enemies.includes(boss))?262:214;pill(360,ty,150,92);
   if(toast.kind==='shield')shieldIcon(360,ty,1.25);
   else if(toast.kind==='clock')clockIcon(360,ty,1.25);
@@ -1100,6 +1278,19 @@ function hud(){x.clearRect(0,0,W,H);
   else if(toast.kind==='bow')bowIcon(360,ty,1.3);
   else if(toast.kind==='hook')hookIcon(360,ty,1.3)
   else boltIcon(360,ty,1.15)}
+ if(toast&&toast.label){pill(360,300,640,64);
+  x.fillStyle='#fff';x.font='900 30px system-ui,sans-serif';x.textAlign='center';
+  x.fillText(toast.label,360,311)}
+ window.__shopBuy=null;
+ if(state==='play'&&room.kind==='shop'){
+  const near=pickups.filter(pk=>pk.kind==='shopitem'&&!pk.got)
+   .sort((a,b)=>Math.hypot(a.x-P.x,a.z-P.z)-Math.hypot(b.x-P.x,b.z-P.z))[0];
+  if(near&&Math.hypot(near.x-P.x,near.z-P.z)<2.6){
+   window.__shopBuy=near;pill(360,896,620,92);
+   roseIcon(118,892,1);x.fillStyle='#ff8fab';x.font='900 44px system-ui,sans-serif';
+   x.textAlign='left';x.fillText(near.price,152,912);
+   x.fillStyle='#fff';x.font='900 36px system-ui,sans-serif';
+   x.fillText(shopName(near)+'  TAP BUY',248,910);x.textAlign='center'}}
  if(paused){x.fillStyle='rgba(10,6,24,.78)';x.fillRect(0,0,W,H);x.fillStyle='#fff';
   x.font='900 76px system-ui,sans-serif';x.textAlign='center';x.fillText('PAUSED',360,430);
   const pb=[{id:'resume',cx:360,cy:580,label:'RESUME'},{id:'restart',cx:360,cy:730,label:'RESTART'},
@@ -1136,7 +1327,9 @@ function hud(){x.clearRect(0,0,W,H);
     x.strokeStyle='rgba(255,93,143,.8)';x.lineWidth=4;x.stroke();
     permIcon(c.k,cx,cy-92,1.55);
     x.fillStyle='#241428';x.font='900 31px system-ui,sans-serif';
-    x.fillText(c.k.toUpperCase(),cx,cy+18);
+    x.fillText(c.k.toUpperCase(),cx,cy+14);
+    x.fillStyle='rgba(36,20,56,.75)';x.font='700 21px system-ui,sans-serif';
+    x.fillText(PERM_DESC[c.k],cx,cy+44);x.fillStyle='#241428';
     x.font='900 56px system-ui,sans-serif';
     x.fillText('+1 \u221e',cx,cy+88);
     x.fillStyle='#ff5d8f';x.font='900 36px system-ui,sans-serif';
@@ -1189,8 +1382,9 @@ function hud(){x.clearRect(0,0,W,H);
     b.id==='hook'?hookCd:b.id==='bomb'?bombCd:b.id==='boom'?boomCd:
     b.id==='bow'?bowCd:0;
   const empty=(b.id==='bomb'&&bombs<=0)||(b.id==='bow'&&arrows<=0);
+  const lockedTool=TOOL_ORDER.includes(b.id)&&!hasTool(b.id);
   x.fillStyle=b.id==='shield'&&blocking?'rgba(77,184,255,.95)':
-   cd>0||empty?'rgba(70,55,95,.55)':
+   cd>0||empty||lockedTool?'rgba(70,55,95,.55)':
    b.id==='slash'?'rgba(255,93,143,.92)':
    b.id==='shield'?'rgba(77,184,255,.78)':
    (b.id==='dash'||b.id==='jump')?'rgba(124,77,255,.85)':'rgba(36,20,56,.82)';
@@ -1206,7 +1400,8 @@ function hud(){x.clearRect(0,0,W,H);
   else if(b.id==='bomb')bombIcon(b.x,b.y,is);
   else if(b.id==='boom')boomIcon(b.x,b.y,is);
   else if(b.id==='bow')bowIcon(b.x,b.y,is);
-  if(b.id==='bomb'||b.id==='bow'){x.fillStyle='#241428';
+  if(lockedTool)lockIcon(b.x+b.r-10,b.y-b.r+10,.62);
+  if((b.id==='bomb'||b.id==='bow')&&!lockedTool){x.fillStyle='#241428';
    x.beginPath();x.arc(b.x+b.r-8,b.y-b.r+8,19,0,6.29);x.fill();
    x.strokeStyle='#ffd166';x.lineWidth=3;x.stroke();
    x.fillStyle='#fff';x.font='900 25px system-ui,sans-serif';
@@ -1254,6 +1449,8 @@ function press(p){
   const rb=window.__respawn;
   if(rb&&Math.abs(p.x-rb.cx)<230&&Math.abs(p.y-rb.cy)<66){
    life=maxLife;P.hp=P.maxhp;respawn();beep(880,.18,'triangle');return}return}
+ if(window.__shopBuy&&Math.abs(p.x-360)<320&&Math.abs(p.y-896)<58){
+  buyShop(window.__shopBuy);return}
  for(const b of btns)if(Math.hypot(p.x-b.x,p.y-b.y)<b.r+14){
   if(b.id==='slash')slash();else if(b.id==='dash')dash();
   else if(b.id==='jump')jump();else if(b.id==='hook')hookshot();
@@ -1281,7 +1478,7 @@ addEventListener('keydown',e=>{const k=e.key.toLowerCase();keysDown[k]=true;
 addEventListener('keyup',e=>keysDown[e.key.toLowerCase()]=false);
 /* demo / screenshot hooks */
 const qs=new URLSearchParams(location.search);
-let demo=qs.has('demo'),demoT=0;
+let demo=qs.has('demo'),demoT=0,freeze=qs.has('freeze');
 if(qs.has('rich')){SAVE.owned['dress:violet']=1;SAVE.owned['bow:cyan']=1;SAVE.stock={shield:2,fever:1};SAVE.essenceBank=64;SAVE.perm={speed:2,slash:1,heart:1,shield:1,magnet:0,clock:1,combo:2,essence:1,dash:0};up=Object.assign({},SAVE.perm)}
 if(qs.get('screen')&&['title','levels','eshop'].includes(qs.get('screen')))state=qs.get('screen');
 if(qs.has('play')||demo){state='play';
@@ -1292,9 +1489,14 @@ if(qs.has('play')||demo){state='play';
  if(qs.has('fever')){feverT=5;relics=['paw','thorn','bell']}
  if(qs.get('room')==='fight'){room=rooms.find(r=>r.on&&r.kind==='fight')||room}
  if(qs.get('room')==='boss'){room=at(2,0);keys=2}
+ if(qs.get('room')==='shop'){room=rooms.find(r=>r.on&&r.kind==='shop')||room;
+  essence=24;P.x=0;P.z=-.4;P.face=Math.PI}
+ if(qs.get('room')==='layout'){room=rooms.find(r=>r.on&&r.kind==='fight'&&(r.layout===3||r.layout===5))||room}
+ if(qs.has('tools'))for(const tk of TOOL_ORDER)SAVE.tools[tk]=1;
+ if(qs.has('pulse'))life=2.4;
  if(qs.get('room')==='gift'){room=rooms.find(r=>r.on&&r.kind==='gift')||room;shield=1;toast={kind:'shield',t:9}}
- spawnRoom(room);life=8.4;combo=7;comboT=9;essence=9;keys=Math.max(keys,1);
- if(qs.has('zelda')){life=9.6;smallKeys=1;blocking=true;blockHeld=true;
+ spawnRoom(room);life=qs.has('pulse')?2.4:8.4;combo=7;comboT=9;essence=qs.get('room')==='shop'?24:9;keys=Math.max(keys,1);
+ if(qs.has('zelda')){for(const tk of TOOL_ORDER)SAVE.tools[tk]=1;life=9.6;smallKeys=1;blocking=true;blockHeld=true;
   P.x=0;P.z=1.5;P.face=Math.PI;
   const bl=room.props.blocks[0],sw=room.props.switches[0];
   if(bl&&sw){bl.x=sw.x;bl.z=sw.z+1.15}
@@ -1308,6 +1510,13 @@ if(qs.has('play')||demo){state='play';
 
 if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
  try{startRun('story',1,false);life=99;maxLife=99;muted=true;
+  /* sword+shield start: tools locked, then unlock */
+  SAVE.tools={bomb:0,boom:0,bow:0,hook:0};bombs=0;arrows=0;
+  placeBomb();ok('bomb-locked-start',bombs===0&&placedBombs.length===0);
+  ok('tool-unlock',unlockTool('bomb')&&hasTool('bomb')&&bombs>=6);
+  for(const tk of TOOL_ORDER)SAVE.tools[tk]=1;bombs=6;arrows=12;
+  ok('layouts-varied',new Set(rooms.filter(r=>r.on).map(r=>r.layout)).size>=4);
+  ok('shop-room-exists',rooms.some(r=>r.on&&r.kind==='shop'));
   const step=n=>{for(let i=0;i<n;i++)update(1/60)};
   /* push block onto switch -> gate latch */
   let bl=room.props.blocks[0],sw=room.props.switches[0];
@@ -1350,6 +1559,17 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    P.x=eye.x;P.z=eye.z+3.4;P.face=Math.PI;arrows=5;bowCd=0;shootBow();step(40);
    ok('eye-arrow',eye.hit)}
   else ok('eye-arrow',true);
+  /* in-game shop: buy with essence */
+  const shopR=rooms.find(r=>r.on&&r.kind==='shop');
+  if(shopR){room=shopR;spawnRoom(room);essence=60;SAVE.essenceBank=0;
+   const it=pickups.find(pk=>pk.kind==='shopitem');
+   ok('shop-buy',!!it&&buyShop(it)&&it.got&&essence===60-it.price)}
+  else ok('shop-buy',false);
+  /* 10s core: kill stretches clock, late life pays x3 */
+  room=at(2,4);spawnRoom(room);life=2.5;maxLife=10;essence=0;
+  enemies.push({x:0,z:0,r:.5,hp:1,vx:0,vz:0,ph:0,cd:9,flash:0,tele:0});
+  room.cleared=false;damageEnemy(enemies[enemies.length-1],5,0,0);
+  ok('pulse-kill-time-rose',life>2.5&&essence>=6);
  }catch(err){R.push('EXC:'+err.message)}
  document.title='TEST '+R.join(' ');
  const dv=document.createElement('div');dv.id='testout';
@@ -1358,9 +1578,9 @@ window.__game={get state(){return state},get room(){return room.kind},
  get enemies(){return enemies.length},get life(){return life},
  get mode(){return mode},get level(){return level},get score(){return score},
  get bossPhase(){return boss?boss.phase||1:0},get bossPhase(){return boss?boss.phase||1:0},get equip(){return SAVE.equip},get equip(){return SAVE.equip},get perm(){return SAVE.perm},get essenceBank(){return SAVE.essenceBank},get cardPhase(){return cardPhase},
- get smallKeys(){return smallKeys},get arrows(){return arrows},get bombs(){return bombs},get blocking(){return blocking},
+ get tools(){return SAVE.tools},get layout(){return room.layout},get shopItems(){return pickups.filter(p=>p.kind==='shopitem').length},get smallKeys(){return smallKeys},get arrows(){return arrows},get bombs(){return bombs},get blocking(){return blocking},
  get solved(){return room.props?room.props.solved:false},
- startRun,win,die,hookshot,placeBomb,throwBoom,shootBow,buyPerm,gainPerm,permCost};
+ startRun,win,die,hookshot,placeBomb,throwBoom,shootBow,buyPerm,gainPerm,permCost,buyShop,unlockTool,hasTool};
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
