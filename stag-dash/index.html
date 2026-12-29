@@ -5,7 +5,27 @@
 canvas{width:min(100vw,56.25vh);height:min(177.78vw,100vh);touch-action:none;background:#16283a}</style></head>
 <body><canvas id="c" width="720" height="1280"></canvas><script>
 const cv=document.getElementById('c'),x=cv.getContext('2d');
-let keys=new Set(),gates=new Set(),life=1,best=+localStorage.getItem('stagbest')||0;
+let keys=new Set(),gates=new Set(),life=1,best=0;
+try{best=+localStorage.getItem('stagbest')||0}catch(e){}
+let paused=false,muted=false,won=false,shake=0,particles=[],pickupsTaken=new Set();
+const OBSTACLES=[];
+for(let i=0;i<28;i++)OBSTACLES.push({x:140+((i*173)%440),y:650+i*165,r:34+(i%3)*10,kind:i%3});
+const PICKUPS=[];
+for(let i=0;i<16;i++)PICKUPS.push({x:150+((i*211)%420),y:800+i*290,kind:i%2?'clock':'rose'});
+let AC=null;
+function beep(f,d){if(muted)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();
+if(AC.state==='suspended')AC.resume();const o=AC.createOscillator(),g=AC.createGain();
+o.frequency.value=f;g.gain.value=.05;o.connect(g);g.connect(AC.destination);
+o.start();g.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+d);o.stop(AC.currentTime+d)}catch(e){}}
+function burst(px,py,col){for(let i=0;i<18;i++)particles.push({x:px,y:py,
+vx:(Math.random()-.5)*260,vy:(Math.random()-.5)*260,t:.7,col})}
+addEventListener('keydown',e=>{
+  if(e.key==='p'||e.key==='Escape'){paused=!paused;msg=paused?'Paused. P resumes.':'Run, stag.'}
+  if(e.key==='m'){muted=!muted;msg=muted?'Sound off.':'Sound on.'}
+  if(e.key==='ArrowLeft'||e.key==='a')tx=Math.max(60,tx-90);
+  if(e.key==='ArrowRight'||e.key==='d')tx=Math.min(660,tx+90);
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&!dead)paused=true});
 let px=360,py=0,t=10,path=[],ghost=[],tx=360,dead=0,msg='Drag to steer. You live 10 seconds.';
 const KEYPOS=[[180,900],[540,1900],[200,2900],[520,3900]],GATEPOS=[1400,2400,3400,4400];
 function reset(){ghost=path;path=[];px=360;py=Math.max(0,(life-1)*0);t=10;dead=0}
@@ -17,17 +37,39 @@ x.moveTo(cx+34*s,cy-30*s);x.lineTo(cx+48*s,cy-58*s);x.moveTo(cx+42*s,cy-44*s);x.
 x.moveTo(cx+26*s,cy-30*s);x.lineTo(cx+18*s,cy-58*s);x.moveTo(cx+22*s,cy-44*s);x.lineTo(cx+6*s,cy-52*s);x.stroke()}
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;
-if(dead>0){dead-=dt;if(dead<=0){life++;reset()}}
+if(paused){/* frozen */}
+else if(dead>0){dead-=dt;if(dead<=0){life++;reset()}}
 else{t-=dt;py+=430*dt;px+=(tx-px)*Math.min(1,dt*7);px=Math.max(60,Math.min(660,px));
 path.push([px,py]);
 KEYPOS.forEach((k,i)=>{if(!keys.has(i)&&Math.abs(k[0]-px)<70&&Math.abs(k[1]-py)<70){keys.add(i);msg='Key kept forever: '+keys.size+'/4'}});
 GATEPOS.forEach((g,i)=>{if(py>g&&py<g+60&&!gates.has(i)){if(keys.size>i){gates.add(i);msg='Gate '+(i+1)+' stays open.'}else{py=g-60;msg='Locked. A key from a past life opens it.'}}});
-if(t<=0){dead=1.1;msg='Dead at '+Math.floor(py)+'m. Keys and gates stay. Ghost runs next life.';
-if(py>best){best=Math.floor(py);localStorage.setItem('stagbest',best)}}}
-let cam=py-900;
+OBSTACLES.forEach(o=>{if(Math.hypot(o.x-px,o.y-py)<o.r+26&&t>0){
+  t=Math.max(0,t-1.2);shake=14;burst(px,py,'#ff8a7a');beep(140,.18);
+  msg='Thorn hit: -1.2s. Weave around the dark rocks.';o.y=-9999}});
+PICKUPS.forEach((pk,i)=>{if(!pickupsTaken.has(i)&&Math.hypot(pk.x-px,pk.y-py)<58){
+  pickupsTaken.add(i);burst(pk.x,pk.y,pk.kind==='clock'?'#8ad7ff':'#ff9ec4');
+  if(pk.kind==='clock'){t=Math.min(12,t+1.5);msg='Clock rose: +1.5s.';beep(880,.15)}
+  else{msg='Rose kept. The ghost approves.';beep(660,.12)}}});
+if(py>5000&&!won){won=true;msg='BEYOND THE LAST GATE. Saint stag, indeed.';beep(1046,.4)}
+if(t<=0){dead=1.1;beep(196,.35);msg='Dead at '+Math.floor(py)+'m. Keys and gates stay. Ghost runs next life.';
+if(py>best){best=Math.floor(py);try{localStorage.setItem('stagbest',best)}catch(e){}}}}
+let cam=py-900+(shake?(Math.random()-.5)*shake:0);shake=Math.max(0,shake-60*dt);
+particles=particles.filter(pt=>(pt.t-=dt)>0);
+particles.forEach(pt=>{pt.x+=pt.vx*dt;pt.y+=pt.vy*dt});
 x.fillStyle='#16283a';x.fillRect(0,0,720,1280);
 x.fillStyle='#1d3a2a';x.fillRect(0,0,90,1280);x.fillRect(630,0,90,1280);
 x.fillStyle='#274b63';for(let i=0;i<14;i++){let yy=((i*173-cam)%1280+1280)%1280;x.beginPath();x.arc(120+(i*97)%480,yy,26+(i%3)*14,0,7);x.fill()}
+OBSTACLES.forEach(o=>{let yy=1280-(o.y-cam)-160;if(yy<-80||yy>1360)return;
+x.fillStyle=o.kind?'#233026':'#2c2118';x.beginPath();x.arc(o.x,yy,o.r,0,7);x.fill();
+x.strokeStyle='#0d1512';x.lineWidth=5;x.stroke();
+x.fillStyle='#7a4b3a';x.beginPath();x.arc(o.x-o.r*.3,yy-o.r*.3,o.r*.28,0,7);x.fill()});
+PICKUPS.forEach((pk,i)=>{if(pickupsTaken.has(i))return;let yy=1280-(pk.y-cam)-160;
+if(yy<-60||yy>1340)return;x.fillStyle=pk.kind==='clock'?'#8ad7ff':'#ff9ec4';
+x.beginPath();x.arc(pk.x,yy,20,0,7);x.fill();x.fillStyle='#10202e';
+x.font='bold 24px sans-serif';x.textAlign='center';
+x.fillText(pk.kind==='clock'?'+':'R',pk.x,yy+8)});
+particles.forEach(pt=>{let yy=1280-(pt.y-cam)-160;x.fillStyle=pt.col;
+x.globalAlpha=Math.max(0,pt.t);x.beginPath();x.arc(pt.x,yy,6,0,7);x.fill();x.globalAlpha=1});
 KEYPOS.forEach((k,i)=>{if(keys.has(i))return;let yy=1280-(k[1]-cam)-160;x.fillStyle='#ffd75e';
 x.beginPath();x.arc(k[0],yy,20,0,7);x.fill();x.fillRect(k[0]+14,yy-6,42,12);x.fillRect(k[0]+40,yy+4,10,22)});
 GATEPOS.forEach((g,i)=>{let yy=1280-(g-cam)-160;x.fillStyle=gates.has(i)?'#3f7d4e':'#8a4b3a';
@@ -43,6 +85,9 @@ x.fillText(Math.max(0,t).toFixed(1)+'s  life '+life+'  '+Math.floor(py)+'m  best
 x.font='28px sans-serif';x.fillText('keys '+keys.size+'/4  gates '+gates.size+'/4',360,136);
 x.fillStyle='rgba(0,0,0,.5)';x.fillRect(0,1190,720,90);x.fillStyle='#ffe9a8';x.font='30px sans-serif';
 x.fillText(msg,360,1245);
+if(paused){x.fillStyle='rgba(0,0,0,.55)';x.fillRect(0,0,720,1280);
+x.fillStyle='#fff';x.font='bold 64px sans-serif';x.fillText('PAUSED',360,620);
+x.font='30px sans-serif';x.fillText('P resume · M sound · arrows steer',360,680)}
 requestAnimationFrame(frame)}
 requestAnimationFrame(frame);
 function steer(e){let r=cv.getBoundingClientRect();let p=e.touches?e.touches[0]:e;tx=(p.clientX-r.left)/r.width*720}
