@@ -114,7 +114,7 @@ let state='title',t=0,life=10,lives=1,keys=0,essence=0,combo=0,comboT=0,score=0,
 let room=at(2,4),enemies=[],pickups=[],parts=[],orbs=[],ghost=[],ghostRec=[],ghostT=0;
 let slashFx=0,slashDir=0,dashCd=0,slashCd=0,invuln=0,boss=null;
 let up={speed:0,slash:0,heart:0,shield:0,magnet:0,clock:0,combo:0,essence:0,dash:0};
-let shield=0,magnetT=0,slowT=0,hitstop=0,toast=null,spikes=[],dashReward=false,spikeCd=0;
+let shield=0,magnetT=0,slowT=0,hitstop=0,toast=null,levelMsg='',spikes=[],dashReward=false,spikeCd=0;
 let mode='story',level=1,floorN=1,ng=false,kills=0,deaths=0,perfects=0,giftsGot=0;
 let runTime=0,feverT=0,maxLife=10,relics=[],achToast=null,cardChoices=[];
 let smallKeys=0,arrows=0,bombs=0,blocking=false,blockHeld=false,shieldPtr=-1;
@@ -142,7 +142,7 @@ function unlockTool(k){if(!k||SAVE.tools[k])return false;SAVE.tools[k]=1;
  if(k==='bomb')bombs=Math.max(bombs,6);if(k==='bow')arrows=Math.max(arrows,12);
  save();toast={kind:k,t:3,label:TOOL_INFO[k][0]+' UNLOCKED - '+TOOL_INFO[k][1]};
  beep(1174,.35,'triangle');burst(P.x,1.4,P.z,0xffd166,36,4);return true}
-function lockedTool(k){toast={kind:'lock',t:2.2,label:TOOL_INFO[k][0]+' locked - find it in gift/shrine/shop'};
+function lockedTool(k){beep(220,.15);toast={kind:'lock',t:2.2,label:TOOL_INFO[k][0]+' locked - find it in gift/shrine/shop'};
  beep(220,.15);return true}
 function pulseMul(){return life<=3?3:life<=7?2:1} /* 10s core: late life = rich life */
 /* hero colors: id,slot,name,css,hex */
@@ -407,7 +407,7 @@ function hookshot(){if(!hasTool('hook'))return lockedTool('hook');if(hookCd>0||h
  else{tx=P.x+Math.sin(P.face)*5.5;tz=P.z+Math.cos(P.face)*5.5}
  hook={x:P.x,z:P.z,tx,tz,tgt,kind,phase:'out',t:0};beep(900,.12,'sine')}
 function placeBomb(){if(!hasTool('bomb'))return lockedTool('bomb');if(bombCd>0||state!=='play')return;
- if(bombs<=0){beep(200,.15);toast={kind:'bomb',t:.8};return}
+ if(bombs<=0){beep(200,.15);toast={kind:'bomb',t:1.4,label:'NO BOMBS - find bombs'};return}
  bombCd=.5;bombs--;
  placedBombs.push({x:clamp(P.x+Math.sin(P.face)*.85,-RX+.6,RX-.6),
   z:clamp(P.z+Math.cos(P.face)*.85,-RZ+.6,RZ-.6),t:1.25});
@@ -431,7 +431,7 @@ function throwBoom(){if(!hasTool('boom'))return lockedTool('boom');if(boomCd>0||
  projs.push({kind:'boom',x:P.x,z:P.z,vx:Math.sin(P.face)*10.5,
   vz:Math.cos(P.face)*10.5,t:0,life:2.4});beep(760,.1,'sine')}
 function shootBow(){if(!hasTool('bow'))return lockedTool('bow');if(bowCd>0||state!=='play')return;
- if(arrows<=0){beep(200,.15);toast={kind:'bow',t:.8};return}
+ if(arrows<=0){beep(200,.15);toast={kind:'bow',t:1.4,label:'NO ARROWS - find arrows'};return}
  bowCd=.38;arrows--;aimAt(8);
  projs.push({kind:'arrow',x:P.x,z:P.z,vx:Math.sin(P.face)*16,
   vz:Math.cos(P.face)*16,t:0,life:1.1});beep(1100,.07,'sine')}
@@ -1161,7 +1161,9 @@ function hud(){x.clearRect(0,0,W,H);
      x.fillText('\u221e',b.cx,iy+24)}
     else calIcon(b.cx,iy,1.05);
     x.fillStyle='#fff';x.font='900 30px system-ui,sans-serif';
-    x.fillText(b.label,b.cx,b.cy+46)}
+    x.fillText(b.label,b.cx,b.cy+46);
+    if(b.id==='daily'){x.fillStyle='#ffd166';x.font='800 20px system-ui,sans-serif';
+     x.fillText(dailyKey(),b.cx,b.cy+72)}}
    x.fillStyle='rgba(255,255,255,.65)';x.font='700 24px system-ui,sans-serif';
    /* tool progression row: sword+shield start, rest unlock */
    const trow=[['sword',1],['shield',1],['bomb',hasTool('bomb')],
@@ -1205,8 +1207,8 @@ function hud(){x.clearRect(0,0,W,H);
     x.strokeStyle='#ffd166';x.lineWidth=4;x.stroke();
     if(open){x.fillStyle='#fff';x.font='900 72px system-ui,sans-serif';x.fillText(lv,cx,cy+16);
      if(SAVE.cleared[lv])starIcon(cx+52,cy-52,.75)}
-    else lockIcon(cx,cy,1.25)}
-   window.__levels=tiles;
+    else{lockIcon(cx,cy-14,1.1);x.fillStyle='rgba(255,255,255,.75)';x.font='900 34px system-ui,sans-serif';x.fillText(lv,cx,cy+58)}}
+   window.__levels=tiles;if(levelMsg){x.fillStyle='#ffd166';x.font='900 32px system-ui,sans-serif';x.fillText(levelMsg,360,1128)}
    x.fillStyle='#fff';x.font='900 44px system-ui,sans-serif';x.fillText('‹ BACK',360,1210);return}
   return}
  /* top bar: hearts, timer ring, key, rose */
@@ -1228,11 +1230,13 @@ function hud(){x.clearRect(0,0,W,H);
  x.textAlign='right';x.fillStyle='#ff8fab';x.fillText(essence+SAVE.essenceBank,686,77);
  x.textAlign='center';roseIcon(606,58,.9);
  /* one status pill: level + combo; fever = thin bar under top bar */
- pill(combo>1?150:104,152,combo>1?276:168,60);starIcon(52,152,.72);
+ pill(mode==='daily'?196:combo>1?150:104,152,mode==='daily'?360:combo>1?276:168,60);starIcon(52,152,.72);
  x.fillStyle='#fff';x.font='900 34px system-ui,sans-serif';
- x.fillText(mode==='arcade'?'F'+floorN:ng?'NG+'+level:level,112,165);
- if(combo>1){boltIcon(196,152,.8);x.fillStyle='#ffe14d';
+ x.fillText(mode==='daily'?'DAILY '+dailyKey():mode==='arcade'?'F'+floorN:ng?'NG+'+level:level,mode==='daily'?218:112,165);
+ if(combo>1&&mode!=='daily'){boltIcon(196,152,.8);x.fillStyle='#ffe14d';
   x.font='900 40px system-ui,sans-serif';x.fillText('x'+combo,252,167)}
+ if(combo>1&&mode==='daily'){x.fillStyle='#ffe14d';x.font='900 30px system-ui,sans-serif';
+  x.fillText('x'+combo,352,163)}
  if(state==='play'&&life<=7){pill(300,206,280,54);
   roseIcon(196,202,.8);x.fillStyle=life<=3?'#ff8fab':'#ffd166';
   x.font='900 32px system-ui,sans-serif';
@@ -1371,6 +1375,7 @@ function hud(){x.clearRect(0,0,W,H);
   heart(292,772,1.25,'#ff3b5c');x.font='900 46px system-ui,sans-serif';
   x.fillText(lives,352,790);clockIcon(448,768,.9);
   x.fillText(Math.floor(runTime/60)+':'+String(Math.floor(runTime%60)).padStart(2,'0'),540,790);
+  if(mode==='daily'){x.fillStyle='#ffd166';x.font='900 36px system-ui,sans-serif';x.fillText('DAILY '+dailyKey()+' BEST '+(SAVE.daily[dailyKey()]||score),360,640)}
   const grade=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
   starIcon(360,880,1.5);x.fillStyle='#241428';x.font='900 52px system-ui,sans-serif';
   x.fillText(grade,360,898);
@@ -1449,9 +1454,11 @@ function press(p){
     else if(b.id==='eshop'){state='eshop';permMsg='';beep(740,.07)}
     return}return}
  if(state==='levels'){
-  if(state==='levels')for(const t of(window.__levels||[]))
-   if(t.open&&Math.abs(p.x-t.cx)<92&&Math.abs(p.y-t.cy)<92){
-    startRun('story',t.lv,false);return}
+  for(const t of(window.__levels||[]))
+   if(Math.abs(p.x-t.cx)<92&&Math.abs(p.y-t.cy)<92){
+    if(t.open){levelMsg='';startRun('story',t.lv,false)}
+    else{levelMsg='LV '+t.lv+' locked - clear LV '+(t.lv-1)+' first';beep(220,.15)}
+    return}
   if(p.y>1120)state='title';return}
  if(state==='win'){for(const b of(window.__win||[]))
    if(Math.abs(p.x-b.cx)<150&&Math.abs(p.y-b.cy)<66){
