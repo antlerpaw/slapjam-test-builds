@@ -3226,6 +3226,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilLedgerInit',typeof debilLedgerInit==='function');
   ok('debil-debilSettingsInit',typeof debilSettingsInit==='function');
   ok('debil-debilPickupsInit',typeof debilPickupsInit==='function');
   ok('debil-debilBossInit',typeof debilBossInit==='function');
@@ -3839,6 +3840,104 @@ function debilSettingsInit(){
  });
 }
 debilSettingsInit();
+
+
+/* ===== debil: run ledger (F3) =====
+   Records finished runs locally, shows lifetime totals and the
+   last runs, exports JSON. Pure observation: never touches sim. */
+const DEBIL_LEDGER_KEY='mega-debil-ledger';
+function debilLedgerLoad(){
+ try{
+  const raw=localStorage.getItem(DEBIL_LEDGER_KEY);
+  const data=raw?JSON.parse(raw):null;
+  if(data&&Array.isArray(data.runs))return data;
+ }catch(e){}
+ return{runs:[],bestCombo:0,totalKills:0,totalDeaths:0,totalPerfects:0};
+}
+function debilLedgerSave(data){
+ try{localStorage.setItem(DEBIL_LEDGER_KEY,JSON.stringify(data))}catch(e){}
+}
+function debilLedgerInit(){
+ const data=debilLedgerLoad();
+ let wasPlay=false,runStart=0,peakCombo=0,snap=null;
+ setInterval(()=>{
+  if(state==='play'&&!wasPlay){
+   wasPlay=true;runStart=Date.now();peakCombo=0;
+   snap={kills:kills,deaths:deaths,perfects:perfects,score:score};
+  }
+  if(state==='play')peakCombo=Math.max(peakCombo,combo);
+  if(state!=='play'&&wasPlay&&snap){
+   wasPlay=false;
+   const run={
+    at:new Date().toISOString(),
+    seconds:Math.round((Date.now()-runStart)/1000),
+    score:Math.round(score-snap.score),
+    kills:kills-snap.kills,
+    deaths:deaths-snap.deaths,
+    perfects:perfects-snap.perfects,
+    peakCombo:peakCombo,
+    floor:floorN,level:level,
+   };
+   if(run.seconds>=5||run.kills>0){
+    data.runs.unshift(run);
+    data.runs=data.runs.slice(0,30);
+    data.bestCombo=Math.max(data.bestCombo,peakCombo);
+    data.totalKills+=Math.max(0,run.kills);
+    data.totalDeaths+=Math.max(0,run.deaths);
+    data.totalPerfects+=Math.max(0,run.perfects);
+    debilLedgerSave(data);
+   }
+   snap=null;
+  }
+ },400);
+ addEventListener('keydown',e=>{
+  if(e.key==='F3'){e.preventDefault();debilLedgerPanel(data)}
+ });
+}
+function debilLedgerPanel(data){
+ let panel=document.getElementById('debilLedger');
+ if(panel){panel.remove();return}
+ panel=document.createElement('div');
+ panel.id='debilLedger';
+ panel.style.cssText=[
+  'position:fixed','inset:8% 6%','z-index:120','overflow:auto',
+  'background:rgba(10,9,8,.97)','border:2px solid #ece3d0',
+  'color:#ece3d0','font-family:monospace','font-size:13px',
+  'line-height:1.75','padding:20px 22px','white-space:pre-wrap',
+ ].join(';');
+ const lines=[
+  'RUN LEDGER · F3 closes','',
+  'runs recorded   '+data.runs.length,
+  'lifetime kills  '+data.totalKills,
+  'lifetime deaths '+data.totalDeaths,
+  'perfect weaves  '+data.totalPerfects,
+  'best combo      x'+data.bestCombo,'',
+  'RECENT RUNS',
+ ];
+ if(!data.runs.length)lines.push('  none yet — die once, saint.');
+ data.runs.slice(0,12).forEach(r=>{
+  lines.push('  '+r.at.slice(0,10)+'  '+r.seconds+'s  score '+r.score+
+   '  kills '+r.kills+'  deaths '+r.deaths+'  combo x'+r.peakCombo+
+   '  floor '+r.floor);
+ });
+ lines.push('','Shift+F3 exports this ledger as JSON.');
+ panel.textContent=lines.join('\n');
+ document.body.appendChild(panel);
+}
+function debilLedgerExport(){
+ const data=debilLedgerLoad();
+ const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(blob);
+ a.download='die-again-saint-ledger.json';
+ a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+ debilToast('LEDGER EXPORTED');
+}
+addEventListener('keydown',e=>{
+ if(e.key==='F3'&&e.shiftKey){e.preventDefault();debilLedgerExport()}
+});
+debilLedgerInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
