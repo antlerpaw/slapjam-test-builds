@@ -1818,6 +1818,12 @@ function hud(){x.clearRect(0,0,W,H);
  x.font='900 31px system-ui,sans-serif';x.fillText(keys+'/2',436,64);
  roseIcon(490,46,.82);x.fillStyle='#ff8fab';x.textAlign='left';
  x.fillText(essence+SAVE.essenceBank,514,64);
+ /* debil slice: low-time readability - red vignette + kill hint under 3s */
+ if(state==='play'&&life<=3){const vg=x.createRadialGradient(360,640,300,360,640,760);
+  vg.addColorStop(0,'rgba(255,40,80,0)');vg.addColorStop(1,'rgba(255,40,80,.34)');
+  x.fillStyle=vg;x.fillRect(0,0,W,H);
+  x.fillStyle='#ff8fab';x.font='900 30px system-ui,sans-serif';x.textAlign='center';
+  x.fillText('KILL = +TIME',360,150)}
  if(state==='play'&&life<=7){x.fillStyle=life<=3?'#ff8fab':'#ffd166';
   x.font='900 19px system-ui,sans-serif';
   x.fillText('x'+pulseMul()+(life<=3?' +DMG':''),514,84)}
@@ -2216,6 +2222,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    setupProps(tr);if(L&&!tr.props.obstacles.length)rooms42=false;
    tr.props.obstacles.forEach(o=>kinds42.add(o.kind))}
   ok('rooms-42-types',rooms42&&kinds42.size>=25);
+  ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
   ok('no-drag-pill',!document.documentElement.innerHTML.includes('DRAG'+' MOVE -'));
   ok('shop-room-exists',rooms.some(r=>r.on&&r.kind==='shop'));
   const step=n=>{for(let i=0;i<n;i++)update(1/60)};
