@@ -1668,6 +1668,7 @@ function permIcon(k,cx,cy,s){if(k==='speed')boltIcon(cx,cy,s);
  else if(k==='armor')shieldIcon(cx,cy,s);
  else if(k==='thorns')swordIcon(cx,cy,s);
  else chevIcon(cx,cy,s)}
+function wrapLines(text,maxW,measure){const out=[];let line='';for(const w of String(text).split(' ')){const cand=line?line+' '+w:w;if(line&&measure(cand)>maxW){out.push(line);line=w}else line=cand}if(line)out.push(line);return out}
 function permPips(cx,cy,n){for(let d=0;d<Math.min(10,n);d++){
   x.fillStyle='#ff5d8f';x.beginPath();x.arc(cx-(Math.min(10,n)-1)*5+d*10,cy,4,0,6.29);x.fill()}}
 function permShopGrid(y0){window.__eshop=[];
@@ -1681,9 +1682,8 @@ function permShopGrid(y0){window.__eshop=[];
   x.fillStyle='rgba(16,6,30,.55)';x.beginPath();x.arc(cx-58,cy-6,30,0,6.29);x.fill();
   permIcon(k,cx-58,cy-12,.78);
   x.fillStyle='rgba(255,255,255,.82)';x.font='700 18px system-ui,sans-serif';x.textAlign='left';
-  const words=PERM_DESC[k].split(' ');let line='',ly=cy-22;
-  for(const w of words){if((line+' '+w).length>13){x.fillText(line,cx-18,ly);ly+=22;line=w}else line=line?line+' '+w:w}
-  x.fillText(line,cx-18,ly);x.textAlign='center';
+  let ly=cy-22;for(const line of wrapLines(PERM_DESC[k],104,s=>x.measureText(s).width).slice(0,3)){x.fillText(line,cx-18,ly);ly+=22}
+  x.textAlign='center';
   x.fillStyle='#fff';x.font='900 24px system-ui,sans-serif';
   x.fillText('\u221e x'+SAVE.perm[k],cx-48,cy+58);
   if(max){x.fillStyle='#bff5e8';x.font='900 26px system-ui,sans-serif';x.fillText('MAX',cx+52,cy+58)}
@@ -2450,6 +2450,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('gfx2026',GFX2026===true);
   ok('storage-guard',STORAGE_GUARD===true&&Number.isFinite(SAVE.best)&&SAVE.best>=0);
   ok('debil-combo-no-overlap',comboHudY(false,0)===126&&comboHudY(false,3)>140&&comboHudY(true,3)>comboHudY(false,3));
+  ok('debil-card-wrap',wrapLines('cat bites harder, faster',60,s=>s.length*10).every(l=>l.length*10<=60||!l.includes(' '))&&wrapLines('a b',99,s=>s.length).join(' ')==='a b');
   ok('hud-clean',HUD.barH<=72&&HUD.mapCell<=22&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
  }catch(err){R.push('EXC:'+err.message)}
