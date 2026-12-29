@@ -2689,6 +2689,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    tr.props.obstacles.forEach(o=>kinds42.add(o.kind))}
   ok('rooms-42-types',rooms42&&kinds42.size>=25);
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilHueInit',typeof debilHueInit==='function');
   ok('debil-debilTouchInit',typeof debilTouchInit==='function');
   ok('debil-debilComboInit',typeof debilComboInit==='function');
   ok('debil-debilEssenceInit',typeof debilEssenceInit==='function');
@@ -3036,6 +3037,14 @@ function debilTouchInit(){let on=false;try{on=localStorage.getItem('mega-bigtouc
  try{localStorage.setItem('mega-bigtouch',on?'1':'0')}catch(err){}apply();
  debilToast('TOUCH TARGETS '+(on?'LARGE':'NORMAL')+' · F9')}})}
 debilTouchInit();
+function debilHueInit(){let on=false;try{on=localStorage.getItem('mega-hue')==='1'}catch(e){}
+ const apply=()=>{const w=document.getElementById('wrap');
+ const base=w.style.filter.replace(/hue-rotate\([^)]*\)/g,'').trim();
+ w.style.filter=(base+' '+(on?'hue-rotate(38deg)':'')).trim()};
+ apply();addEventListener('keydown',e=>{if(e.key==='F10'){e.preventDefault();on=!on;
+ try{localStorage.setItem('mega-hue',on?'1':'0')}catch(err){}apply();
+ debilToast('COLOR SHIFT '+(on?'ON':'OFF')+' · F10')}})}
+debilHueInit();
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
