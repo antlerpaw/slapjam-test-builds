@@ -2689,6 +2689,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    tr.props.obstacles.forEach(o=>kinds42.add(o.kind))}
   ok('rooms-42-types',rooms42&&kinds42.size>=25);
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilComboInit',typeof debilComboInit==='function');
   ok('debil-debilEssenceInit',typeof debilEssenceInit==='function');
   ok('debil-debilWakeInit',typeof debilWakeInit==='function');
   ok('debil-debilLowLifeInit',typeof debilLowLifeInit==='function');
@@ -3023,6 +3024,10 @@ function debilEssenceInit(){let mark=50;
  setInterval(()=>{if(state==='play'&&essence>=mark){debilToast('ESSENCE '+mark+' · SAINT FED');mark+=50}
  if(state!=='play'&&essence<mark-50)mark=Math.max(50,Math.floor(essence/50)*50+50)},400)}
 debilEssenceInit();
+function debilComboInit(){let seen='D';
+ setInterval(()=>{if(state!=='play')return;const r=styleRank();
+ if(r!==seen){if(combo>=3)debilToast('STYLE '+r+' · x'+combo);seen=r}},300)}
+debilComboInit();
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
