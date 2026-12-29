@@ -3019,6 +3019,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    tr.props.obstacles.forEach(o=>kinds42.add(o.kind))}
   ok('rooms-42-types',rooms42&&kinds42.size>=25);
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilEliteInit',typeof debilEliteInit==='function');
   ok('debil-debilPerfectInit',typeof debilPerfectInit==='function');
   ok('debil-debilDeathInit',typeof debilDeathInit==='function');
   ok('debil-debilKeysInit',typeof debilKeysInit==='function');
@@ -3441,6 +3442,10 @@ function debilPerfectInit(){let mark=5;
  setInterval(()=>{if(typeof perfects!=='undefined'&&perfects>=mark){
  debilToast('PERFECT WEAVES · '+perfects);mark+=5}},500)}
 debilPerfectInit();
+function debilEliteInit(){let seen=typeof elitesDown!=='undefined'?elitesDown:0;
+ setInterval(()=>{if(typeof elitesDown!=='undefined'&&elitesDown>seen){seen=elitesDown;
+ debilToast('ELITE DOWN · '+elitesDown)}},500)}
+debilEliteInit();
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
