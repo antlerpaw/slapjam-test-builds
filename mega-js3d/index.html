@@ -2018,18 +2018,18 @@ function hud(){x.clearRect(0,0,W,H);
    x.fillStyle='#ffd166';x.font='900 64px system-ui,sans-serif';
    x.fillText('HOW TO PLAY',360,190);
    panel(360,640,640,800,36,'rgba(30,14,52,.92)','rgba(255,209,102,.8)');
-   const lines=[['DIE EVERY 10s','your life is 10.0 seconds'],
-    ['DRAG + SWORD','drag to move; slash foes for time and roses'],
-    ['KEYS + TOOLS','collect 2 boss keys; find tools in rooms'],
-    ['GIFTS = REWARDS','17 gifts, icon + name = effect'],
-    ['DECEM DRUM','step on the lit gold pad on beat'],
-    ['DEATH = CARDS','pick 1 of 3, upgrades stay forever'],
-    ['BIOMES MOCHI ELITE','12 biomes; your cat bites; wardens hit hard'],
-    ['HACK AND SLASH','3-hit chain, 3rd = SAINT HEAVY'],
-    ['AIR PARRY DASH','juggle foes, shield tap, dash cancel'],
-    ['SECRET WALLS','bomb pale cracked walls - hidden rooms'],
-    ['RELICS + SHOP','find relics and spend roses in shops'],
-    ['GOAL','clear rooms, beat the SAINT boss']];
+   const lines=[['SURVIVE THE CLOCK','You have 10 seconds. Defeat foes to gain time.'],
+    ['MOVE','Drag the left joystick or use WASD.'],
+    ['ATTACK + DASH','Tap sword / J to attack; tap dash / K to dash.'],
+    ['JUMP + SHIELD','Tap jump / L or Space; hold shield / F or Shift.'],
+    ['TOOLS','Tap tool icons, or use Q / 1, E / 2, R / 3, T / 4.'],
+    ['TOOL ORDER','Hookshot, bomb, boomerang, bow. Find them in rooms.'],
+    ['PAUSE + SOUND','Tap pause or press P / Esc. Press M to mute.'],
+    ['EXPLORE','Clear rooms, collect keys and bomb cracked walls.'],
+    ['DECEM DRUM','Step on the glowing gold pad to the beat.'],
+    ['UPGRADES','Choose a permanent upgrade after each death.'],
+    ['ROSES + RELICS','Collect roses for upgrades and find relics in rooms.'],
+    ['GOAL','Collect boss keys and defeat the Saint.']];
    lines.forEach((L,i)=>{const ly=262+i*62;
     x.fillStyle='#ffd166';x.font='900 30px system-ui,sans-serif';
     x.fillText(L[0],360,ly);
@@ -2451,7 +2451,7 @@ addEventListener('keydown',e=>{unlockAudio();const k=e.key.toLowerCase();keysDow
  if(k==='m')toggleMute();if((k==='p'||k==='escape')&&state==='play')paused=!paused;if(paused)return;if(k==='j')slash();if(k==='k')dash();if(k==='l'||k===' ')jump();
  if(k==='q'||k==='1')hookshot();if(k==='e'||k==='2')placeBomb();
  if(k==='r'||k==='3')throwBoom();if(k==='t'||k==='4')shootBow();
- if(state==='title'&&k==='h')state='how';
+ if(state==='title'&&k==='h'){state='how';return}
  if(state==='title'&&k==='a')state='ach';
  if((state==='how'||state==='ach')&&(k==='h'||k==='a'||k==='escape'))state='title';
  if(state==='credits'&&k==='escape')state='title';
@@ -2524,6 +2524,16 @@ if(qs.has('play')||demo){state='play';
 
 if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
  try{const initialMute=muted;
+  {const oldFillText=x.fillText,labels=[];
+   try{state='title';paused=false;hud();const button=window.__menu.find(b=>b.id==='how');
+    press({x:button.cx,y:button.cy});ok('how-menu-open',state==='how');
+    x.fillText=function(...a){labels.push(a[0]);return oldFillText.apply(this,a)};hud();
+    ok('how-controls-render', ['MOVE','ATTACK + DASH','JUMP + SHIELD','TOOLS','TOOL ORDER','PAUSE + SOUND'].every(label=>labels.includes(label)));
+    ok('how-keyboard-render',labels.some(label=>label.includes('WASD'))&&labels.some(label=>label.includes('Q / 1'))&&labels.some(label=>label.includes('P / Esc')));
+    press({x:360,y:1180});ok('how-back',state==='title');
+    window.dispatchEvent(new KeyboardEvent('keydown',{key:'h'}));const opened=state==='how';
+    window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));ok('how-key-navigation',opened&&state==='title');
+   }finally{x.fillText=oldFillText}}
   {const oldAch=SAVE.ach,oldToast=achToast,oldQueue=achQueue;
    try{SAVE.ach={};achToast=null;achQueue=[];
     unlock('kills10');unlock('kills50');unlock('combo20');unlock('kills10');
