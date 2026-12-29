@@ -2689,6 +2689,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    tr.props.obstacles.forEach(o=>kinds42.add(o.kind))}
   ok('rooms-42-types',rooms42&&kinds42.size>=25);
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilShare',typeof debilShare==='function');
   ok('debil-debilNetInit',typeof debilNetInit==='function');
   ok('debil-debilTitleInit',typeof debilTitleInit==='function');
   ok('debil-debilHueInit',typeof debilHueInit==='function');
@@ -3055,6 +3056,10 @@ debilTitleInit();
 function debilNetInit(){addEventListener('offline',()=>debilToast('OFFLINE · SAINT CONTINUES'));
  addEventListener('online',()=>debilToast('BACK ONLINE'))}
 debilNetInit();
+function debilShare(){const txt=(typeof resultText==='function')?resultText():'DIE AGAIN SAINT';
+ if(navigator.share)navigator.share({title:'DIE AGAIN SAINT',text:txt}).catch(()=>{});
+ else debilCopyResult()}
+addEventListener('keydown',e=>{if(e.key==='F11'){e.preventDefault();debilShare()}});
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
