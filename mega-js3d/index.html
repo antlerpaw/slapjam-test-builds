@@ -3353,6 +3353,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilRecapInit',typeof debilRecapInit==='function');
   ok('debil-debilBackupInit',typeof debilBackupInit==='function');
   ok('debil-debilQuestsInit',typeof debilQuestsInit==='function');
   ok('debil-debilAnnouncerInit',typeof debilAnnouncerInit==='function');
@@ -4571,6 +4572,64 @@ function debilBackupInit(){
  window.__DEBIL_BACKUP__={collect:debilBackupCollect,validate:debilBackupValidate};
 }
 debilBackupInit();
+
+
+/* ===== debil: death recap =====
+   When a run ends, a short honest autopsy: what the saint did,
+   where it fell, and one concrete thing to try next run. */
+function debilRecapAdvice(run){
+ if(run.peakCombo<6)return'Weave through red telegraphs to build combo before trading hits.';
+ if(run.perfects===0)return'No perfect weaves: dodge later, into the windup, not away from it.';
+ if(run.kills<15)return'Kill pace starved the clock: hunt packs, skip lone stragglers.';
+ if(run.floor<3)return'Push doors earlier; essence banked on floor 1 pays for floor 3.';
+ if(run.deaths>3)return'Deaths stacked up: guard (G) through the pulse, then punish.';
+ return'Strong run. Raise the daily target and chase style rank SSS.';
+}
+function debilRecapInit(){
+ let wasPlay=false,start=0,peakCombo=0,snap=null;
+ const panel=document.createElement('div');
+ panel.id='debilRecap';
+ panel.style.cssText=[
+  'position:fixed','left:50%','bottom:12%','transform:translateX(-50%)',
+  'z-index:110','width:min(88vw,430px)','background:rgba(10,9,8,.96)',
+  'border:2px solid #c8102e','color:#ece3d0','font-family:monospace',
+  'font-size:13px','line-height:1.75','padding:16px 18px',
+  'white-space:pre-wrap','display:none',
+ ].join(';');
+ document.body.appendChild(panel);
+ panel.onclick=()=>{panel.style.display='none'};
+ setInterval(()=>{
+  if(state==='play'&&!wasPlay){
+   wasPlay=true;start=Date.now();peakCombo=0;
+   panel.style.display='none';
+   snap={kills:kills,deaths:deaths,perfects:perfects,score:score};
+  }
+  if(state==='play')peakCombo=Math.max(peakCombo,combo);
+  if(state!=='play'&&wasPlay&&snap){
+   wasPlay=false;
+   const run={
+    seconds:Math.round((Date.now()-start)/1000),
+    score:Math.round(score-snap.score),
+    kills:kills-snap.kills,deaths:deaths-snap.deaths,
+    perfects:perfects-snap.perfects,peakCombo:peakCombo,floor:floorN,
+   };
+   snap=null;
+   if(run.seconds<8)return;
+   panel.textContent=[
+    'DEATH RECAP · tap to dismiss','',
+    'survived   '+run.seconds+'s on floor '+run.floor,
+    'score      '+run.score,
+    'kills      '+run.kills+'  ('+(run.kills/Math.max(1,run.seconds/60)).toFixed(1)+'/min)',
+    'peak combo x'+run.peakCombo+'  style '+(run.peakCombo>=30?'SSS':run.peakCombo>=22?'SS':run.peakCombo>=15?'S':run.peakCombo>=10?'A':run.peakCombo>=6?'B':run.peakCombo>=3?'C':'D'),
+    'perfects   '+run.perfects+'  deaths '+run.deaths,'',
+    'NEXT RUN: '+debilRecapAdvice(run),
+   ].join('\n');
+   panel.style.display='block';
+   setTimeout(()=>{panel.style.display='none'},14000);
+  }
+ },400);
+}
+debilRecapInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
