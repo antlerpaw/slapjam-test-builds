@@ -1979,6 +1979,9 @@ function hud(){x.clearRect(0,0,W,H);
   x.fillStyle='rgba(255,255,255,.25)';x.beginPath();x.roundRect(112,108,240,20,10);x.fill();
   x.fillStyle='#ff3b5c';x.beginPath();
   x.roundRect(112,108,240*clamp(boss.hp/boss.maxhp,0,1),20,10);x.fill();
+  x.font='900 15px system-ui,sans-serif';x.textAlign='center';
+  x.lineWidth=3;x.strokeStyle='#281020';x.strokeText('THE SAINT',232,123);
+  x.fillStyle='#fff';x.fillText('THE SAINT',232,123);
   for(let i=0;i<3;i++){x.fillStyle=i<(boss.phase||1)?'#ffd166':'rgba(255,255,255,.3)';
    x.beginPath();x.arc(374+i*26,118,8,0,6.29);x.fill()}}
  if(state==='play'&&!paused&&tutorialTime>0){const elapsed=8-tutorialTime,alpha=Math.min(1,(elapsed%2)*4,(2-elapsed%2)*4);
@@ -2543,6 +2546,17 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    ok('low-hp-vignette-hud',hud.toString().includes("dangerVignette(state==='play',P.hp,life,t,REDUCED_MOTION)"))}
   ok('debil-lowtime-tick',lowTimeTick(3.01,2.99)&&lowTimeTick(1.01,.99)&&!lowTimeTick(5.01,4.99)&&!lowTimeTick(2.5,2.4));
   ok('debil-hp-pips',hpPips(5,5)===0&&hpPips(2,5)===2&&hpPips(20,30)===8&&guardian.toString().includes('hpPips(e.hp'));
+  {const oldBoss=boss,oldEnemies=enemies,oldFillText=x.fillText,oldRoundRect=x.roundRect,labels=[],bars=[];
+   try{x.fillText=function(...a){labels.push(a);return oldFillText.apply(this,a)};
+    x.roundRect=function(...a){bars.push(a);return oldRoundRect.apply(this,a)};
+    state='play';paused=false;boss={hp:5,maxhp:10,phase:2};enemies=[boss];hud();
+    ok('boss-hud-label',labels.some(a=>a[0]==='THE SAINT'&&a[1]===232&&a[2]===123));
+    ok('boss-hud-half',bars.some(a=>a[0]===112&&a[1]===108&&a[2]===120));
+    bars.length=0;boss.hp=20;hud();const full=bars.some(a=>a[0]===112&&a[1]===108&&a[2]===240);
+    bars.length=0;boss.hp=-1;hud();ok('boss-hud-clamped',full&&bars.some(a=>a[0]===112&&a[1]===108&&a[2]===0));
+    labels.length=0;bars.length=0;enemies=[];hud();
+    ok('boss-hud-hidden',!labels.some(a=>a[0]==='THE SAINT')&&!bars.some(a=>a[0]===112&&a[1]===108));
+   }finally{x.fillText=oldFillText;x.roundRect=oldRoundRect;boss=oldBoss;enemies=oldEnemies}}
   {const pk0=pickups,room0=room;state='play';room=at(2,4);pickups=[{x:P.x,z:P.z,kind:'gift',fx:'heart'}];const nl=nearPickupLabel();pickups=pk0;room=room0;ok('debil-near-pickup-label',!!nl&&nl.includes('HEART'))}
   ok('debil-dash-ready',cooldownReady(.01,-.01)&&!cooldownReady(-.1,-.2)&&!cooldownReady(.5,.4));
   ok('hud-clean',HUD.barH<=72&&HUD.mapCell<=22&&HUD.mapY>HUD.barY+HUD.barH/2&&
