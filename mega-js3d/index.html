@@ -1880,7 +1880,9 @@ function hud(){x.clearRect(0,0,W,H);
  const mini=fn=>{x.fillStyle='rgba(20,8,36,.62)';x.beginPath();
   x.arc(mx,my,21,0,6.29);x.fill();fn(mx,my);mx+=48};
  const status=(fn,n)=>mini((a,b)=>{fn(a,b);if(n!=null){x.fillStyle='rgba(20,8,36,.92)';x.beginPath();x.arc(a+16,b+16,11,0,6.29);x.fill();x.strokeStyle='rgba(255,209,102,.7)';x.lineWidth=1.5;x.stroke();x.fillStyle='#fff';x.font='900 15px system-ui,sans-serif';x.textAlign='center';x.fillText(n,a+16,b+21)}});
- if(shield>0)status((a,b)=>shieldIcon(a,b,.66),shield);
+ if(shield>0){status((a,b)=>shieldIcon(a,b,.66),shield);
+  x.fillStyle='#bcecff';x.font='900 11px system-ui,sans-serif';x.textAlign='center';
+  x.fillText('SHIELD',48,my+38)}
  if(magnetT>0)status((a,b)=>roseIcon(a,b-3,.62),Math.ceil(magnetT));
  if(feverT>0)status((a,b)=>starIcon(a,b,.66),Math.ceil(feverT));
  if(fxT.freeze>0)status((a,b)=>clockIcon(a,b,.62),Math.ceil(fxT.freeze));
@@ -2440,6 +2442,16 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('pointercapture-endjoy',!joy.on&&joy.dx===0&&!blockHeld&&shieldPtr===-1&&typeof hc.setPointerCapture==='function');
   keysDown.w=true;keysDown.f=true;joy.on=true;joy.dx=1;blockHeld=true;shieldPtr=88;resetInputs();
   ok('input-reset',!keysDown.w&&!keysDown.f&&!joy.on&&joy.dx===0&&!blockHeld&&shieldPtr===-1);
+  {const oldFillText=x.fillText,oldShieldIcon=shieldIcon,oldShield=shield,oldBoss=boss,drawn=[];let icons=0;
+   try{x.fillText=function(text,px,py){drawn.push([text,px,py])};shieldIcon=function(...args){if(args[0]===48&&args[2]===.66)icons++;return oldShieldIcon(...args)};
+    state='play';paused=false;boss=null;shield=0;hud();
+    ok('shield-indicator-hidden',icons===0&&!drawn.some(a=>a[0]==='SHIELD'));
+    drawn.length=0;icons=0;shield=2;hud();
+    ok('shield-indicator-active',icons===1&&drawn.some(a=>a[0]==='SHIELD'&&a[1]===48&&a[2]===156)&&drawn.some(a=>a[0]===2&&a[1]===64&&a[2]===139));
+    drawn.length=0;icons=0;boss={};enemies.push(boss);hud();
+    ok('shield-indicator-boss',icons===1&&drawn.some(a=>a[0]==='SHIELD'&&a[1]===48&&a[2]===204));
+    enemies.pop();
+   }finally{x.fillText=oldFillText;shieldIcon=oldShieldIcon;shield=oldShield;boss=oldBoss}}
   state='play';paused=false;hud();
   ok('pause-affordance',window.__pauseBtn.cx===54&&pauseHit({x:54,y:972})&&
    pauseHit({x:54,y:1020})&&!pauseHit({x:120,y:1020}));
