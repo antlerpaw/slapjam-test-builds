@@ -1962,11 +1962,16 @@ function hud(){x.clearRect(0,0,W,H);
     x.strokeStyle='rgba(255,93,143,.8)';x.lineWidth=4;x.stroke();
     permIcon(c.k,cx,cy-92,1.55);
     x.fillStyle='#241428';x.font='900 31px system-ui,sans-serif';
-    x.font='900 '+(PERM_INFO[c.k][0].length>11?24:31)+'px system-ui,sans-serif';x.fillText(PERM_INFO[c.k][0],cx,cy+14);
-    x.fillStyle='rgba(36,20,56,.75)';x.font='700 21px system-ui,sans-serif';
-    x.fillText(PERM_DESC[c.k],cx,cy+44);x.fillStyle='#241428';
+    let nfs=30;x.font='900 '+nfs+'px system-ui,sans-serif';
+    while(x.measureText(PERM_INFO[c.k][0]).width>168&&nfs>17){nfs-=2;x.font='900 '+nfs+'px system-ui,sans-serif'}
+    x.fillText(PERM_INFO[c.k][0],cx,cy+12);
+    x.fillStyle='rgba(36,20,56,.78)';x.font='700 19px system-ui,sans-serif';
+    {const words=PERM_DESC[c.k].split(' ');let line='',ly=cy+40;
+     for(const w of words){if((line+' '+w).length>16){x.fillText(line,cx,ly);ly+=23;line=w}else line=line?line+' '+w:w}
+     x.fillText(line,cx,ly)}
+    x.fillStyle='#241428';
     x.font='900 56px system-ui,sans-serif';
-    x.fillText('+1 \u221e',cx,cy+88);
+    x.fillText('+1 \u221e',cx,cy+104);
     x.fillStyle='#ff5d8f';x.font='900 36px system-ui,sans-serif';
     x.fillText('x'+SAVE.perm[c.k]+' \u2192 x'+(SAVE.perm[c.k]+1),cx,cy+146);
     c.cx=cx;c.cy=cy});window.__cards=cards;return}
