@@ -2689,6 +2689,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    tr.props.obstacles.forEach(o=>kinds42.add(o.kind))}
   ok('rooms-42-types',rooms42&&kinds42.size>=25);
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilPadInit',typeof debilPadInit==='function');
   ok('debil-debilFullscreen',typeof debilFullscreen==='function');
   ok('debil-debilCopyResult',typeof debilCopyResult==='function');
   ok('debil-debilPaceInit',typeof debilPaceInit==='function');
@@ -2986,6 +2987,13 @@ function debilFullscreen(){const st=document.getElementById('wrap');if(!st)retur
  if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
  else if(st.requestFullscreen)st.requestFullscreen().catch(()=>debilToast('FULLSCREEN REFUSED'))}
 addEventListener('keydown',e=>{if(e.key==='F8'){e.preventDefault();debilFullscreen()}});
+function debilPadInit(){const el=document.createElement('div');el.id='debilPad';
+ el.style.cssText='position:fixed;left:10px;bottom:10px;z-index:99;width:10px;height:10px;border-radius:50%;background:#3a2f22;border:1px solid #ece3d0;display:none;pointer-events:none';
+ document.body.appendChild(el);
+ addEventListener('gamepadconnected',e=>{el.style.display='block';el.style.background='#c9a227';
+ debilToast('PAD CONNECTED · '+(e.gamepad.id||'').slice(0,28))});
+ addEventListener('gamepaddisconnected',()=>{el.style.background='#3a2f22';debilToast('PAD GONE')})}
+debilPadInit();
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
