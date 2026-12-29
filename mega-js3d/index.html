@@ -3353,6 +3353,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilCompareInit',typeof debilCompareInit==='function');
   ok('debil-debilDrillsInit',typeof debilDrillsInit==='function');
   ok('debil-debilRecapInit',typeof debilRecapInit==='function');
   ok('debil-debilBackupInit',typeof debilBackupInit==='function');
@@ -4723,6 +4724,61 @@ function debilDrillsInit(){
  window.__DEBIL_DRILLS__={get active(){return active?active.id:null}};
 }
 debilDrillsInit();
+
+
+/* ===== debil: run comparison (Shift+F3 panel section) =====
+   Compares the current run against your ledger averages live:
+   pace, combo, perfects. Honest numbers, no sim writes. */
+function debilCompareInit(){
+ const el=document.createElement('div');
+ el.id='debilCompare';
+ el.style.cssText=[
+  'position:fixed','right:10px','bottom:44px','z-index:95',
+  'background:rgba(10,9,8,.82)','border:1px solid rgba(236,227,208,.45)',
+  'color:#d8cbb0','font-family:monospace','font-size:11px',
+  'line-height:1.65','padding:5px 9px','pointer-events:none',
+  'display:none','text-align:right','white-space:pre',
+ ].join(';');
+ document.body.appendChild(el);
+ let averages=null,runStart=0,snap=null,peakCombo=0;
+ const loadAverages=()=>{
+  const data=debilLedgerLoad();
+  if(!data.runs.length)return null;
+  const n=data.runs.length;
+  const sum=k=>data.runs.reduce((a,r)=>a+(r[k]||0),0);
+  return{
+   runs:n,
+   killsPerMin:sum('kills')/Math.max(1,sum('seconds')/60),
+   peakCombo:sum('peakCombo')/n,
+   perfects:sum('perfects')/n,
+   score:sum('score')/n,
+  };
+ };
+ const arrow=(now,avg)=>now>=avg?'▲':'▼';
+ setInterval(()=>{
+  if(state==='play'&&!snap){
+   snap={kills:kills,perfects:perfects,score:score};
+   runStart=Date.now();peakCombo=0;averages=loadAverages();
+  }
+  if(state!=='play'){snap=null;el.style.display='none';return}
+  if(!averages){el.style.display='none';return}
+  peakCombo=Math.max(peakCombo,combo);
+  const mins=Math.max(.1,(Date.now()-runStart)/60000);
+  const kpm=(kills-snap.kills)/mins;
+  const perf=perfects-snap.perfects;
+  el.textContent=[
+   'VS YOUR AVERAGE ('+averages.runs+' runs)',
+   'pace '+kpm.toFixed(1)+'/min '+arrow(kpm,averages.killsPerMin)+
+    ' avg '+averages.killsPerMin.toFixed(1),
+   'combo x'+peakCombo+' '+arrow(peakCombo,averages.peakCombo)+
+    ' avg x'+averages.peakCombo.toFixed(0),
+   'perfects '+perf+' '+arrow(perf,averages.perfects)+
+    ' avg '+averages.perfects.toFixed(1),
+  ].join('\n');
+  el.style.display='block';
+ },800);
+}
+debilCompareInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
