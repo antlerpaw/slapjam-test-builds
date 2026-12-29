@@ -275,7 +275,7 @@ let slashFx=0,slashDir=0,dashCd=0,dashCdDuration=0,slashCd=0,invuln=0,boss=null;
 let up={speed:0,slash:0,heart:0,shield:0,magnet:0,clock:0,combo:0,essence:0,dash:0,mochi:0,ghost:0,luck:0,armor:0,thorns:0};
 let shield=0,magnetT=0,slowT=0,hitstop=0,toast=null,levelMsg='',spikes=[],dashReward=false,spikeCd=0;
 let level=1,floorN=1,ng=false,kills=0,deaths=0,perfects=0,giftsGot=0;
-let runTime=0,feverT=0,maxLife=10,relics=[],achToast=null,cardChoices=[],copyMsgT=0;
+let runTime=0,feverT=0,maxLife=10,relics=[],achToast=null,achQueue=[],cardChoices=[],copyMsgT=0;
 let smallKeys=0,arrows=0,bombs=0,blocking=false,blockHeld=false,shieldPtr=-1;
 let ghostDmgT=0,decemHits=0,secretsFound=0;
 let fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0},bellArmed=false,decoy=null,vampKills=0,shieldRegenT=0,thornT=0;
@@ -374,7 +374,9 @@ const ACHS=[['first-death','FIRST DEATH'],['kills10','10 KILLS'],['kills50','50 
 const ACH_HINT={'first-death':'die once','kills10':'kill 10 foes','kills50':'kill 50 foes','combo20':'combo x20','perfect5':'5 perfect dodges','gifts5':'grab 5 gifts','boss':'beat the SAINT','arcade3':'arcade floor 3','daily':'win a daily','ng':'win NG+','level6':'clear level 6','fever':'trigger fever'};
 function achCount(){return ACHS.filter(a=>SAVE.ach[a[0]]).length}
 function unlock(id){if(SAVE.ach[id])return;SAVE.ach[id]=1;save();
- const a=ACHS.find(v=>v[0]===id);achToast={name:a?a[1]:id,t:2.4};beep(1568,.25,'triangle')}
+ const a=ACHS.find(v=>v[0]===id),notice={name:a?a[1]:id,t:2.4};
+ if(achToast)achQueue.push(notice);else achToast=notice;beep(1568,.25,'triangle')}
+function tickAchToast(dt){if(achToast&&(achToast.t-=dt)<=0)achToast=achQueue.shift()||null}
 function addScore(n){score+=Math.round(n*(feverT>0?2:1)*(ng?2:1))}
 const P={x:0,z:2.6,y:0,vy:0,vx:0,vz:0,face:Math.PI,hp:3,maxhp:3,moving:0};
 const joy={on:false,id:-1,ox:138,oy:1112,dx:0,dy:0};
@@ -881,7 +883,7 @@ function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
- const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt;if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);if(achToast&&(achToast.t-=dt)<=0)achToast=null;
+ const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt;if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
  if(up.armor>0||relics.includes('moon')){shieldRegenT+=dt;const cap=1+Math.floor(up.armor/3)+(relics.includes('moon')?1:0);
   if(shield<cap&&shieldRegenT>Math.max(5,13-up.armor*1.5)){shieldRegenT=0;shield++;toast={kind:'shield',t:1.4,label:'SHIELD REGROWN - blocks next hit'}}}
@@ -2485,6 +2487,17 @@ if(qs.has('play')||demo){state='play';
 
 if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
  try{const initialMute=muted;
+  {const oldAch=SAVE.ach,oldToast=achToast,oldQueue=achQueue;
+   try{SAVE.ach={};achToast=null;achQueue=[];
+    unlock('kills10');unlock('kills50');unlock('combo20');unlock('kills10');
+    ok('ach-queue-order',achToast.name==='10 KILLS'&&achQueue.map(a=>a.name).join('|')==='50 KILLS|COMBO x20');
+    ok('ach-queue-persist',JSON.parse(localStorage.getItem('das3d-save-v2')).ach.kills50===1&&achQueue.length===2);
+    tickAchToast(2.3);ok('ach-queue-duration',achToast.name==='10 KILLS');
+    tickAchToast(.2);ok('ach-queue-next',achToast.name==='50 KILLS'&&achToast.t===2.4);
+    tickAchToast(2.4);ok('ach-queue-third',achToast.name==='COMBO x20');
+    tickAchToast(2.4);ok('ach-queue-drain',achToast===null&&achQueue.length===0);
+   }finally{SAVE.ach=oldAch;achToast=oldToast;achQueue=oldQueue;save()}}
+
   ok('mute-load',muted===(SAVE.muted===true));
   paused=true;window.__pause=[{id:'mute',cx:360,cy:1010}];press({x:360,y:1010});
   ok('mute-pause-save',muted!==initialMute&&JSON.parse(localStorage.getItem('das3d-save-v2')).muted===muted);
