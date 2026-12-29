@@ -3537,6 +3537,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilCodexInit',typeof debilCodexInit==='function');
   ok('debil-debilHeatInit',typeof debilHeatInit==='function');
   ok('debil-debilCompareInit',typeof debilCompareInit==='function');
   ok('debil-debilDrillsInit',typeof debilDrillsInit==='function');
@@ -5109,6 +5110,155 @@ function debilHeatPanel(data){
  document.body.appendChild(panel);
 }
 debilHeatInit();
+
+
+/* ===== debil: saint codex (Shift+F8) =====
+   Searchable in-game reference built from the game's own data
+   tables: items, gifts, relics, cards, augments, tools,
+   achievements, cosmetics, shop stock. No duplicated strings:
+   if the game data changes, the codex follows. */
+function debilCodexEntries(){
+ const entries=[];
+ const push=(cat,name,desc,extra)=>{
+  entries.push({cat:cat,name:name,desc:desc,extra:extra||''});
+ };
+ for(const [k,v] of Object.entries(ITEM_INFO))
+  push('Items',v[0],v[1],k);
+ for(const k of GIFT_POOL){
+  const v=ITEM_INFO[k];
+  if(v)push('Gifts',v[0],v[1],'gift pool');
+ }
+ for(const [k,v] of Object.entries(RELIC_INFO))
+  push('Relics',v[0],v[1],k);
+ for(const k of CARD_POOL){
+  const info=(typeof PERM_INFO!=='undefined'&&PERM_INFO[k])||
+             (typeof AUGS!=='undefined'&&AUGS[k]);
+  push('Cards',k.toUpperCase(),info?info[1]:'run upgrade card',k);
+ }
+ if(typeof AUGS!=='undefined')
+  for(const [k,v] of Object.entries(AUGS))
+   push('Augments',v[0],v[1],k);
+ if(typeof TOOL_INFO!=='undefined')
+  for(const [k,v] of Object.entries(TOOL_INFO))
+   push('Tools',v[0],v[1],hasTool(k)?'unlocked':'locked');
+ for(const [id,name] of ACHS)
+  push('Achievements',name,ACH_HINT[id]||'',
+       SAVE.ach[id]?'unlocked':'locked');
+ if(typeof COS!=='undefined')
+  for(const c of COS)
+   push('Cosmetics',c[2]+' '+c[1].toUpperCase(),
+        c[5]?'costs '+c[5]+' rose':c[6]?'needs '+c[6]+' achievements':'free',
+        ownedCos(c)?'owned':'not owned');
+ if(typeof STOCK!=='undefined')
+  for(const s of STOCK)
+   push('Shop stock',s[1],'permanent stock item','costs '+s[2]+' rose');
+ if(typeof BIOMES!=='undefined')
+  BIOMES.forEach((b,i)=>push('Biomes',b.name||('BIOME '+(i+1)),
+   'floor theme '+(i+1),''));
+ if(typeof ELITE_NAMES!=='undefined')
+  ELITE_NAMES.forEach((n,i)=>push('Elites',n,'elite warden '+(i+1),''));
+ return entries;
+}
+function debilCodexInit(){
+ addEventListener('keydown',e=>{
+  if(e.key==='F8'&&e.shiftKey){
+   e.preventDefault();
+   debilCodexPanel();
+  }
+ });
+ window.__DEBIL_CODEX__={
+  get count(){return debilCodexEntries().length},
+  search(q){
+   q=String(q||'').toLowerCase();
+   return debilCodexEntries().filter(en=>
+    (en.cat+' '+en.name+' '+en.desc).toLowerCase().includes(q));
+  },
+ };
+}
+function debilCodexPanel(){
+ let panel=document.getElementById('debilCodex');
+ if(panel){panel.remove();return}
+ const entries=debilCodexEntries();
+ const cats=['All'].concat([...new Set(entries.map(e=>e.cat))]);
+ let cat='All',query='';
+ panel=document.createElement('div');
+ panel.id='debilCodex';
+ panel.style.cssText=[
+  'position:fixed','inset:6% 5%','z-index:123','overflow:auto',
+  'background:rgba(10,9,8,.97)','border:2px solid #ece3d0',
+  'color:#ece3d0','font-family:monospace','padding:18px 20px',
+ ].join(';');
+ const title=document.createElement('div');
+ title.textContent='SAINT CODEX · '+entries.length+' entries · SHIFT+F8 closes';
+ title.style.cssText='font-size:15px;letter-spacing:.14em;color:#c9a227;margin-bottom:10px';
+ panel.appendChild(title);
+ const search=document.createElement('input');
+ search.type='search';
+ search.placeholder='search items, relics, achievements…';
+ search.style.cssText=[
+  'width:100%','padding:10px 12px','margin-bottom:10px',
+  'background:rgba(236,227,208,.08)','border:1px solid rgba(236,227,208,.5)',
+  'color:#ece3d0','font-family:monospace','font-size:14px',
+  'box-sizing:border-box',
+ ].join(';');
+ panel.appendChild(search);
+ const catRow=document.createElement('div');
+ catRow.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px';
+ panel.appendChild(catRow);
+ const list=document.createElement('div');
+ panel.appendChild(list);
+ const render=()=>{
+  catRow.innerHTML='';
+  cats.forEach(c=>{
+   const b=document.createElement('button');
+   b.type='button';b.textContent=c;
+   b.style.cssText=[
+    'padding:6px 10px','font-family:monospace','font-size:12px',
+    'cursor:pointer',
+    'background:'+(c===cat?'#c9a227':'rgba(236,227,208,.08)'),
+    'color:'+(c===cat?'#14100a':'#ece3d0'),
+    'border:1px solid rgba(236,227,208,.5)',
+   ].join(';');
+   b.onclick=()=>{cat=c;render()};
+   catRow.appendChild(b);
+  });
+  const q=query.toLowerCase();
+  const shown=entries.filter(en=>
+   (cat==='All'||en.cat===cat)&&
+   (!q||(en.cat+' '+en.name+' '+en.desc+' '+en.extra)
+     .toLowerCase().includes(q)));
+  list.innerHTML='';
+  if(!shown.length){
+   list.textContent='Nothing in the codex matches that, saint.';
+   return;
+  }
+  let lastCat='';
+  shown.forEach(en=>{
+   if(en.cat!==lastCat){
+    lastCat=en.cat;
+    const h=document.createElement('div');
+    h.textContent=en.cat.toUpperCase();
+    h.style.cssText='margin:14px 0 6px;color:#c9a227;letter-spacing:.16em;font-size:13px';
+    list.appendChild(h);
+   }
+   const row=document.createElement('div');
+   row.style.cssText=[
+    'padding:7px 10px','margin:4px 0','line-height:1.55',
+    'background:rgba(236,227,208,.05)',
+    'border-left:3px solid rgba(201,162,39,.65)',
+    'font-size:13px',
+   ].join(';');
+   row.textContent=en.name+' — '+en.desc+
+    (en.extra?'  ['+en.extra+']':'');
+   list.appendChild(row);
+  });
+ };
+ search.oninput=()=>{query=search.value;render()};
+ render();
+ document.body.appendChild(panel);
+ setTimeout(()=>search.focus(),30);
+}
+debilCodexInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
