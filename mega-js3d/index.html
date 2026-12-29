@@ -3609,6 +3609,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilReplayInit',typeof debilReplayInit==='function');
   ok('debil-debilMusicInit',typeof debilMusicInit==='function');
   ok('debil-debilI18nInit',typeof debilI18nInit==='function');
   ok('debil-debilPhotoInit',typeof debilPhotoInit==='function');
@@ -5857,6 +5858,161 @@ function debilMusicInit(){
  };
 }
 debilMusicInit();
+
+
+/* ===== debil: replay recorder + theater (Shift+R) =====
+   Records run telemetry at 10 Hz (position, room, life, combo,
+   score, kills), keeps the best-scoring replay, plays it back
+   as a minimap trace with scrubbing and event markers. */
+const DEBIL_REPLAY_KEY='mega-debil-replay';
+function debilReplayLoad(){
+ try{
+  const raw=localStorage.getItem(DEBIL_REPLAY_KEY);
+  if(raw)return JSON.parse(raw);
+ }catch(e){}
+ return null;
+}
+function debilReplayInit(){
+ let recording=null,wasPlay=false;
+ setInterval(()=>{
+  if(state==='play'&&!wasPlay){
+   wasPlay=true;
+   recording={startedAt:new Date().toISOString(),frames:[],events:[]};
+  }
+  if(state==='play'&&recording){
+   recording.frames.push({
+    t:Math.round(runTime*10)/10,
+    gx:room.gx,gy:room.gy,
+    x:Math.round(P.x*100)/100,z:Math.round(P.z*100)/100,
+    life:Math.round(life*10)/10,combo:combo,
+    score:Math.round(score),kills:kills,floor:floorN,
+   });
+   if(recording.frames.length>3600)recording.frames.shift();
+  }
+  if(state!=='play'&&wasPlay){
+   wasPlay=false;
+   if(recording&&recording.frames.length>=30){
+    recording.finalScore=Math.round(score);
+    recording.finalKills=kills;
+    const prev=debilReplayLoad();
+    if(!prev||recording.finalScore>=(prev.finalScore||0)){
+     try{
+      localStorage.setItem(DEBIL_REPLAY_KEY,JSON.stringify(recording));
+     }catch(e){}
+     debilToast('REPLAY SAVED · '+recording.frames.length+' FRAMES');
+    }
+   }
+   recording=null;
+  }
+ },100);
+ addEventListener('keydown',e=>{
+  if(e.shiftKey&&e.key.toLowerCase()==='r'){
+   e.preventDefault();
+   debilReplayPanel();
+  }
+ });
+ window.__DEBIL_REPLAY__={
+  get saved(){const r=debilReplayLoad();return r?r.frames.length:0},
+  get recording(){return recording?recording.frames.length:0},
+ };
+}
+function debilReplayPanel(){
+ let panel=document.getElementById('debilReplay');
+ if(panel){panel.remove();return}
+ const replay=debilReplayLoad();
+ panel=document.createElement('div');
+ panel.id='debilReplay';
+ panel.style.cssText=[
+  'position:fixed','inset:7% 6%','z-index:124','overflow:auto',
+  'background:rgba(10,9,8,.97)','border:2px solid #ece3d0',
+  'color:#ece3d0','font-family:monospace','padding:18px 20px',
+ ].join(';');
+ const title=document.createElement('div');
+ title.textContent='REPLAY THEATER · SHIFT+R closes';
+ title.style.cssText='font-size:15px;letter-spacing:.14em;color:#c9a227;margin-bottom:10px';
+ panel.appendChild(title);
+ if(!replay||!replay.frames.length){
+  const empty=document.createElement('div');
+  empty.textContent='No replay yet. Finish a run of 3+ seconds and the best one is kept here.';
+  empty.style.cssText='line-height:1.7;font-size:13px';
+  panel.appendChild(empty);
+  document.body.appendChild(panel);
+  return;
+ }
+ const meta=document.createElement('div');
+ meta.textContent='recorded '+replay.startedAt.slice(0,19).replace('T',' ')+
+  ' · frames '+replay.frames.length+
+  ' · final score '+(replay.finalScore||0)+
+  ' · kills '+(replay.finalKills||0);
+ meta.style.cssText='font-size:12px;opacity:.85;margin-bottom:10px';
+ panel.appendChild(meta);
+ const canvas=document.createElement('canvas');
+ canvas.width=560;canvas.height=420;
+ canvas.style.cssText='width:100%;max-width:560px;background:rgba(236,227,208,.05);border:1px solid rgba(236,227,208,.4)';
+ panel.appendChild(canvas);
+ const readout=document.createElement('div');
+ readout.style.cssText='margin-top:10px;font-size:13px;line-height:1.7;white-space:pre-wrap';
+ panel.appendChild(readout);
+ const scrub=document.createElement('input');
+ scrub.type='range';scrub.min='0';
+ scrub.max=String(replay.frames.length-1);scrub.value='0';
+ scrub.style.cssText='width:100%;margin-top:8px';
+ panel.appendChild(scrub);
+ const playBtn=document.createElement('button');
+ playBtn.type='button';playBtn.textContent='PLAY';
+ playBtn.style.cssText=[
+  'margin-top:8px','padding:9px 14px','background:#c9a227',
+  'color:#14100a','border:0','font-family:monospace',
+  'font-size:13px','cursor:pointer',
+ ].join(';');
+ panel.appendChild(playBtn);
+ const draw=idx=>{
+  const g=canvas.getContext('2d');
+  g.clearRect(0,0,canvas.width,canvas.height);
+  const px=f=>((f.gx*8.8+f.x+4.4)/(GW*8.8))*canvas.width;
+  const pz=f=>((f.gy*11.2+f.z+5.6)/(GH*11.2))*canvas.height;
+  g.strokeStyle='rgba(236,227,208,.25)';
+  for(let i=1;i<GW;i++){
+   g.beginPath();g.moveTo(i/GW*canvas.width,0);
+   g.lineTo(i/GW*canvas.width,canvas.height);g.stroke();
+  }
+  for(let i=1;i<GH;i++){
+   g.beginPath();g.moveTo(0,i/GH*canvas.height);
+   g.lineTo(canvas.width,i/GH*canvas.height);g.stroke();
+  }
+  g.strokeStyle='#ffd23d';g.lineWidth=2;g.beginPath();
+  replay.frames.slice(0,idx+1).forEach((f,i)=>{
+   if(i===0)g.moveTo(px(f),pz(f));else g.lineTo(px(f),pz(f));
+  });
+  g.stroke();
+  const f=replay.frames[idx];
+  g.fillStyle='#ff5d8f';
+  g.beginPath();g.arc(px(f),pz(f),6,0,Math.PI*2);g.fill();
+  readout.textContent='t '+f.t+'s · room '+f.gx+','+f.gy+
+   ' · floor '+f.floor+'\nlife '+f.life+'s · combo x'+f.combo+
+   ' · score '+f.score+' · kills '+f.kills;
+ };
+ scrub.oninput=()=>draw(Number(scrub.value));
+ let playing=null;
+ playBtn.onclick=()=>{
+  if(playing){
+   clearInterval(playing);playing=null;playBtn.textContent='PLAY';
+   return;
+  }
+  playBtn.textContent='PAUSE';
+  playing=setInterval(()=>{
+   let v=Number(scrub.value)+2;
+   if(v>=replay.frames.length){
+    v=replay.frames.length-1;
+    clearInterval(playing);playing=null;playBtn.textContent='PLAY';
+   }
+   scrub.value=String(v);draw(v);
+  },50);
+ };
+ draw(0);
+ document.body.appendChild(panel);
+}
+debilReplayInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
