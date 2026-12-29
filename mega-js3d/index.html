@@ -126,6 +126,8 @@ SAVE.best=Math.max(SAVE.best,+(localStorage.getItem('das3d-best')||0));
 let best=SAVE.best;
 function save(){try{localStorage.setItem('das3d-save-v2',JSON.stringify(SAVE))}catch(e){}}
 SAVE.owned=SAVE.owned||{};SAVE.passClaim=SAVE.passClaim||{};SAVE.stock=SAVE.stock||{};
+SAVE.perm=Object.assign({speed:0,slash:0,heart:0,shield:0,magnet:0,clock:0,combo:0,essence:0,dash:0},SAVE.perm||{});
+if(SAVE.essenceBank==null)SAVE.essenceBank=0;if(SAVE.deathsTotal==null)SAVE.deathsTotal=0;
 SAVE.equip=Object.assign({dress:'rose',bow:'gold',ears:'pink',trail:'gold'},SAVE.equip||{});
 if(SAVE.coins==null)SAVE.coins=120;if(SAVE.xp==null)SAVE.xp=0;
 /* cosmetics: id,slot,name,css,hex,price,passTier(0=shop/free) */
@@ -250,7 +252,25 @@ let AC=null,muted=false,paused=false;function beep(f,d,type){if(muted)return;try
  g.gain.setValueAtTime(.06,AC.currentTime);g.gain.exponentialRampToValueAtTime(.001,AC.currentTime+d);
  o.connect(g).connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch(e){}}
 const CARD_POOL=['speed','slash','heart','shield','magnet','clock','combo','essence','dash'];
+/* 10s loop = meta: every death banks essence + 1 permanent boost forever,
+   then essence shop between lives. Stacks survive runs (SAVE.perm). */
+const PERM_COST={speed:12,slash:15,heart:20,shield:18,magnet:10,clock:25,combo:10,essence:14,dash:12};
+const PERM_CAP=10;let cardPhase='choose',permMsg='';
+const permCost=k=>PERM_COST[k]+SAVE.perm[k]*8;
+function applyPerm(k){up[k]=SAVE.perm[k];
+ if(k==='heart'){P.maxhp=3+Math.min(5,up.heart);P.hp=P.maxhp}
+ if(k==='clock')maxLife=10+Math.min(3,up.clock*.5);
+ if(k==='shield')shield=Math.min(3,Math.max(shield,up.shield));
+ if(k==='magnet')magnetT=Math.max(magnetT,8+up.magnet*3)}
+function gainPerm(k){if(SAVE.perm[k]>=PERM_CAP)return false;
+ SAVE.perm[k]++;applyPerm(k);save();return true}
+function buyPerm(k){const c=permCost(k);
+ if(SAVE.perm[k]>=PERM_CAP){permMsg='MAX';beep(220,.2);return false}
+ if(SAVE.essenceBank<c){permMsg='NEED ROSE';beep(220,.2);return false}
+ SAVE.essenceBank-=c;gainPerm(k);permMsg='+1 \u221e';beep(1174,.2,'triangle');return true}
+function bankEssence(){SAVE.essenceBank+=essence;essence=0;save()}
 function die(){lives++;deaths++;ghost=ghostRec.slice();ghostRec=[];life=maxLife;P.hp=P.maxhp;
+ bankEssence();SAVE.deathsTotal++;cardPhase='choose';permMsg='';
  cardChoices=CARD_POOL.slice().sort(()=>rnd()-.5).slice(0,3);
  burst(P.x,1,P.z,0xffd166,26,4);beep(140,.35,'sawtooth');state='card';SAVE.coins+=2;grantXP(6);unlock('first-death')}
 function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
@@ -260,17 +280,19 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
 function dailyKey(){const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()}
 function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;
- runTime=0;feverT=0;maxLife=10;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;
+ runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;
  smallKeys=0;arrows=12;bombs=6;projs=[];placedBombs=[];hook=null;
  blocking=false;blockHeld=false;unlockedDoors=new Set();
- up={speed:0,slash:0,heart:0,shield:0,magnet:0,clock:0,combo:0,essence:0,dash:0};
- P.hp=3;P.maxhp=3;P.x=0;P.z=2.6;P.y=0;P.vx=0;P.vz=0;P.face=Math.PI;life=maxLife;shield=0;magnetT=0;
+ up=Object.assign({},SAVE.perm);maxLife=10+Math.min(3,up.clock*.5);
+ P.maxhp=3+Math.min(5,up.heart);P.hp=P.maxhp;
+ P.x=0;P.z=2.6;P.y=0;P.vx=0;P.vz=0;P.face=Math.PI;life=maxLife;
+ shield=Math.min(2,up.shield);magnetT=0;
  const useStock=k=>{if(SAVE.stock[k]>0){SAVE.stock[k]--;save();return true}return false};
  if(useStock('shield'))shield=1;
- if(useStock('heart')){P.maxhp=4;P.hp=4}
+ if(useStock('heart')){P.maxhp++;P.hp=P.maxhp}
  if(useStock('fever'))feverT=6;
  if(useStock('magnet'))magnetT=10;
- if(useStock('clock')){maxLife=12;life=12}
+ if(useStock('clock')){maxLife=Math.min(15,maxLife+2);life=maxLife}
  let sd=level*7919+13;
  if(mode==='daily'){const k=dailyKey();sd=[...k].reduce((a,c)=>a*31+c.charCodeAt(0),7)}
  if(mode==='arcade')sd=(Date.now()%100000)+floorN*131;
@@ -283,7 +305,7 @@ function nextFloor(){floorN++;level=Math.min(12,level+1);keys=0;life=maxLife;
  genDungeon((Date.now()%100000)+floorN*977,level);room=at(2,4);spawnRoom(room);
  state='play';toast={kind:'star',t:1.6};addScore(1000);
  if(floorN>=3)unlock('arcade3');beep(1046,.3,'triangle')}
-function win(){addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;SAVE.coins+=100+essence;grantXP(100);
+function win(){addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();SAVE.coins+=100+essBanked;grantXP(100);
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -450,7 +472,7 @@ function update(dt){t+=dt;
   const dx=P.x-p.x,dz=P.z-p.z,d=Math.hypot(dx,dz);
   if(d<.62&&d>0){P.x=p.x+dx/d*.62;P.z=p.z+dz/d*.62}}
  /* hookshot chain + pull */
- if(hook){hook.t+=dt;
+ if(hook&&hook.phase!=='hold'){hook.t+=dt;
   if(hook.phase==='out'){const dx=hook.tx-hook.x,dz=hook.tz-hook.z,d=Math.hypot(dx,dz);
    if(d<19*dt||hook.t>0.55){hook.x=hook.tx;hook.z=hook.tz;
     if(hook.kind==='post'){hook.phase='pull';invuln=Math.max(invuln,.8);
@@ -792,7 +814,7 @@ function scene(){V=[];
   for(let i=0;i<14;i++){const a=i/14*6.283,rr=2.3*(1-b.t/1.25*.35);
    box(b.x+Math.cos(a)*rr,.06,b.z+Math.sin(a)*rr,.22,.08,.22,0xff8833,a,0,.75)}}
  for(const pr of projs){const ry=Math.atan2(pr.vx,pr.vz);
-  if(pr.kind==='arrow'){box(pr.x,.95,pr.z,.07,.07,.95,0xd9b380,ry);
+  if(pr.kind==='arrow'){box(pr.x,.95,pr.z,.11,.11,1.15,0xd9b380,ry);
    cone(pr.x+Math.sin(ry)*.58,.95,pr.z+Math.cos(ry)*.58,.13,.34,0xaebfff,ry,Math.PI/2,1,6);
    box(pr.x-Math.sin(ry)*.5,1.05,pr.z-Math.cos(ry)*.5,.3,.22,.06,0xff5d8f,ry)}
   else{box(pr.x,1,pr.z,.95,.14,.3,0x3fae6a,t*22);
@@ -801,7 +823,7 @@ function scene(){V=[];
  if(hook){const hx0=P.x+Math.sin(P.face)*.4,hz0=P.z+Math.cos(P.face)*.4;
   const hd=Math.hypot(hook.x-hx0,hook.z-hz0),steps=Math.max(2,Math.floor(hd/.32));
   for(let i=0;i<=steps;i++){const f=i/steps;
-   box(lerp(hx0,hook.x,f),1.05+P.y,lerp(hz0,hook.z,f),.13,.13,.13,
+   box(lerp(hx0,hook.x,f),1.05+P.y,lerp(hz0,hook.z,f),.17,.17,.17,
     i%2?0xcfc4ff:0xffd166,t*6)}
   cone(hook.x,1.05+P.y,hook.z,.2,.5,0xaebfff,Math.atan2(hook.x-P.x,hook.z-P.z),
    Math.PI/2,1,6)}
@@ -1074,8 +1096,32 @@ function passScreen(){x.fillStyle='rgba(16,6,30,.78)';x.fillRect(0,0,W,H);sparkl
   x.fillStyle=cl?'#bff5e8':un?'#fff':'rgba(255,255,255,.55)';
   x.fillText(cl?'CLAIMED':un?'CLAIM!':(150*(i+1)-SAVE.xp)+' XP',600,cy+11)});
  navBar('pass')}
+function permIcon(k,cx,cy,s){if(k==='speed')boltIcon(cx,cy,s);
+ else if(k==='slash')swordIcon(cx,cy,s);
+ else if(k==='heart')heart(cx,cy,s*1.4,'#ff3b5c');
+ else if(k==='shield')shieldIcon(cx,cy,s);
+ else if(k==='magnet')roseIcon(cx,cy-4,s*1.1);
+ else if(k==='clock')clockIcon(cx,cy,s);
+ else if(k==='combo')starIcon(cx,cy,s);
+ else if(k==='essence')giftIcon(cx,cy,s);
+ else chevIcon(cx,cy,s)}
+function permPips(cx,cy,n){for(let d=0;d<Math.min(10,n);d++){
+  x.fillStyle='#ff5d8f';x.beginPath();x.arc(cx-(Math.min(10,n)-1)*5+d*10,cy,4,0,6.29);x.fill()}}
+function permShopGrid(y0){window.__eshop=[];
+ CARD_POOL.forEach((k,i)=>{const cx=138+(i%3)*222,cy=y0+((i/3)|0)*208;
+  const cost=permCost(k),max=SAVE.perm[k]>=PERM_CAP,afford=SAVE.essenceBank>=cost;
+  window.__eshop.push({k,cx,cy});
+  panel(cx,cy,198,192,28,max?'rgba(46,196,166,.5)':afford?null:'rgba(70,55,95,.88)',
+   afford&&!max?'#ffd166':'rgba(255,209,102,.45)');
+  permIcon(k,cx,cy-40,1.25);permPips(cx,cy+14,SAVE.perm[k]);
+  x.fillStyle='#fff';x.font='900 30px system-ui,sans-serif';
+  x.fillText('\u221e x'+SAVE.perm[k],cx,cy+52);
+  if(max){x.fillStyle='#bff5e8';x.font='900 32px system-ui,sans-serif';x.fillText('MAX',cx,cy+86)}
+  else{roseIcon(cx-34,cy+76,.72);x.fillStyle=afford?'#ffd166':'#ff8fab';
+   x.font='900 36px system-ui,sans-serif';x.textAlign='left';
+   x.fillText(cost,cx-8,cy+88);x.textAlign='center'}})}
 function hud(){x.clearRect(0,0,W,H);
- if(state==='title'||state==='levels'||state==='ach'||state==='shop'||state==='locker'||state==='pass'){
+ if(state==='title'||state==='levels'||state==='ach'||state==='shop'||state==='locker'||state==='pass'||state==='eshop'){
   x.fillStyle='rgba(16,6,30,.52)';x.fillRect(0,0,W,H);x.textAlign='center';
   if(state==='title'){
    sparkles(18,130,1120);topBar();
@@ -1090,10 +1136,10 @@ function hud(){x.clearRect(0,0,W,H);
     {id:'arcade',cx:360,cy:660,w:196,h:116,label:'ARCADE'},
     {id:'daily',cx:570,cy:660,w:196,h:116,label:'DAILY'},
     {id:'ng',cx:150,cy:800,w:196,h:116,label:'NG+'},
-    {id:'gift',cx:360,cy:800,w:196,h:116,label:giftReady?'+50':'GIFT OK'},
+    {id:'eshop',cx:360,cy:800,w:196,h:116,label:'\u221e UP'},
     {id:'ach',cx:570,cy:800,w:196,h:116,label:'TROPHY'}];
    window.__menu=mb;
-   for(const b of mb){const dim=(b.id==='ng'&&!SAVE.ng)||(b.id==='gift'&&!giftReady);
+   for(const b of mb){const dim=(b.id==='ng'&&!SAVE.ng);
     panel(b.cx,b.cy,b.w,b.h,32,b.id==='story'?'rgba(255,93,143,.95)':
      dim?'rgba(70,55,95,.88)':null,b.id==='story'?'#ffd166':'rgba(255,209,102,.7)');
     const iy=b.cy-24;
@@ -1105,9 +1151,9 @@ function hud(){x.clearRect(0,0,W,H);
      x.fillText('∞',b.cx,iy+22)}
     else if(b.id==='daily')calIcon(b.cx,iy,1);
     else if(b.id==='ng')dim?lockIcon(b.cx,iy,.95):crownIcon(b.cx,iy,1);
-    else if(b.id==='gift'){giftIcon(b.cx,iy,1);
-     if(giftReady){x.fillStyle='#ff3344';x.beginPath();x.arc(b.cx+58,iy-34,16,0,6.29);x.fill();
-      x.fillStyle='#fff';x.font='900 24px system-ui,sans-serif';x.fillText('!',b.cx+58,iy-26)}}
+    else if(b.id==='eshop'){roseIcon(b.cx-34,iy,1.05);
+     x.fillStyle='#ff8fab';x.font='900 36px system-ui,sans-serif';
+     x.fillText(SAVE.essenceBank,b.cx+38,iy+13)}
     else trophyIcon(b.cx,iy,.95);
     x.fillStyle=dim?'rgba(255,255,255,.55)':'#fff';x.font='900 30px system-ui,sans-serif';
     x.fillText(b.label,b.cx,b.cy+42)}
@@ -1132,6 +1178,16 @@ function hud(){x.clearRect(0,0,W,H);
     x.fillText(it.cos&&ownedCos(it.cos)?'OWN':it.price,cx+38,1114)});
    window.__featured={cx:360,cy:1082};
    navBar('title');return}
+  if(state==='eshop'){sparkles(14,130,1100);
+   x.fillStyle='#ffd166';x.font='900 62px system-ui,sans-serif';
+   x.fillText('\u221e UPGRADES',360,196);
+   roseIcon(292,262,1.15);x.fillStyle='#ff8fab';x.font='900 52px system-ui,sans-serif';
+   x.textAlign='left';x.fillText(SAVE.essenceBank,332,280);x.textAlign='center';
+   permShopGrid(448);
+   if(permMsg){x.fillStyle='#ffd166';x.font='900 34px system-ui,sans-serif';
+    x.fillText(permMsg,360,1036)}
+   x.fillStyle='#fff';x.font='900 44px system-ui,sans-serif';
+   x.fillText('\u2039 BACK',360,1108);navBar('title');return}
   if(state==='shop'){shopScreen();return}
   if(state==='locker'){lockerScreen();return}
   if(state==='pass'){passScreen();return}
@@ -1157,7 +1213,7 @@ function hud(){x.clearRect(0,0,W,H);
   x.fillStyle='#fff';x.font='900 44px system-ui,sans-serif';x.fillText('‹ BACK',360,1210);return}
  /* top bar: hearts, timer ring, key, rose */
  pill(360,64,660,92);
- for(let i=0;i<P.maxhp;i++)heart(66+i*52,64,1.25,i<P.hp?'#ff3b5c':'rgba(255,255,255,.22)');
+ const hsp=P.maxhp>4?Math.min(40,225/(P.maxhp-1)):52;for(let i=0;i<P.maxhp;i++)heart(62+i*hsp,64,P.maxhp>4?.95:1.25,i<P.hp?'#ff3b5c':'rgba(255,255,255,.22)');
  const tr=life<3?34+Math.sin(t*10)*3.5:34;
  x.lineWidth=11;x.strokeStyle='rgba(255,255,255,.2)';
  x.beginPath();x.arc(360,64,tr,0,6.29);x.stroke();
@@ -1171,7 +1227,7 @@ function hud(){x.clearRect(0,0,W,H);
  x.fillText(Math.ceil(Math.max(0,life)),360,79);
  keyIcon(500,60,1.05,keys>=2?'#ffd166':'rgba(255,255,255,.55)');
  x.font='900 36px system-ui,sans-serif';x.fillText(keys+'/2',562,77);
- roseIcon(632,58,.95);x.fillText(essence,678,77);
+ roseIcon(632,58,.95);x.fillText(essence+SAVE.essenceBank,678,77);
  pill(96,152,168,64);starIcon(48,152,.72);
  x.fillStyle='#fff';x.font='900 34px system-ui,sans-serif';x.textAlign='center';
  x.fillText(mode==='arcade'?'F'+floorN:ng?'NG+'+level:level,122,165);
@@ -1236,24 +1292,43 @@ function hud(){x.clearRect(0,0,W,H);
   x.roundRect(162,214,380*clamp(boss.hp/boss.maxhp,0,1),24,12);x.fill();
   for(let i=0;i<3;i++){x.fillStyle=i<(boss.phase||1)?'#ffd166':'rgba(255,255,255,.3)';
    x.beginPath();x.arc(250+i*44,266,11,0,6.29);x.fill()}}
- if(state==='card'){x.fillStyle='rgba(16,6,30,.66)';x.fillRect(0,0,W,H);
-  skullIcon(360,330,2.6,'#fff');pawIcon(360,470,1.3,'#ffd166');
-  const drawFor={speed:()=>boltIcon(0,0,1.7),slash:()=>swordIcon(0,0,1.7),
-   heart:()=>heart(0,0,2.4,'#ff3b5c'),shield:()=>shieldIcon(0,0,1.7),
-   magnet:()=>roseIcon(0,-6,1.9),clock:()=>clockIcon(0,0,1.7),
-   combo:()=>starIcon(0,0,1.7),essence:()=>giftIcon(0,0,1.7),
-   dash:()=>chevIcon(0,0,1.7)};
-  const cards=(cardChoices.length?cardChoices:['speed','slash','heart'])
-   .map(k=>({k,draw:drawFor[k]}));
-  cards.forEach((c,i)=>{const cx=138+i*222,cy=760;
-   x.fillStyle='#fff6ff';x.beginPath();x.roundRect(cx-92,cy-150,184,300,30);x.fill();
-   x.strokeStyle='#ffd166';x.lineWidth=6;x.stroke();
-   x.save();x.translate(cx,cy-30);c.draw();x.restore();
-   x.fillStyle='#241428';x.font='900 54px system-ui,sans-serif';
-   x.fillText('∞',cx,cy+104);
-   x.fillStyle='#ff5d8f';for(let d=0;d<Math.min(6,up[c.k]);d++){
-    x.beginPath();x.arc(cx-50+d*20,cy+132,7,0,6.29);x.fill()}
-   c.cx=cx;c.cy=cy});window.__cards=cards;return}
+ if(state==='card'){x.fillStyle='rgba(16,6,30,.72)';x.fillRect(0,0,W,H);
+  x.textAlign='center';
+  if(cardPhase==='choose'){
+   skullIcon(250,300,2.2,'#fff');clockIcon(430,292,1.9);
+   x.fillStyle='#ffd166';x.font='900 64px system-ui,sans-serif';
+   x.fillText('10s',520,322);
+   x.fillStyle='#fff';x.font='900 44px system-ui,sans-serif';
+   x.fillText('+1 \u221e',360,448);
+   roseIcon(300,512,.95);x.fillStyle='#ff8fab';x.font='900 40px system-ui,sans-serif';
+   x.textAlign='left';x.fillText(SAVE.essenceBank,340,526);x.textAlign='center';
+   const cards=(cardChoices.length?cardChoices:['speed','slash','heart'])
+    .map(k=>({k}));
+   cards.forEach((c,i)=>{const cx=138+i*222,cy=800;
+    x.fillStyle='#fff6ff';x.beginPath();x.roundRect(cx-92,cy-170,184,340,30);x.fill();
+    x.strokeStyle='#ffd166';x.lineWidth=6;x.stroke();
+    permIcon(c.k,cx,cy-52,1.7);
+    x.fillStyle='#241428';x.font='900 58px system-ui,sans-serif';
+    x.fillText('+1 \u221e',cx,cy+72);
+    x.fillStyle='#ff5d8f';x.font='900 34px system-ui,sans-serif';
+    x.fillText('x'+SAVE.perm[c.k]+' \u2192 x'+(SAVE.perm[c.k]+1),cx,cy+124);
+    c.cx=cx;c.cy=cy});window.__cards=cards;return}
+  /* shop phase: spend banked essence on more permanent boosts */
+  skullIcon(180,238,1.5,'#fff');
+  x.fillStyle='#fff';x.font='900 48px system-ui,sans-serif';
+  x.fillText('\u221e SHOP',360,256);
+  roseIcon(560,240,1.05);x.fillStyle='#ff8fab';x.font='900 46px system-ui,sans-serif';
+  x.textAlign='left';x.fillText(SAVE.essenceBank,600,256);x.textAlign='center';
+  permShopGrid(452);
+  if(permMsg){x.fillStyle='#ffd166';x.font='900 32px system-ui,sans-serif';
+   x.fillText(permMsg,360,1044)}
+  const rb={cx:360,cy:1146};window.__respawn=rb;
+  x.fillStyle='rgba(255,93,143,.95)';x.beginPath();
+  x.roundRect(rb.cx-220,rb.cy-58,440,116,34);x.fill();
+  x.strokeStyle='#ffd166';x.lineWidth=5;x.stroke();
+  pawIcon(rb.cx-150,rb.cy,1.2,'#fff');
+  x.fillStyle='#fff';x.font='900 46px system-ui,sans-serif';
+  x.fillText('RESPAWN',rb.cx+36,rb.cy+16);return}
  if(state==='win'){x.fillStyle='rgba(16,6,30,.6)';x.fillRect(0,0,W,H);
   x.fillStyle='#ffd166';x.beginPath();
   x.moveTo(270,430);x.lineTo(300,330);x.lineTo(360,410);x.lineTo(420,330);
@@ -1312,7 +1387,7 @@ function press(p){
     else if(b.id==='restart'){paused=false;startRun(mode,level,ng)}
     else{paused=false;state='title'}return}return}
  for(const b of(window.__nav||[]))
-  if(['title','shop','locker','pass','ach'].includes(state)&&
+  if(['title','shop','locker','pass','ach','eshop'].includes(state)&&
    Math.abs(p.x-b.cx)<66&&Math.abs(p.y-b.cy)<62){state=b.id;shopMsg='';beep(740,.07);return}
  if(state==='shop'){for(const it of(window.__shop||[]))
    if(Math.abs(p.x-it.cx)<154&&Math.abs(p.y-it.cy)<107){buyItem(it);return}return}
@@ -1334,8 +1409,7 @@ function press(p){
     else if(b.id==='arcade')startRun('arcade',1,false);
     else if(b.id==='daily')startRun('daily',3,false);
     else if(b.id==='ng'){if(SAVE.ng)startRun('story',1,true);else beep(220,.2)}
-    else if(b.id==='gift'){if(SAVE.dailyGift!==dailyKey()){
-      SAVE.dailyGift=dailyKey();SAVE.coins+=50;grantXP(20);beep(1174,.25,'triangle')}else beep(220,.2)}
+    else if(b.id==='eshop'){state='eshop';permMsg='';beep(740,.07)}
     else if(b.id==='ach')state='ach';return}return}
  if(state==='levels'||state==='ach'){
   if(state==='levels')for(const t of(window.__levels||[]))
@@ -1347,13 +1421,20 @@ function press(p){
     if(b.id==='menu')state='title';
     else if(mode==='story'&&level<12)startRun('story',level+1,ng);
     else startRun(mode,level,ng);return}return}
- if(state==='card'){const cards=window.__cards||[];
-  for(const c of cards)if(Math.abs(p.x-c.cx)<100&&Math.abs(p.y-c.cy)<160){
-   up[c.k]++;if(c.k==='heart'){P.maxhp++;P.hp=P.maxhp}
-   if(c.k==='clock')maxLife=Math.min(16,maxLife+1.5);
-   if(c.k==='shield')shield=Math.min(3,shield+1);
-   if(c.k==='magnet')magnetT=8+up.magnet*3;
-   life=maxLife;addScore(50);respawn();beep(880,.18,'triangle');return}return}
+ if(state==='eshop'){
+  for(const it of(window.__eshop||[]))
+   if(Math.abs(p.x-it.cx)<104&&Math.abs(p.y-it.cy)<100){buyPerm(it.k);return}
+  if(p.y>1050&&p.y<1150){state='title';return}return}
+ if(state==='card'){
+  if(cardPhase==='choose'){const cards=window.__cards||[];
+   for(const c of cards)if(Math.abs(p.x-c.cx)<100&&Math.abs(p.y-c.cy)<180){
+    gainPerm(c.k);cardPhase='shop';permMsg='+1 \u221e';
+    addScore(50);beep(880,.18,'triangle');return}return}
+  for(const it of(window.__eshop||[]))
+   if(Math.abs(p.x-it.cx)<104&&Math.abs(p.y-it.cy)<100){buyPerm(it.k);return}
+  const rb=window.__respawn;
+  if(rb&&Math.abs(p.x-rb.cx)<230&&Math.abs(p.y-rb.cy)<66){
+   life=maxLife;P.hp=P.maxhp;respawn();beep(880,.18,'triangle');return}return}
  for(const b of btns)if(Math.hypot(p.x-b.x,p.y-b.y)<b.r+14){
   if(b.id==='slash')slash();else if(b.id==='dash')dash();
   else if(b.id==='jump')jump();else if(b.id==='hook')hookshot();
@@ -1382,12 +1463,12 @@ addEventListener('keyup',e=>keysDown[e.key.toLowerCase()]=false);
 /* demo / screenshot hooks */
 const qs=new URLSearchParams(location.search);
 let demo=qs.has('demo'),demoT=0;
-if(qs.has('rich')){SAVE.coins=999;SAVE.xp=620;SAVE.owned['dress:violet']=1;SAVE.owned['bow:cyan']=1;SAVE.stock={shield:2,fever:1}}
+if(qs.has('rich')){SAVE.coins=999;SAVE.xp=620;SAVE.owned['dress:violet']=1;SAVE.owned['bow:cyan']=1;SAVE.stock={shield:2,fever:1};SAVE.essenceBank=64;SAVE.perm={speed:2,slash:1,heart:1,shield:1,magnet:0,clock:1,combo:2,essence:1,dash:0};up=Object.assign({},SAVE.perm)}
 if(qs.get('screen'))state=qs.get('screen');
 if(qs.has('play')||demo){state='play';
  if(qs.get('mode')||qs.get('level'))startRun(qs.get('mode')||'story',
   +(qs.get('level')||1),qs.has('ng'));
- if(qs.has('card')){cardChoices=['shield','clock','essence'];state='card'}
+ if(qs.has('card')){cardChoices=['shield','clock','essence'];state='card';cardPhase=qs.has('permshop')?'shop':'choose'}
  if(qs.has('achtoast'))achToast={name:'SAINT DOWN',t:99};
  if(qs.has('fever')){feverT=5;relics=['paw','thorn','bell']}
  if(qs.get('room')==='fight'){room=rooms.find(r=>r.on&&r.kind==='fight')||room}
@@ -1398,9 +1479,9 @@ if(qs.has('play')||demo){state='play';
   P.x=0;P.z=1.5;P.face=Math.PI;
   const bl=room.props.blocks[0],sw=room.props.switches[0];
   if(bl&&sw){bl.x=sw.x;bl.z=sw.z+1.15}
-  placedBombs.push({x:-1.7,z:-.4,t:9});
-  projs.push({kind:'boom',x:1.9,z:-1.1,vx:0,vz:0,t:0,life:99,frozen:true});
-  projs.push({kind:'arrow',x:.9,z:-2.6,vx:0,vz:-16,t:0,life:99,frozen:true});
+  placedBombs.push({x:1.8,z:2.3,t:9});
+  projs.push({kind:'boom',x:-2,z:2.5,vx:0,vz:0,t:0,life:99,frozen:true});
+  projs.push({kind:'arrow',x:2.4,z:.6,vx:0,vz:-16,t:0,life:99,frozen:true});
   const post=room.props.posts[0];
   hook={x:post.x,z:post.z,tx:post.x,tz:post.z,tgt:post,kind:'post',
    phase:'hold',t:0};
@@ -1432,8 +1513,10 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('bow-dmg',!enemies[0]||enemies[0].hp<hp0);
   blocking=true;blockHeld=true;P.face=Math.PI;const php=P.hp;
   hurt(1,P.x,P.z-2);ok('shield-block',P.hp===php);
-  orbs.push({x:P.x,z:P.z-1,vx:0,vz:3,life:2});step(12);
-  ok('shield-reflect',orbs.some(o=>o.friendly)||enemies.length===0);
+  invuln=0;orbs.push({x:P.x,z:P.z-1,vx:0,vz:3,life:2});
+  let reflected=false;for(let i=0;i<30;i++){update(1/60);
+   if(orbs.some(o=>o.friendly))reflected=true}
+  ok('shield-reflect',reflected&&P.hp===php);
   blockHeld=false;blocking=false;
   /* small-key door: locked without, consumes with */
   enemies=[];room.cleared=true;lockEdge=[room.gx+','+room.gy,
@@ -1455,16 +1538,15 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 window.__game={get state(){return state},get room(){return room.kind},
  get enemies(){return enemies.length},get life(){return life},
  get mode(){return mode},get level(){return level},get score(){return score},
- get bossPhase(){return boss?boss.phase||1:0},get coins(){return SAVE.coins},get xp(){return SAVE.xp},get equip(){return SAVE.equip},
- get smallKeys(){return smallKeys},get arrows(){return arrows},
- get bombs(){return bombs},get blocking(){return blocking},
+ get bossPhase(){return boss?boss.phase||1:0},get coins(){return SAVE.coins},get xp(){return SAVE.xp},get bossPhase(){return boss?boss.phase||1:0},get coins(){return SAVE.coins},get xp(){return SAVE.xp},get equip(){return SAVE.equip},get equip(){return SAVE.equip},get perm(){return SAVE.perm},get essenceBank(){return SAVE.essenceBank},get cardPhase(){return cardPhase},
+ get smallKeys(){return smallKeys},get arrows(){return arrows},get bombs(){return bombs},get blocking(){return blocking},
  get solved(){return room.props?room.props.solved:false},
- startRun,win,die,buyItem,claimPass,hookshot,placeBomb,throwBoom,shootBow};
+ startRun,win,die,buyItem,claimPass,hookshot,placeBomb,throwBoom,shootBow,buyPerm,gainPerm,permCost};
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
  if(hitstop>0){hitstop-=dt;dt*=.12}
  else if(slowT>0){slowT-=dt;dt*=.35}
  update(dt);scene();hud();requestAnimationFrame(frame)}
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play')paused=true});
-spawnRoom(room);requestAnimationFrame(frame);
+if(state!=='play')spawnRoom(room);requestAnimationFrame(frame);
 </script></body></html>
