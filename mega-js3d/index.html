@@ -3226,6 +3226,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilQuestsInit',typeof debilQuestsInit==='function');
   ok('debil-debilAnnouncerInit',typeof debilAnnouncerInit==='function');
   ok('debil-debilDailyInit',typeof debilDailyInit==='function');
   ok('debil-debilRemapInit',typeof debilRemapInit==='function');
@@ -4275,6 +4276,89 @@ function debilAnnouncerInit(){
  window.__DEBIL_ANNOUNCE__=say;
 }
 debilAnnouncerInit();
+
+
+/* ===== debil: saint quests =====
+   A persistent quest chain teaching the verbs in order. Progress
+   is observed from sim state, rewards are purely ceremonial
+   (toast + ledger note), completion survives reloads. */
+const DEBIL_QUESTS=[
+ {id:'first-blood',label:'First blood',goal:1,get:()=>kills,
+  text:'Kill one soul. The clock eats first.'},
+ {id:'ten-souls',label:'Ten souls',goal:10,get:()=>kills,
+  text:'Kill ten souls in total.'},
+ {id:'weaver',label:'Weaver',goal:3,get:()=>perfects,
+  text:'Land three perfect weaves through red telegraphs.'},
+ {id:'stylist',label:'Stylist',goal:15,get:()=>combo,
+  text:'Reach a x15 combo.'},
+ {id:'keyholder',label:'Keyholder',goal:2,get:()=>keys,
+  text:'Hold two keys at once.'},
+ {id:'rich-saint',label:'Rich saint',goal:80,get:()=>essence,
+  text:'Hold 80 essence at once.'},
+ {id:'descender',label:'Descender',goal:3,get:()=>floorN,
+  text:'Reach floor 3.'},
+ {id:'elite-hunter',label:'Elite hunter',goal:1,get:()=>elitesDown,
+  text:'Bring down an elite warden.'},
+ {id:'gifted',label:'Gifted',goal:3,get:()=>giftsGot,
+  text:'Take three gifts.'},
+ {id:'centurion',label:'Centurion',goal:100,get:()=>kills,
+  text:'Kill one hundred souls in total.'},
+];
+function debilQuestsLoad(){
+ try{
+  const raw=localStorage.getItem('mega-debil-quests');
+  if(raw)return JSON.parse(raw);
+ }catch(e){}
+ return{done:{},peak:{}};
+}
+function debilQuestsInit(){
+ const store=debilQuestsLoad();
+ const el=document.createElement('div');
+ el.id='debilQuest';
+ el.style.cssText=[
+  'position:fixed','right:10px','top:44px','z-index:95',
+  'background:rgba(10,9,8,.8)','border:1px solid rgba(236,227,208,.55)',
+  'color:#d8cbb0','font-family:monospace','font-size:11px',
+  'letter-spacing:.06em','padding:4px 8px','pointer-events:none',
+  'max-width:46vw','text-align:right',
+ ].join(';');
+ document.body.appendChild(el);
+ const save=()=>{
+  try{localStorage.setItem('mega-debil-quests',JSON.stringify(store))}catch(e){}
+ };
+ const current=()=>DEBIL_QUESTS.find(q=>!store.done[q.id])||null;
+ const render=()=>{
+  const q=current();
+  if(!q){el.textContent='QUESTS COMPLETE · SAINT';return}
+  const peak=store.peak[q.id]||0;
+  el.textContent='QUEST '+q.label+' '+Math.min(peak,q.goal)+'/'+q.goal;
+  el.title=q.text;
+  el.style.display=state==='play'||state==='title'?'block':'none';
+ };
+ setInterval(()=>{
+  if(state==='play'){
+   for(const q of DEBIL_QUESTS){
+    if(store.done[q.id])continue;
+    let v=0;try{v=q.get()}catch(e){}
+    if(v>(store.peak[q.id]||0)){store.peak[q.id]=v;save()}
+    if(v>=q.goal){
+     store.done[q.id]=new Date().toISOString();save();
+     debilToast('QUEST DONE · '+q.label.toUpperCase());
+     if(window.__DEBIL_ANNOUNCE__)window.__DEBIL_ANNOUNCE__('Quest complete: '+q.label);
+     break;
+    }
+   }
+  }
+  render();
+ },700);
+ render();
+ window.__DEBIL_QUESTS__={
+  get current(){const q=current();return q?q.id:null},
+  get done(){return Object.keys(store.done).length},
+  get total(){return DEBIL_QUESTS.length},
+ };
+}
+debilQuestsInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
