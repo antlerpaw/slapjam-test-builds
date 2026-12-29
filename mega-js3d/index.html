@@ -208,6 +208,152 @@ const BIOMES=[
  {name:'STARFALL',desc:'stars, dash + speed',weather:'star',whex:0xffe14d,es:1.05,rose:1,killT:.4,pspd:1.08,dash:.5},
  {name:'SAINT DAWN',desc:'final dawn, all gifts',weather:'sparkle',whex:0xffffff,es:.9,rose:2,killT:.6,pspd:1.05,dash:.8}];
 let theme=THEMES[0],biome=BIOMES[0];let mode='story';
+
+/* Districts occupy ordinary connected fight rooms, preserving the twelve
+   story floors and their saves. All art below is built from local meshes. */
+const DISTRICTS={
+ glass:{name:'GLASS CONSERVATORY',hint:'WATCH THE LIGHT',
+  palette:[0x132b38,0x194153,0x246073,0x70e4e2,0x388f9c],
+  notes:[392,494,587,784,587,494,440,587],wave:'sine',period:.34},
+ foundry:{name:'CINDER FOUNDRY',hint:'MIND THE VENTS',
+  palette:[0x302029,0x49302b,0x654238,0xf39b45,0x9c4931],
+  notes:[147,175,196,220,196,175,131,175],wave:'triangle',period:.27}
+};
+function biomeTheme(){return theme}
+let districtHazards=[],districtMusicBeat=-1,districtMusicRoom=null;
+function districtSpawn(r){
+ districtHazards=[];
+ const points=r.district==='glass'?[[-1.9,-1.9],[1.9,-1.9],[0,1.2]]:
+  [[-1.8,-2.2],[1.8,-2.2],[-1.8,1.4],[1.8,1.4]];
+ points.forEach(([x,z],i)=>districtHazards.push({x,z,phase:i*.7}));
+ districtMusicBeat=-1;districtMusicRoom=r;
+}
+function districtActive(h,clock){
+ const phase=(clock+h.phase)%3.2;
+ return phase>=1.55&&phase<2.45;
+}
+function districtWarning(h,clock){
+ const phase=(clock+h.phase)%3.2;
+ return phase>=.85&&phase<1.55;
+}
+function districtUpdate(dt){
+ if(!room.district||room.layout<42)return;
+ const d=DISTRICTS[room.district];
+ if(districtMusicRoom!==room){districtMusicRoom=room;districtMusicBeat=-1}
+ const beat=Math.floor(runTime/d.period);
+ if(beat!==districtMusicBeat){
+  districtMusicBeat=beat;
+  if(!muted&&AC&&AC.state==='running')beep(d.notes[beat%d.notes.length],.16,d.wave);
+ }
+ if(room.cleared)return;
+ for(const h of districtHazards){
+  if(spikeCd<=0&&P.y<.35&&districtActive(h,runTime)&&
+     Math.hypot(P.x-h.x,P.z-h.z)<.62){
+   spikeCd=1;
+   hurt(1,h.x,h.z);
+   burst(h.x,.4,h.z,room.district==='glass'?0x70e4e2:0xff9348,12,2);
+  }
+ }
+}
+function districtTile(id,ix,iz,x,z){
+ if(id==='glass'){
+  const diamond=Math.abs(x)+Math.abs(z+1)*.72;
+  if(Math.abs(diamond-2.8)<.55)return 0x4ebbbd;
+  if(Math.abs(x)<.65||Math.abs(z+1)<.48)return 0x276b78;
+  return (ix+iz)%2?0x163c4b:0x205364;
+ }
+ const lane=Math.abs(x)<.65||Math.abs(z+1)<.48;
+ if(lane)return 0x9d5031;
+ if((ix+iz)%3===0)return 0x604238;
+ return (ix+iz)%2?0x33252a:0x49322e;
+}
+function districtProp(id,x,z){
+ if(id==='glass'){
+  cyl(x,.3,z,.55,.6,0x28596a);
+  cyl(x,.66,z,.39,.18,0x8de6df);
+  for(let j=0;j<3;j++){
+   const a=j*2.094+t*.22;
+   const px=x+Math.cos(a)*.24,pz=z+Math.sin(a)*.24;
+   cone(px,1.25,pz,.25,1.2,j===1?0x86f5e3:0x4bb8c9,0,0,.85,6);
+  }
+  sph(x,1.95,z,.19,0xd9fff1);
+ }else{
+  box(x,.35,z,.95,.7,.95,0x49302b);
+  cyl(x,.95,z,.38,1.2,0x795343);
+  torus(x,1.47,z,.37,.09,0xffb254);
+  cyl(x,1.65,z,.2,.4,0x402b2b);
+  for(let i=0;i<4;i++){
+   const a=i*Math.PI/2+t*.45;
+   box(x+Math.cos(a)*.47,1.08,z+Math.sin(a)*.47,.3,.16,.18,0xd58a46,a);
+  }
+  sph(x,1.92,z,.18,0xffb254);
+ }
+}
+function districtScenery(id){
+ /* Floor outlines and roofline frame give each room a distinct silhouette
+    without closing any of the four existing doorways. */
+ if(id==='glass'){
+  for(const side of [-1,1]){
+   for(let j=0;j<4;j++){
+    const z=-4.3+j*2.8;
+    box(side*3.9,.06,z,.13,.12,1.55,0x7be0db);
+    box(side*3.8,2.1,z,.12,1.65,.13,0x4c9fa9);
+   }
+   tube([side*3.75,2.5,-5],[side*1.1,3.5,-5],.08,.08,0x94eee7);
+  }
+  for(let i=-2;i<=2;i++){
+   const px=i*.55;
+   cone(px,2.9,-5.1,.18,.75,0x8cece1,0,Math.PI,.65,5);
+  }
+ }else{
+  for(const side of [-1,1]){
+   for(let j=0;j<4;j++){
+    const z=-4.2+j*2.8;
+    box(side*3.85,.06,z,.18,.12,1.4,0xb97446);
+    cyl(side*3.8,1.9,z,.12,2.4,0x845640);
+    torus(side*3.8,2.8,z,.22,.07,0xffae52);
+   }
+   tube([side*3.7,2.8,-5],[side*1.15,2.8,-5],.13,.13,0x9c6a4b);
+  }
+  for(let i=-2;i<=2;i++)box(i*.58,2.8,-5,.32,.35,.32,0xd68240);
+ }
+ if(room.cleared)return;
+ for(const h of districtHazards){
+  const active=districtActive(h,runTime),warn=districtWarning(h,runTime);
+  const c=id==='glass'?0x7ef7ed:0xffad50;
+  cyl(h.x,.035,h.z,.62,.07,active?c:warn?0xffd166:0x352e39);
+  torus(h.x,.09,h.z,.57,.06,warn?0xffd166:c,0,0,.9);
+  if(active){
+   if(id==='glass'){
+    cone(h.x,.68,h.z,.42,1.3,0xb7fff1,0,0,.75,6);
+    sph(h.x,1.35,h.z,.16,0xffffff);
+   }else{
+    for(let i=0;i<5;i++){
+     const a=i*1.256+t*2;
+     cone(h.x+Math.cos(a)*.23,.5,h.z+Math.sin(a)*.23,.2,.9,0xff7836,0,0,.9,5);
+    }
+    sph(h.x,.55,h.z,.22,0xffdf72);
+   }
+  }
+ }
+}
+function districtSelftest(ok){
+ const fights=rooms.filter(r=>r.on&&r.kind==='fight');
+ const a=fights.find(r=>r.district==='glass'),b=fights.find(r=>r.district==='foundry');
+ ok('district-generation',!!a&&!!b&&a.layout===42&&b.layout===43);
+ ok('district-palettes',DISTRICTS.glass.palette.length===5&&DISTRICTS.foundry.palette.length===5&&DISTRICTS.glass.palette[0]!==DISTRICTS.foundry.palette[0]);
+ ok('district-music',DISTRICTS.glass.notes.length===8&&DISTRICTS.foundry.notes.length===8&&DISTRICTS.glass.notes[0]!==DISTRICTS.foundry.notes[0]);
+ ok('district-warning',districtWarning({phase:0},1)&&!districtActive({phase:0},1));
+ ok('district-cycle',districtActive({phase:0},2)&&!districtActive({phase:0},3));
+ for(const r of [a,b])if(r){setupProps(r);districtSpawn(r);
+  ok('district-'+r.district+'-props',r.props.obstacles.filter(o=>o.kind==='district').length===4);
+  ok('district-'+r.district+'-hazards',districtHazards.length>=3);
+  V=[];districtScenery(r.district);districtProp(r.district,0,0);
+  ok('district-'+r.district+'-meshes',V.length>1000);
+ }
+ districtHazards=[];districtMusicRoom=null;
+}
+
 /* ELITE GUARDIANS: one gold miniboss per dungeon, name from biome,
    hp x3, rose x5, drops heart/clock. No new buttons, clean cluster. */
 const ELITE_NAMES=['ROSE WARDEN','MOSS WARDEN','VOID WARDEN','EMBER WARDEN',
@@ -240,6 +386,11 @@ function genDungeon(sd,lvl){seed=sd>>>0||11;rooms=[];
  if(fights[7])fights[7].layout=30; /* windmill */
  if(fights[8])fights[8].layout=39; /* treasure vault */
  if(fights[9])fights[9].layout=41; /* fairy spring */
+ /* Two districts live on the existing connected dungeon graph. */
+ const glassRoom=fights[4]||fights[fights.length-1];
+ const foundryRoom=fights[5]||fights.find(r=>r!==glassRoom)||rooms.find(r=>r.on&&r.kind==='key');
+ if(glassRoom){glassRoom.district='glass';glassRoom.layout=42}
+ if(foundryRoom){foundryRoom.district='foundry';foundryRoom.layout=43}
  const eliteRoom=fights.find(r=>r.layout!==8)||fights[0];
  if(eliteRoom)eliteRoom.elite=true;
  /* SECRET ROOMS: hidden cells off normal rooms. No door, no minimap
@@ -478,6 +629,11 @@ function setupProps(r){if(r.props){if(!r.props.solved)
   39:[[0,-3.6],[-2.8,-2.4],[2.8,-2.4],[-3.3,.4],[3.3,.4],[-1.8,3],[1.8,3]],
   40:[[0,-3.8],[-2.9,-2.6],[2.9,-2.6],[-2.9,.2],[2.9,.2],[0,1.8]],
   41:[[0,-2],[-3,-3.7],[3,-3.7],[-3.4,.6],[3.4,.6],[-2,3.2],[2,3.2]]}[L]||[];
+ if(r.district&&L>=42){
+  const points=r.district==='glass'?[[-3,-3.5],[3,-3.5],[-2.8,1.8],[2.8,1.8]]:
+   [[-3,-3.4],[3,-3.4],[-2.8,2.4],[2.8,2.4]];
+  for(const [x,z] of points)q.obstacles.push({x,z,r:.58,kind:'district'});
+ }
  if(r.kind!=='boss'&&r.kind!=='shop')
   for(const[ox,oz]of OB)q.obstacles.push({x:ox,z:oz,r:.58,
    kind:L===8&&ox===0?'drum':L===6?'tree':L===1||L===19?'pillar':
@@ -538,11 +694,13 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
 function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
+ if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
  pickups=r.savedPickups?r.savedPickups.slice():[];
  if(r.props.gate&&!r.props.chestTaken&&!pickups.some(pk=>pk.kind==='chest'))
   pickups.push({x:r.props.gate.x,z:-5.05,kind:'chest',ph:0,
    fx:['essence','star','heart','freeze','feast','keyring','comet','bell'][(r.gx+r.gy)%8]});
  if(r.cleared)return;
+ if(r.district&&r.layout>=42)districtSpawn(r);
  if(r.kind==='secret'&&!r.spawned){r.spawned=true;r.cleared=true;
   const ty=r.secretType,nt=nextTool();
   const add=(x,z,kind,fx,label)=>pickups.push({x,z,kind,fx,ph:x*2,label});
@@ -937,6 +1095,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
+ districtUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt;if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -1507,6 +1666,7 @@ function torii(x,z,ry,barred,bossGate,sc){sc=sc||1;const red=bossGate?0xffd166:0
 function wallSeg(x,z,len,ry,h){box(x,h/2,z,len,h,.55,theme[2],ry);
  box(x,h+.09,z,len,.18,.72,theme[3],ry)}
 function scene(){V=[];
+ const theme=(room.district&&room.layout>=42)?DISTRICTS[room.district].palette:biomeTheme();
  /* dawn sky, sun, mountains beyond north wall */
  box(0,7,-26,64,20,.5,0x3a1c5e);sph(0,6.4,-24,2.6,0xffb36b,1);
  sph(0,6.4,-23.6,1.9,0xffd9a0,1);
@@ -1558,7 +1718,9 @@ function scene(){V=[];
    else if(L===39)fc=(ix===0||ix===8||iz===0||iz===11)?0xffd166:fc;
    else if(L===40)fc=(ix===4||iz===6||Math.abs(dd-2.6)<.4)?0xc9973f:fc;
    else if(L===41)fc=dd<1.8?0x9be7ff:dd<2.8?0xff9ec4:fc}
+  if(room.district&&L>=42)fc=districtTile(room.district,ix,iz,x,z);
   box(x,-.09,z,1.06,.18,.91,fc)}
+ if(room.district&&L>=42)districtScenery(room.district);
  if(L===10){for(let bz=-1.6;bz<2.4;bz+=.55)box(0,.06,bz,2.5,.12,.42,0xa06a35)}
  if(L===0||L===7){box(0,.015,0,1.7,.05,RZ*2-.6,theme[4]);
   box(0,.03,0,1.25,.05,RZ*2-.6,theme[4])}
@@ -1618,6 +1780,7 @@ function scene(){V=[];
    if(lit)for(let k=0;k<8;k++){const a=k/8*6.283+t*2;
     box(dm.x+Math.cos(a)*.78,.5,dm.z+Math.sin(a)*.78,.16,.16,.08,0xffd166,a)}})}
  for(const ob of room.props.obstacles){
+  if(ob.kind==='district'){districtProp(room.district,ob.x,ob.z);continue}
   if(ob.kind==='pillar'){cyl(ob.x,1.1,ob.z,.34,2.2,theme[2]);
    box(ob.x,2.32,ob.z,.95,.24,.95,theme[3]);box(ob.x,.16,ob.z,.9,.32,.9,theme[3])}
   if(ob.kind==='drum'){cyl(ob.x,.55,ob.z,.95,1.1,0x7c2d4e);
@@ -2908,6 +3071,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('auto-pause',paused===true&&!keysDown.w);paused=false;
   state='title';autoPause();ok('auto-pause-title',paused===false);
   const au=unlockAudio();ok('audio-unlock',!!au&&au===AC&&typeof au.resume==='function'&&unlockAudio()===au);
+  districtSelftest(ok);
   ok('biomes-12',BIOMES.length===12&&THEMES.length===12&&new Set(BIOMES.map(b=>b.name)).size===12);
   startRun('story',6,false);life=9;maxLife=10;
   ok('biome-rule',biome.name==='GILDED HALL'&&biome.rose===2);
