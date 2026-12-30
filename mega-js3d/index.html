@@ -1554,6 +1554,74 @@ function drawMirrors(){
   }
  }
 }
+
+/* HONEY POOLS (debil): golden honey in hive layouts sticks to
+   everything. Guardians wading in get gummed to a crawl and stay
+   sticky for a while after leaving. Slash a pool and honey
+   splashes over nearby guardians, slowing them where they stand.
+   The saint only gets a sweet tooth: standing in honey slowly
+   buys back life. No HUD: the golden disc is the interface. */
+let honeyPools=[];
+const HONEY_R=1.45,HONEY_STICK=2.4;
+function honeyAt(x,z){
+ return honeyPools.find(h=>Math.hypot(x-h.x,z-h.z)<HONEY_R)||null;
+}
+function honeyUpdate(dt){
+ for(const h of honeyPools)h.ph+=dt*1.7;
+ if(P.y<.9&&honeyAt(P.x,P.z)){
+  life=Math.min(maxLife,life+dt*.35);
+  if(rnd()<dt*7)burst(P.x,.4,P.z,0xffc93f,2,1.6);
+ }
+ for(const e of enemies){
+  if(e.dead||e.boss||e.wisp)continue;
+  if(honeyAt(e.x,e.z))e.honeyT=HONEY_STICK;
+  if(e.honeyT>0){
+   e.honeyT=Math.max(0,e.honeyT-dt);
+   e.vx*=Math.pow(.06,dt);e.vz*=Math.pow(.06,dt);
+   if(rnd()<dt*8)burst(e.x,.5,e.z,0xffc93f,2,1.5);
+  }
+ }
+}
+function honeySlash(){
+ let splashed=false;
+ for(const h of honeyPools){
+  if(Math.hypot(P.x-h.x,P.z-h.z)>2.2)continue;
+  splashed=true;
+  burst(h.x,.5,h.z,0xffc93f,30,4);
+  burst(h.x,.8,h.z,0xffe14d,16,3);
+  beep(659,.16,'triangle');
+  for(const e of enemies){
+   if(e.dead||e.boss)continue;
+   if(Math.hypot(e.x-h.x,e.z-h.z)<3.1){
+    e.honeyT=Math.max(e.honeyT||0,HONEY_STICK);
+    burst(e.x,.9,e.z,0xffc93f,10,2.4);
+   }
+  }
+ }
+ return splashed;
+}
+function drawHoney(){
+ for(const h of honeyPools){
+  cyl(h.x,.04,h.z,HONEY_R+.26,.07,0x9a6a1e,0,0,.9);
+  cyl(h.x,.09,h.z,HONEY_R,.08,0xd9971e,0,0,.95);
+  ell(h.x,.12,h.z,HONEY_R*.74,.1,HONEY_R*.74,0xffc93f,0,0,.92,16,7);
+  ell(h.x-.35,.16,h.z-.25,.5,.07,.42,0xffe14d,0,0,.75,12,6);
+  for(let i=0;i<6;i++){
+   const a=i/6*6.283+h.ph*.2;
+   const bx=h.x+Math.cos(a)*HONEY_R*.62,bz=h.z+Math.sin(a)*HONEY_R*.62;
+   sph(bx,.2+Math.sin(t*2.4+i*1.9)*.04,bz,.16,0xffe9a0,.65,.85);
+  }
+  for(let i=0;i<8;i++){
+   const a=i/8*6.283+h.ph*.1;
+   ell(h.x+Math.cos(a)*(HONEY_R+.12),.14,
+    h.z+Math.sin(a)*(HONEY_R+.12),.2,.11,.2,0xd9971e,a,0,.9,9,6);
+  }
+  /* a drip falling from above, forever */
+  const f=((t*.55+h.ph*.1)%1);
+  ell(h.x+.5,2.3-f*2,h.z+.3,.07,.13,.07,0xffc93f,0,0,.9,8,6);
+  cyl(h.x+.5,2.55,h.z+.3,.03,.5,0xd9971e,0,0,.7);
+ }
+}
 /* pex i senis */
 function censerDown(e){
  /* killing the acolyte starves its clouds: they thin out fast */
@@ -1877,7 +1945,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -1994,6 +2062,10 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
  if((r.kind==='fight'||r.kind==='key')&&[11,38].includes(r.layout||0))
   for(const[sx,sz]of(r.layout===11?[[-3.1,-2.2],[3.1,-2.2]]:[[0,-3.6]]))
    mirrors.push({x:sx,z:sz,ph:rnd()*6,cd:0});
+
+ if((r.kind==='fight'||r.kind==='key')&&[36,33].includes(r.layout||0))
+  for(const[sx,sz]of(r.layout===36?[[-2.4,-2],[2.4,1.6]]:[[0,2.6]]))
+   honeyPools.push({x:sx,z:sz,ph:rnd()*6});
  let n=['start','shrine','gift','shop','secret'].includes(r.kind)?0:
   2+((rnd()*3)|0)+Math.min(3,((level-1)/3)|0)+(ng?1:0);
  if(r.kind==='gift'&&level>=3&&rnd()<.55)enemies.push({x:2.4,z:-3.2,r:.55,hp:6,
@@ -2307,7 +2379,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -2390,7 +2462,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -3154,6 +3226,7 @@ function scene(){V=[];
  drawSand();
  drawBells();
  drawMirrors();
+ drawHoney();
  drawAshFonts();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
@@ -5164,6 +5237,30 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    room=sv.room;enemies=sv.enemies;mirrors=sv.mirrors;orbs=sv.orbs;
    P.x=sv.x;P.z=sv.z;
    if(ms){mr.kind=ms.kind;mr.layout=ms.layout;mr.spawned=ms.spawned;mr.cleared=ms.cleared;mr.seen=ms.seen;mr.props=ms.props;mr.savedPickups=ms.savedPickups}
+  }
+
+  {const sv={room,enemies,honeyPools,life,x:P.x,z:P.z,y:P.y};
+   const hr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const hs=hr&&{kind:hr.kind,layout:hr.layout,spawned:hr.spawned,cleared:hr.cleared,seen:hr.seen,props:hr.props,savedPickups:hr.savedPickups};
+   if(hr){room=hr;hr.kind='fight';hr.layout=36;hr.spawned=false;hr.cleared=false;spawnRoom(hr)}
+   ok('honey-spawn-layout',!!hr&&honeyPools.length===2);
+   honeyPools=[{x:0,z:0,ph:0}];
+   const foe={x:.4,z:0,r:.5,hp:6,vx:5,vz:0,ph:0,cd:1,flash:0,tele:0};
+   enemies=[foe];P.x=3.8;P.z=4.5;P.y=0;life=5;
+   honeyUpdate(.3);
+   ok('honey-gums-foe',foe.vx<2.2&&foe.honeyT>0);
+   foe.x=3.5;foe.z=4;foe.vx=5;
+   honeyUpdate(.3);
+   ok('honey-stays-sticky',foe.vx<2.2);
+   const foe2={x:2.4,z:0,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   enemies=[foe2];P.x=.8;P.z=0;
+   ok('honey-slash-splashes',honeySlash()&&foe2.honeyT>0);
+   enemies=[];life=5;honeyUpdate(1);
+   ok('honey-sweet-tooth',life>5.25&&life<5.45);
+   V=[];drawHoney();ok('honey-drawn',V.length>700);V=[];
+   room=sv.room;enemies=sv.enemies;honeyPools=sv.honeyPools;life=sv.life;
+   P.x=sv.x;P.z=sv.z;P.y=sv.y;
+   if(hs){hr.kind=hs.kind;hr.layout=hs.layout;hr.spawned=hs.spawned;hr.cleared=hs.cleared;hr.seen=hs.seen;hr.props=hs.props;hr.savedPickups=hs.savedPickups}
   }
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
