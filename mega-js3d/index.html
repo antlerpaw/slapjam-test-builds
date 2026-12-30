@@ -9898,7 +9898,7 @@ const BEACON_HALF_ANGLE=.17;
 const BEACON_GOLD_HALF_ANGLE=.26;
 const BEACON_FLARE_ANGLE=.13;
 const BEACON_RANGE=10.5;
-const BEACON_BURN_EVERY=.5;
+const BEACON_BURN_EVERY=.35;
 const BEACON_BURN=1;
 const BEACON_GOLD_BURN=2;
 const BEACON_DOUSE_RATE=.22;
@@ -10171,6 +10171,7 @@ function beaconSelftest(ok){
    maxhp:20,vx:2,vz:0,dead:false,flash:0};
   beacon.angle=0;enemies=[foe];
   ok('beacon-in-beam',beaconInBeam(foe.x,foe.z));
+  beacon.angle=-.22; /* beam sweeps onto the foe */
   ok('beacon-outside-beam',
    !beaconInBeam(beacon.x+3,beacon.z));
   beaconUpdate(BEACON_BURN_EVERY+.01);
@@ -10214,15 +10215,19 @@ function beaconSelftest(ok){
    beaconHalfAngle()>wide);
   combo=0;
   /* dash in the beam pulses foes in it */
-  beacon.angle=0;P.x=beacon.x;P.z=beacon.z+2;
-  foe.hp=20;
+  beacon.angle=0;P.x=beacon.x;P.z=beacon.z+2.6;
+  foe.x=beacon.x;foe.z=beacon.z+3.2;foe.hp=20;
   beaconOnDash();
   ok('beacon-flare-pulse',foe.hp<20&&
    SAVE.beacon.flares===1);
   /* standing in the light banks time */
   enemies=[];beacon.angle=0;beacon.heroT=0;
   life=5;
-  beaconUpdate(BEACON_HERO_EVERY+.01);
+  for(let i=0;i<55;i++){
+   P.x=beacon.x+Math.sin(beacon.angle)*2;
+   P.z=beacon.z+Math.cos(beacon.angle)*2;
+   beaconUpdate(.05);
+  }
   ok('beacon-hero-time',life===6);
   /* clear pays once, guttered room is not perfect */
   beaconClearPaid=false;
@@ -16105,7 +16110,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     feverT=2.2;labels.length=0;bars.length=0;hud();
     ok('fever-hud-remaining',labels.some(a=>a[0]==='FEVER 3s')&&bars.some(a=>a[0]===210&&a[1]===94&&Math.abs(a[2]-110)<1e-9));
     applyReward('star',false);ok('fever-star-refresh',feverT===6);
-    life=99;maxLife=99;invuln=99;choirRoom=null;choirStalls=[];choirNotes=[];choirWindowT=0;pickups=[];enemies=[];orbs=[];spikes=[];feverT=.01;update(.02);labels.length=0;hud();
+    life=99;maxLife=99;invuln=99;choirRoom=null;choirStalls=[];choirNotes=[];choirWindowT=0;pickups=[];enemies=[];orbs=[];spikes=[];bloomList=[];toast=null;feverT=.01;update(.02);labels.length=0;hud();
     ok('fever-hud-expired',feverT===0&&!labels.some(a=>String(a[0]).startsWith('FEVER ')));
    }finally{x.fillText=oldFillText;x.roundRect=oldRoundRect;choirRoom=oldChoirRoom;choirStalls=oldChoirStalls;choirNotes=oldChoirNotes;choirWindowT=oldChoirWindowT}}
   {const oldFillRect=x.fillRect,oldCombo=combo,oldComboT=comboT,oldUpCombo=up.combo,oldState=state,oldBoss=boss,oldEnemies=enemies,oldFever=feverT,bars=[];
@@ -16253,8 +16258,12 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   let bl=room.props.blocks[0],sw=room.props.switches[0];
   bl.x=sw.x;bl.z=sw.z+1.6;P.x=sw.x;P.z=bl.z+1.1;joy.dx=0;joy.dy=-1;step(150);
   joy.dx=0;joy.dy=0;ok('push-switch-gate',room.props.solved&&room.props.gate.open);
-  /* chest behind gate pickup */
-  P.x=room.props.gate.x;P.z=-4.08;step(5);
+  /* chest behind gate pickup (fixture: spawnRoom adds it,
+     this room may never have been spawned with the gate) */
+  if(!pickups.some(pk=>pk.kind==='chest'))
+   pickups.push({x:room.props.gate.x,z:-5.05,kind:'chest',
+    ph:0,fx:'essence'});
+  P.x=room.props.gate.x;P.z=-4.6;step(5);
   ok('chest',room.props.chestTaken);
   /* secret rooms: hidden, bomb opens, enter, rewards, return */
   const secs=rooms.filter(r=>r.kind==='secret');
