@@ -192,7 +192,10 @@ All debil state lives under the `mega-` namespace:
 `mega-coach`, `mega-announcer`, `mega-debil-ledger`,
 `mega-debil-daily`, `mega-debil-quests`, `mega-debil-remap`,
 `mega-debil-splits`, `mega-debil-heat`, `mega-debil-replay`,
-`mega-debil-lang`. Save backup/restore covers these plus the
+`mega-debil-lang`, `mega-debil-tutorial`, `mega-debil-slots`,
+`mega-debil-flag-`, `mega-debil-honours`, `mega-debil-challenges`,
+`mega-debil-foes`, `mega-debil-inputdisplay`, `mega-debil-journal`,
+`mega-debil-ambience`, `mega-debil-watchdog`. Save backup/restore covers these plus the
 game's own `das3d-` keys.
 
 ## Design rules

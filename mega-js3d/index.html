@@ -596,6 +596,88 @@ genDungeon(11,1);
 const RX=4.4,RZ=5.6; /* room half extents, world units */
 let state='title',t=0,life=10,lives=1,keys=0,essence=0,combo=0,comboT=0,score=0,shake=0;
 let room=at(2,4),enemies=[],pickups=[],parts=[],orbs=[],ghost=[],ghostRec=[],ghostT=0;
+/* Fight room wave director. The legacy room pack is wave one; later waves
+   are authored from compact role compositions and use the existing foe AI,
+   formation, rewards, and collision paths. */
+const WAVE_PLANS=[
+ {name:'OPENING',roles:['grunt','wisp','grunt'],reward:{time:.8,rose:2,score:180}},
+ {name:'CROSSWIND',roles:['ranger','grunt','charger','wisp'],reward:{time:1.2,rose:3,score:260}},
+ {name:'LAST LIGHT',roles:['elite','support','ranger','grunt'],reward:{time:1.8,rose:5,score:420}}
+];
+let waveDirector=null;
+function waveRoomQuota(r){return r&&r.kind==='fight'&&!r.bossRoom?3:0}
+function waveRoleFor(role,index,r){
+ const hp=1+(level-1)*.16+(ng?.55:0)+(mode==='arcade'?floorN*.08:0);
+ const p=[[ -2.5,-2.6],[2.5,-2.6],[0,-3.7],[-2.7,.4],[2.7,.4],[0,2.6]][index%6];
+ if(role==='support')return makeSupport(supportFor(r,index),p[0],p[1],hp);
+ if(role==='elite'){const e=makeFoe(foeTable(level).slice(-1)[0],p[0],p[1],hp*1.8);
+  e.elite=true;e.brute=true;return eliteSetup(e,r,level,(r.gx*977+r.gy*131+level*17)>>>0)}
+ const ids=foeTable(level),pick=role==='ranger'?ids.find(id=>['oracle','moth','bell'].includes(id)):
+  role==='charger'?ids.find(id=>['hound','lancer'].includes(id)):null;
+ if(pick)return makeFoe(pick,p[0],p[1],hp);
+ if(role==='wisp')return{x:p[0],z:p[1],r:.36,hp:2,vx:0,vz:0,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0};
+ return{x:p[0],z:p[1],r:.5,hp:Math.ceil(3*hp),vx:0,vz:0,ph:rnd()*6,cd:1+rnd(),flash:0,tele:0,
+  shooter:role==='ranger',charger:role==='charger'};
+}
+function waveStart(r,initialCount){
+ const total=waveRoomQuota(r);if(!total){waveDirector=null;return}
+ waveDirector={room:r,wave:1,total,cleared:0,quota:Math.max(1,initialCount),pending:0,
+  timer:0,earned:0,startedAt:runTime,complete:false};
+}
+function waveSpawnNext(){
+ const d=waveDirector;if(!d||d.wave>=d.total)return false;
+ d.wave++;d.pending=0;d.timer=0;
+ const plan=WAVE_PLANS[d.wave-1],roles=plan.roles.slice();
+ if(level>=7&&d.wave===3)roles.push('support');
+ d.quota=roles.length;
+ roles.forEach((role,i)=>enemies.push(waveRoleFor(role,i,d.room)));
+ packAssign(d.room,enemies);synergyAssign(d.room,enemies);
+ toast={kind:'star',t:2.2,label:'WAVE '+d.wave+' / '+d.total+' - '+plan.name};
+ burst(0,1.1,-1,biome.whex,20,3);beep(740,.18,'triangle');return true;
+}
+function waveReward(){
+ const d=waveDirector;if(!d)return;
+ const reward=WAVE_PLANS[d.wave-1].reward;
+ life=Math.min(maxLife,life+reward.time);essence+=reward.rose*biome.rose;
+ addScore(reward.score);d.earned+=reward.rose;
+ toast={kind:'rose',t:1.8,label:'WAVE CLEAR +'+reward.time.toFixed(1)+'s +'+reward.rose+' ROSE'};
+}
+function waveUpdate(dt){
+ const d=waveDirector;if(!d||d.room!==room||d.complete||d.pending<=0)return;
+ d.timer-=dt;if(d.timer<=0){d.pending=0;waveSpawnNext()}
+}
+function waveHud(){
+ const d=waveDirector;if(!d||d.room!==room||d.complete||state!=='play')return;
+ const plan=WAVE_PLANS[d.wave-1],left=enemies.filter(e=>!e.dead).length;
+ x.save();x.textAlign='center';x.fillStyle='rgba(22,10,42,.74)';
+ x.beginPath();x.roundRect(178,176,364,74,18);x.fill();
+ x.strokeStyle='rgba(255,209,102,.72)';x.lineWidth=2;x.stroke();
+ x.fillStyle='#ffd166';x.font='900 22px system-ui,sans-serif';
+ x.fillText('ARENA WAVE  '+d.wave+' / '+d.total,360,205);
+ x.fillStyle='#fff';x.font='800 18px system-ui,sans-serif';
+ x.fillText(plan.name+'  ·  '+left+' FOES LEFT  ·  QUOTA '+d.quota,360,232);
+ x.restore();
+}
+function waveSelftest(ok){
+ const saved={room:room,wd:waveDirector,enemies:enemies,essence:essence,life:life,
+  score:score,mode:mode,level:level,ng:ng,runTime:runTime,state:state};
+ try{
+  const r={kind:'fight',layout:3,gx:1,gy:1};room=r;mode='story';level=3;ng=false;
+  enemies=[];waveStart(r,4);
+  ok('wave-director-initial-quota',waveDirector.wave===1&&waveDirector.quota===4&&waveDirector.total===3);
+  ok('wave-composition-contract',WAVE_PLANS.length===3&&WAVE_PLANS.every(p=>p.roles.length>=3&&p.reward.time>0&&p.reward.rose>0));
+  waveDirector.wave=1;enemies=[];checkClear();
+  ok('wave-clear-queues-next',waveDirector.pending===1&&!r.cleared&&waveDirector.cleared===1);
+  waveUpdate(1);ok('wave-next-composition',waveDirector.wave===2&&enemies.length===4&&waveDirector.quota===4);
+  const beforeRose=essence,beforeLife=life,beforeScore=score;waveReward();
+  ok('wave-reward-wired',essence>beforeRose&&life>=beforeLife&&score>beforeScore&&waveDirector.earned>0);
+  const oldFill=x.fillText,labels=[];try{x.fillText=(v)=>labels.push(String(v));state='play';waveHud()}
+  finally{x.fillText=oldFill}
+  ok('wave-hud-readout',labels.some(v=>v.includes('ARENA WAVE'))&&labels.some(v=>v.includes('QUOTA')));
+  ok('wave-special-room-excluded',waveRoomQuota({kind:'boss'})===0&&waveRoomQuota({kind:'shop'})===0);
+ }finally{room=saved.room;waveDirector=saved.wd;enemies=saved.enemies;essence=saved.essence;
+  life=saved.life;score=saved.score;mode=saved.mode;level=saved.level;ng=saved.ng;runTime=saved.runTime;state=saved.state}
+}
 let slashFx=0,slashDir=0,dashCd=0,dashCdDuration=0,slashCd=0,invuln=0,boss=null;
 let up={speed:0,slash:0,heart:0,shield:0,magnet:0,clock:0,combo:0,essence:0,dash:0,mochi:0,ghost:0,luck:0,armor:0,thorns:0};
 let shield=0,magnetT=0,slowT=0,hitstop=0,toast=null,levelMsg='',spikes=[],dashReward=false,spikeCd=0;
@@ -1477,7 +1559,7 @@ function bossExpansionSelftest(ok){
  }finally{SAVE.bossStamps=oldStamps;save();Object.assign(P,oldP);orbs=oldOrbs;V=oldV}
 }
 
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -1583,6 +1665,7 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];boss
    toast={kind:'bolt',t:3.2,label:formation.name+' PACK - '+sd.counter};}
   if(synergy&&firstVisit)toast={kind:'bolt',t:3.4,label:'LINK · '+synergy.priority+' · '+synergy.hint};
  }
+ if(r.kind==='fight'&&r.layout!==7)waveStart(r,enemies.length);
  if(r.elite&&enemies.some(e=>e.elite)&&state==='play')
   toast={kind:'star',t:2.4,label:eliteName()+' - '+eliteDef(enemies.find(e=>e.elite)).name}}
 function burst(x,y,z,hex,n,sp){for(let i=0;i<n;i++)parts.push({x,y,z,
@@ -1700,6 +1783,13 @@ function win(){winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore
  if(score>best){best=score;SAVE.best=best}save();beep(880,.5,'triangle')}
 
 function checkClear(){enemies=enemies.filter(e=>!e.dead);
+ const director=waveDirector;
+ if(!enemies.length&&director&&director.room===room&&!director.complete&&!director.pending){
+  director.cleared++;
+  waveReward();
+  if(director.wave<director.total){director.pending=1;director.timer=.85;return}
+  director.complete=true;waves+=director.total;
+ }
  if(!enemies.length&&!room.cleared&&room.kind==='fight'&&room.layout===7&&!room.wave2){
   room.wave2=true;waves++;addScore(250);beep(392,.25,'sawtooth');
   toast={kind:'bolt',t:1.6,label:'ARENA WAVE 2'};
@@ -1904,7 +1994,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt;if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -3457,6 +3547,7 @@ function hud(){x.clearRect(0,0,W,H);
    x.fillStyle='#fff';x.font='900 '+(b.id==='copy'?34:40)+'px system-ui,sans-serif';x.fillText(b.label,b.cx,b.cy+15)}
   return}
  if(state==='play'&&!paused){
+  waveHud();
   x.font='900 24px system-ui,sans-serif';const kw=Math.max(88,x.measureText(String(kills)).width+54);
   pill(116+kw/2,972,kw,42);skullIcon(137,972,.65,'#fff');
   x.fillStyle='#fff';x.textAlign='left';x.fillText(kills,157,980);
@@ -4128,6 +4219,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   state='title';autoPause();ok('auto-pause-title',paused===false);
   const au=unlockAudio();ok('audio-unlock',!!au&&au===AC&&typeof au.resume==='function'&&unlockAudio()===au);
   districtSelftest(ok);
+  waveSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
@@ -4352,6 +4444,9 @@ window.__game={get state(){return state},get room(){return room.kind},
  get bossPhase(){return boss?boss.phase||1:0},get bossPhase(){return boss?boss.phase||1:0},get equip(){return SAVE.equip},get equip(){return SAVE.equip},get perm(){return SAVE.perm},get essenceBank(){return SAVE.essenceBank},get cardPhase(){return cardPhase},
  get tools(){return SAVE.tools},get visibleBtns(){return visibleBtns().map(b=>b.id)},get layout(){return room.layout},get biome(){return biome.name},get famBites(){return fam.bites},get elitesDown(){return elitesDown},get eliteName(){return eliteName()},get decemHits(){return decemHits},get chain(){return chain},get parries(){return parries},get juggles(){return juggles},get cancels(){return cancels},get waves(){return waves},get styleRank(){return styleRank()},get drums(){return room.props&&room.props.drums?room.props.drums.length:0},get shopItems(){return pickups.filter(p=>p.kind==='shopitem').length},get giftPool(){return GIFT_POOL.length},get relicPool(){return RELIC_POOL.length},get cardPool(){return CARD_POOL.length},get smallKeys(){return smallKeys},get arrows(){return arrows},get bombs(){return bombs},get blocking(){return blocking},
  get solved(){return room.props?room.props.solved:false},
+ get arenaWave(){return waveDirector&&waveDirector.room===room?waveDirector.wave:0},
+ get arenaQuota(){return waveDirector&&waveDirector.room===room?waveDirector.quota:0},
+ get arenaCleared(){return waveDirector&&waveDirector.room===room?waveDirector.cleared:0},
  get secrets(){return rooms.filter(r=>r.kind==='secret').length},
  get secretsFound(){return secretsFound},get gfx2026(){return GFX2026},get models2026(){return MODELS2026},get verts(){return V.length/10},get secretType(){return room.secretType||null},
  startRun,win,die,resetInputs,autoPause,unlockAudio,dailyKey,resultText,rankName,copyResult,achCount,hookshot,placeBomb,throwBoom,shootBow,buyPerm,gainPerm,permCost,buyShop,unlockTool,hasTool,applyReward,itemLabel,shopDesc};
