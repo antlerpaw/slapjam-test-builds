@@ -4818,6 +4818,560 @@ function vowSelftest(ok){
   save();
  }
 }
+/* SAINT CHOIR: five visible choir stalls line every uncleared
+   fight, key and boss room. Stand in a stall ring to raise that
+   voice: it sings for six seconds with a real aura (combo held,
+   clock fed, foes wounded, shield regrown, fever fed) and gives
+   you its note. Three or more distinct notes inside the window
+   make a CHORD: dash to strike it early, or let the window close
+   and it strikes itself. Foes standing in a singing ring silence
+   that voice. Kills near a singing stall stretch the song, pain
+   drops your oldest note, clearing with voices up pays an encore. */
+const CHOIR_ORDER=['soprano','alto','tenor','bass','mezzo'];
+const CHOIR_DEFS={
+ soprano:{name:'SOPRANO',hex:0xff5d8f,css:'#ff5d8f',pitch:1568,
+  shape:'star',blurb:'combo timer held while she sings'},
+ alto:{name:'ALTO',hex:0xffd166,css:'#ffd166',pitch:1174,
+  shape:'clock',blurb:'the ten seconds are fed in her ring'},
+ tenor:{name:'TENOR',hex:0x7dff6a,css:'#7dff6a',pitch:880,
+  shape:'thorn',blurb:'foes in his ring take wounds'},
+ bass:{name:'BASS',hex:0x9be7ff,css:'#9be7ff',pitch:392,
+  shape:'shield',blurb:'shield bubble regrows in his ring'},
+ mezzo:{name:'MEZZO',hex:0xb388ff,css:'#b388ff',pitch:1318,
+  shape:'fever',blurb:'fever and combo fed in her ring'}
+};
+const CHOIR_SPOTS=[[-3.9,-1.8],[-3.9,1.7],[0,-5.0],[3.9,-1.8],[3.9,1.7]];
+const CHOIR_CHANNEL=0.9;
+const CHOIR_SING=6;
+const CHOIR_REST=4;
+const CHOIR_WINDOW=12;
+const CHOIR_RING=1.05;
+const CHOIR_AURA=2.3;
+SAVE.choir=SAVE.choir&&typeof SAVE.choir==='object'?SAVE.choir:{};
+for(const key of ['raised','chords','perfect','silenced','encores'])
+ SAVE.choir[key]=Math.max(0,Math.floor(+SAVE.choir[key]||0));
+SAVE.choir.byVoice=SAVE.choir.byVoice&&
+ typeof SAVE.choir.byVoice==='object'?SAVE.choir.byVoice:{};
+for(const id of CHOIR_ORDER)
+ SAVE.choir.byVoice[id]=
+  Math.max(0,Math.floor(+SAVE.choir.byVoice[id]||0));
+let choirStalls=[];
+let choirNotes=[];
+let choirWindowT=0;
+let choirBanner=null;
+let choirFx=[];
+let choirRoom=null;
+let choirRunChords=0;
+let choirHintShown=!!SAVE.choir.seenHint;
+
+function choirDef(id){
+ return CHOIR_DEFS[id]||CHOIR_DEFS.soprano;
+}
+function choirSinging(){
+ return choirStalls.filter(s=>s.state==='sing');
+}
+function choirRoomSetup(r){
+ choirFx=[];
+ choirBanner=null;
+ if(!r||r.cleared||
+  !['fight','key','boss'].includes(r.kind)){
+  choirStalls=[];
+  choirRoom=null;
+  return;
+ }
+ if(choirRoom===r&&choirStalls.length)return;
+ choirRoom=r;
+ choirStalls=CHOIR_ORDER.map((id,i)=>({
+  id:id,x:CHOIR_SPOTS[i][0],z:CHOIR_SPOTS[i][1],
+  state:'idle',charge:0,singT:0,restT:0,
+  silence:0,tickT:0,everSang:false
+ }));
+ if(state==='play'&&!choirHintShown){
+  choirHintShown=true;
+  SAVE.choir.seenHint=true;
+  save();
+  toast={kind:'star',t:3.2,
+   label:'SAINT CHOIR - stand in a stall ring to raise '+
+    'a voice, 3 notes make a chord'};
+ }
+}
+function choirResetRun(){
+ choirStalls=[];
+ choirNotes=[];
+ choirWindowT=0;
+ choirBanner=null;
+ choirFx=[];
+ choirRoom=null;
+ choirRunChords=0;
+}
+function choirShowBanner(text,css){
+ choirBanner={text:text,css:css||'#ffffff',t:1.7};
+}
+function choirRingFx(x,z,hex,maxR){
+ choirFx.push({x:x,z:z,hex:hex,r:.3,maxR:maxR||2.6,t:.6});
+ if(choirFx.length>12)choirFx.shift();
+}
+function choirRaise(stall){
+ const def=choirDef(stall.id);
+ stall.state='sing';
+ stall.singT=CHOIR_SING;
+ stall.charge=0;
+ stall.silence=0;
+ stall.tickT=0.4;
+ stall.everSang=true;
+ SAVE.choir.raised++;
+ SAVE.choir.byVoice[stall.id]++;
+ if(!choirNotes.includes(stall.id)){
+  choirNotes.push(stall.id);
+  choirWindowT=CHOIR_WINDOW;
+ }
+ choirRingFx(stall.x,stall.z,def.hex,CHOIR_AURA);
+ burst(stall.x,1.1,stall.z,def.hex,18,3.4);
+ beep(def.pitch,.22,'triangle');
+ choirShowBanner(def.name+' SINGS · NOTE '+
+  choirNotes.length+' / 5',def.css);
+ toast={kind:'star',t:1.8,
+  label:def.name+' - '+def.blurb};
+ save();
+}
+function choirSilence(stall){
+ const def=choirDef(stall.id);
+ stall.state='rest';
+ stall.restT=CHOIR_REST+3;
+ stall.singT=0;
+ stall.silence=0;
+ SAVE.choir.silenced++;
+ choirRingFx(stall.x,stall.z,0xff8833,1.6);
+ burst(stall.x,.8,stall.z,0xff8833,12,2.6);
+ choirShowBanner(def.name+' SILENCED BY FOES','#ff8833');
+ beep(196,.25,'sawtooth');
+ save();
+}
+function choirStrikeChord(why){
+ if(choirNotes.length<3)return false;
+ const notes=choirNotes.slice();
+ const perfect=notes.length>=5;
+ const power=2+notes.length+(perfect?3:0);
+ let wounded=0;
+ for(const e of[...enemies]){
+  if(e.dead)continue;
+  const d=Math.hypot(e.x-P.x,e.z-P.z);
+  if(d<3.6){
+   wounded++;
+   damageEnemy(e,power,(e.x-P.x)*1.6,(e.z-P.z)*1.6);
+   if(!e.boss)e.stun=Math.max(e.stun||0,perfect?1.4:.8);
+  }
+ }
+ if(notes.includes('soprano'))comboT=Math.max(comboT,comboDuration()+1);
+ if(notes.includes('alto'))life=Math.min(maxLife,life+1.2);
+ if(notes.includes('bass'))shield=Math.min(3,shield+1);
+ if(notes.includes('mezzo'))feverT=Math.max(feverT,4);
+ const rose=notes.length*2+(perfect?6:0);
+ essence+=rose;
+ addScore(150*notes.length+(perfect?400:0));
+ choirNotes=[];
+ choirWindowT=0;
+ choirRunChords++;
+ SAVE.choir.chords++;
+ if(perfect)SAVE.choir.perfect++;
+ choirRingFx(P.x,P.z,perfect?0xffe14d:0xffb7d5,3.6);
+ burst(P.x,1.3,P.z,perfect?0xffe14d:0xffb7d5,perfect?44:28,4.6);
+ for(const id of notes)beep(choirDef(id).pitch,.3,'triangle');
+ choirShowBanner((perfect?'PERFECT CHORD':'CHORD')+' x'+
+  notes.length+' · '+wounded+' WOUNDED · +'+rose+' ROSE',
+  perfect?'#ffe14d':'#ffb7d5');
+ toast={kind:'star',t:2.2,
+  label:(perfect?'PERFECT CHORD':'CHORD')+' - '+
+   notes.map(id=>choirDef(id).name).join(' + ')};
+ save();
+ return true;
+}
+function choirAuraTick(stall){
+ const def=choirDef(stall.id);
+ const saintIn=Math.hypot(P.x-stall.x,P.z-stall.z)<CHOIR_AURA;
+ if(stall.id==='soprano'){
+  if(saintIn&&combo>0)comboT=Math.max(comboT,comboDuration()*.8);
+ }else if(stall.id==='alto'){
+  if(saintIn)life=Math.min(maxLife,life+.32);
+ }else if(stall.id==='tenor'){
+  for(const e of[...enemies])
+   if(!e.dead&&Math.hypot(e.x-stall.x,e.z-stall.z)<CHOIR_AURA)
+    damageEnemy(e,1,(e.x-stall.x)*.5,(e.z-stall.z)*.5);
+ }else if(stall.id==='bass'){
+  if(saintIn&&shield<2)shield++;
+  for(const e of enemies)
+   if(!e.dead&&Math.hypot(e.x-stall.x,e.z-stall.z)<CHOIR_AURA)
+    e.stun=Math.max(e.stun||0,.25);
+ }else if(stall.id==='mezzo'){
+  if(saintIn){
+   feverT=Math.max(feverT,2.2);
+   comboT=Math.max(comboT,comboDuration()*.7);
+  }
+ }
+ choirRingFx(stall.x,stall.z,def.hex,CHOIR_AURA);
+}
+function choirUpdate(dt){
+ if(choirBanner){
+  choirBanner.t-=dt;
+  if(choirBanner.t<=0)choirBanner=null;
+ }
+ for(const fx of choirFx){
+  fx.t-=dt;
+  fx.r+=(fx.maxR-fx.r)*dt*5;
+ }
+ choirFx=choirFx.filter(fx=>fx.t>0);
+ if(choirNotes.length){
+  choirWindowT-=dt;
+  if(choirWindowT<=0){
+   if(choirNotes.length>=3)choirStrikeChord('window');
+   else{
+    choirNotes=[];
+    choirWindowT=0;
+    choirShowBanner('THE NOTES FADE','#b8c4d8');
+   }
+  }
+ }
+ for(const stall of choirStalls){
+  const saintIn=Math.hypot(P.x-stall.x,P.z-stall.z)<CHOIR_RING;
+  if(stall.state==='idle'){
+   if(saintIn){
+    stall.charge+=dt/CHOIR_CHANNEL;
+    if(stall.charge>=1)choirRaise(stall);
+   }else stall.charge=Math.max(0,stall.charge-dt*.7);
+  }else if(stall.state==='sing'){
+   stall.singT-=dt;
+   stall.tickT-=dt;
+   if(stall.tickT<=0){
+    stall.tickT=1;
+    choirAuraTick(stall);
+   }
+   const foeIn=enemies.some(e=>!e.dead&&
+    Math.hypot(e.x-stall.x,e.z-stall.z)<CHOIR_RING);
+   if(foeIn&&!saintIn){
+    stall.silence+=dt;
+    if(stall.silence>=1.2){
+     choirSilence(stall);
+     continue;
+    }
+   }else stall.silence=Math.max(0,stall.silence-dt*1.5);
+   if(stall.singT<=0){
+    stall.state='rest';
+    stall.restT=CHOIR_REST;
+    stall.silence=0;
+   }
+  }else if(stall.state==='rest'){
+   stall.restT-=dt;
+   if(stall.restT<=0){
+    stall.state='idle';
+    stall.charge=0;
+   }
+  }
+ }
+}
+function choirOnKill(e){
+ for(const stall of choirStalls){
+  if(stall.state==='sing'&&
+   Math.hypot(e.x-stall.x,e.z-stall.z)<CHOIR_AURA+0.6){
+   stall.singT=Math.min(CHOIR_SING+2,stall.singT+0.8);
+   choirRingFx(stall.x,stall.z,choirDef(stall.id).hex,1.8);
+  }
+ }
+}
+function choirOnHurt(){
+ for(const stall of choirStalls)
+  if(stall.state==='idle'&&stall.charge>0)
+   stall.charge=Math.max(0,stall.charge-.5);
+ if(choirNotes.length){
+  const dropped=choirNotes.shift();
+  choirShowBanner(choirDef(dropped).name+
+   ' NOTE DROPPED','#ff8833');
+  if(!choirNotes.length)choirWindowT=0;
+ }
+}
+function choirOnDash(){
+ if(choirNotes.length>=3)choirStrikeChord('dash');
+}
+function choirOnRoomClear(){
+ const up=choirSinging().length;
+ if(up<2)return;
+ const rose=3*up;
+ essence+=rose;
+ life=Math.min(maxLife,life+.4*up);
+ addScore(110*up);
+ SAVE.choir.encores++;
+ save();
+ choirShowBanner('ENCORE x'+up+' · +'+rose+' ROSE','#ffe14d');
+ toast={kind:'star',t:2.2,
+  label:'ENCORE - '+up+' voices still singing, +'+rose+' rose'};
+ beep(1568,.2,'triangle');
+}
+function choirDrawShape(shape,x,y,z,hex,spin){
+ if(shape==='star'){
+  box(x,y,z,.16,.5,.16,hex,spin,0,.95);
+  box(x,y,z,.5,.16,.16,hex,spin,0,.95);
+ }else if(shape==='clock'){
+  torus(x,y,z,.3,.05,hex,spin,0,.95,16,6);
+  box(x,y+.1,z,.05,.24,.05,0xffffff,spin,0,.95);
+ }else if(shape==='thorn'){
+  cone(x,y,z,.22,.62,hex,spin,0,.95,6);
+ }else if(shape==='shield'){
+  torus(x,y,z,.3,.06,hex,0,Math.PI/2,.95,16,6);
+  sph(x,y,z,.14,0xffffff,1,.95);
+ }else{
+  cone(x,y,z,.2,.55,hex,spin,Math.PI,.95,7);
+  sph(x,y+.34,z,.12,hex,1,.95);
+ }
+}
+function choirDraw(){
+ for(const stall of choirStalls){
+  const def=choirDef(stall.id);
+  const singing=stall.state==='sing';
+  const resting=stall.state==='rest';
+  const bob=Math.sin(t*3+stall.x*2+stall.z)*0.07;
+  const alpha=resting?.4:singing?1:.75;
+  torus(stall.x,.08,stall.z,CHOIR_RING,.05,def.hex,0,0,
+   alpha,22,6);
+  if(singing)
+   torus(stall.x,.06,stall.z,CHOIR_AURA,.035,def.hex,0,0,
+    .35+.15*Math.sin(t*5),28,5);
+  if(stall.charge>0&&stall.state==='idle')
+   torus(stall.x,.12,stall.z,
+    CHOIR_RING*(.3+.7*stall.charge),.07,0xffffff,0,0,.9,22,6);
+  box(stall.x,.45,stall.z,.62,.9,.4,0x3a2456,
+   stall.x<0?.5:stall.x>0?-.5:0,0,.95);
+  box(stall.x,.98,stall.z,.78,.14,.52,def.hex,
+   stall.x<0?.5:stall.x>0?-.5:0,0,alpha);
+  cone(stall.x,1.35+bob,stall.z,.3,.55,
+   singing?def.hex:0x6a5a8a,0,0,alpha,8);
+  sph(stall.x,1.78+bob,stall.z,.17,
+   singing?0xfff1bf:0xb8c4d8,1,alpha);
+  choirDrawShape(def.shape,stall.x,2.25+bob,stall.z,
+   def.hex,t*(singing?2.2:.6));
+  if(singing){
+   for(let i=0;i<3;i++){
+    const a=t*2.4+i*2.09;
+    sph(stall.x+Math.cos(a)*.55,1.5+Math.sin(t*4+i)*.18,
+     stall.z+Math.sin(a)*.55,.07,def.hex,1,.9);
+   }
+   const frac=clamp(stall.singT/CHOIR_SING,0,1);
+   torus(stall.x,.16,stall.z,.55,.05,0xffffff,0,0,
+    .25+.65*frac,20,5);
+  }
+  if(stall.silence>0.05)
+   cone(stall.x,2.7+bob,stall.z,.16,.5,0xff8833,0,Math.PI,.95,5);
+ }
+ for(const fx of choirFx){
+  const k=clamp(fx.t/.6,0,1);
+  torus(fx.x,.14,fx.z,fx.r,.05,fx.hex,0,0,k*.75,26,6);
+ }
+ if(choirNotes.length>=3)
+  torus(P.x,.1,P.z,1.15+.12*Math.sin(t*7),.06,0xffe14d,
+   0,0,.85,26,6);
+}
+function choirDrawIcon(id,cx,cy,s,css){
+ x.save();
+ x.strokeStyle=css;
+ x.fillStyle=css;
+ x.lineWidth=3*s;
+ x.lineCap='round';
+ if(id==='soprano'){
+  x.beginPath();
+  for(let i=0;i<5;i++){
+   const a=-Math.PI/2+i*1.257;
+   const px=cx+Math.cos(a)*14*s,py=cy+Math.sin(a)*14*s;
+   if(i===0)x.moveTo(px,py);else x.lineTo(px,py);
+  }
+  x.closePath();x.stroke();
+ }else if(id==='alto'){
+  x.beginPath();x.arc(cx,cy,13*s,0,6.29);x.stroke();
+  x.beginPath();x.moveTo(cx,cy);x.lineTo(cx,cy-9*s);
+  x.moveTo(cx,cy);x.lineTo(cx+7*s,cy+3*s);x.stroke();
+ }else if(id==='tenor'){
+  x.beginPath();x.moveTo(cx,cy-15*s);
+  x.lineTo(cx-11*s,cy+13*s);x.lineTo(cx+11*s,cy+13*s);
+  x.closePath();x.stroke();
+ }else if(id==='bass'){
+  x.beginPath();x.arc(cx,cy,12*s,0,6.29);x.stroke();
+  x.beginPath();x.arc(cx,cy,4*s,0,6.29);x.fill();
+ }else{
+  x.beginPath();x.moveTo(cx-12*s,cy+12*s);
+  x.quadraticCurveTo(cx,cy-18*s,cx+12*s,cy+12*s);
+  x.stroke();
+  x.beginPath();x.arc(cx,cy-2*s,4*s,0,6.29);x.fill();
+ }
+ x.restore();
+}
+function choirHud(){
+ if(state!=='play'||paused)return;
+ const desktop=typeof matchMedia==='function'&&
+  matchMedia('(min-width: 701px)').matches;
+ if(desktop&&choirStalls.length){
+  x.save();
+  x.fillStyle='rgba(22,10,42,.76)';
+  x.beginPath();
+  x.roundRect(18,372,196,66,14);
+  x.fill();
+  x.strokeStyle=choirNotes.length>=3?'#ffe14d':'#ffb7d5';
+  x.lineWidth=2;
+  x.stroke();
+  choirStalls.forEach((stall,i)=>{
+   const def=choirDef(stall.id);
+   const cx=44+i*36;
+   x.globalAlpha=stall.state==='sing'?1:
+    stall.state==='rest'?.3:.55;
+   choirDrawIcon(stall.id,cx,394,.62,def.css);
+   x.globalAlpha=1;
+   if(choirNotes.includes(stall.id)){
+    x.fillStyle='#ffe14d';
+    x.beginPath();x.arc(cx+11,382,4,0,6.29);x.fill();
+   }
+   x.fillStyle='rgba(255,255,255,.18)';
+   x.fillRect(cx-13,412,26,5);
+   x.fillStyle=def.css;
+   const frac=stall.state==='sing'?
+    clamp(stall.singT/CHOIR_SING,0,1):
+    stall.state==='idle'?stall.charge:0;
+   x.fillRect(cx-13,412,26*frac,5);
+  });
+  x.textAlign='left';
+  x.fillStyle='#ffffff';
+  x.font='900 12px system-ui,sans-serif';
+  x.fillText(choirNotes.length>=3?
+   'CHORD READY - DASH!':
+   'CHOIR NOTES '+choirNotes.length+' / 5',30,432);
+  x.restore();
+ }
+ if(choirBanner){
+  const alpha=clamp(choirBanner.t/.4,0,1);
+  x.save();
+  x.globalAlpha=alpha;
+  x.textAlign='center';
+  x.font='900 30px system-ui,sans-serif';
+  x.lineWidth=7;
+  x.strokeStyle='rgba(22,10,42,.9)';
+  x.strokeText(choirBanner.text,360,648);
+  x.fillStyle=choirBanner.css;
+  x.fillText(choirBanner.text,360,648);
+  x.restore();
+ }
+}
+function choirSelftest(ok){
+ const saved={state:state,paused:paused,room:room,
+  stalls:choirStalls,notes:choirNotes,windowT:choirWindowT,
+  banner:choirBanner,fx:choirFx,choirRoom:choirRoom,
+  runChords:choirRunChords,
+  save:JSON.parse(JSON.stringify(SAVE.choir)),
+  enemies:enemies,px:P.x,pz:P.z,essence:essence,life:life,
+  maxLife:maxLife,shield:shield,combo:combo,comboT:comboT,
+  fever:feverT,parts:parts,toast:toast,score:score};
+ try{
+  state='play';paused=false;
+  choirResetRun();
+  enemies=[];essence=0;life=6;maxLife=10;shield=0;
+  combo=3;comboT=1;feverT=0;score=0;
+  const fight={kind:'fight',gx:1,gy:2,layout:3,cleared:false};
+  choirRoomSetup(fight);
+  ok('choir-five-stalls',choirStalls.length===5&&
+   CHOIR_ORDER.every((id,i)=>choirStalls[i].id===id));
+  choirRoomSetup({kind:'shop',gx:0,gy:0,cleared:false});
+  ok('choir-no-stalls-shop',choirStalls.length===0);
+  choirRoomSetup(fight);
+  const soprano=choirStalls[0];
+  P.x=soprano.x;P.z=soprano.z;
+  choirUpdate(.5);
+  ok('choir-channel-progress',soprano.state==='idle'&&
+   soprano.charge>.4);
+  choirUpdate(.5);
+  ok('choir-raise-sings',soprano.state==='sing'&&
+   choirNotes.includes('soprano')&&choirWindowT>0);
+  comboT=.1;choirAuraTick(soprano);
+  ok('choir-soprano-holds-combo',comboT>.5);
+  const alto=choirStalls[1];
+  choirRaise(alto);
+  P.x=alto.x;P.z=alto.z;const lifeBefore=life;
+  choirAuraTick(alto);
+  ok('choir-alto-feeds-clock',life>lifeBefore);
+  const tenor=choirStalls[2];
+  choirRaise(tenor);
+  const foe={x:tenor.x+.5,z:tenor.z,r:.4,hp:10,maxhp:10,
+   vx:0,vz:0,flash:0};
+  enemies=[foe];
+  choirAuraTick(tenor);
+  ok('choir-tenor-wounds-foes',foe.hp<10);
+  ok('choir-three-notes-ready',choirNotes.length===3);
+  P.x=0;P.z=0;
+  foe.x=.5;foe.z=0;foe.hp=10;
+  const essenceBefore=essence;
+  choirOnDash();
+  ok('choir-dash-strikes-chord',choirNotes.length===0&&
+   foe.hp<10&&essence>essenceBefore&&choirRunChords===1);
+  const bass=choirStalls[3];
+  choirRaise(bass);
+  P.x=bass.x;P.z=bass.z;shield=0;
+  choirAuraTick(bass);
+  ok('choir-bass-regrows-shield',shield===1);
+  const mezzo=choirStalls[4];
+  choirRaise(mezzo);
+  P.x=mezzo.x;P.z=mezzo.z;feverT=0;
+  choirAuraTick(mezzo);
+  ok('choir-mezzo-feeds-fever',feverT>0);
+  choirNotes=['soprano','alto','tenor','bass','mezzo'];
+  choirWindowT=CHOIR_WINDOW;
+  P.x=0;P.z=0;foe.x=.4;foe.z=0;foe.hp=30;
+  const perfectBefore=SAVE.choir.perfect;
+  ok('choir-perfect-chord',choirStrikeChord('test')&&
+   SAVE.choir.perfect===perfectBefore+1&&foe.hp<30);
+  choirNotes=['soprano','alto'];
+  choirWindowT=.05;
+  choirUpdate(.1);
+  ok('choir-notes-fade',choirNotes.length===0);
+  choirNotes=['soprano','alto','tenor'];
+  choirOnHurt();
+  ok('choir-hurt-drops-note',choirNotes.length===2&&
+   !choirNotes.includes('soprano'));
+  choirNotes=[];choirWindowT=0;
+  soprano.state='sing';soprano.singT=2;soprano.silence=0;
+  P.x=0;P.z=4;
+  enemies=[{x:soprano.x,z:soprano.z,r:.4,hp:5,dead:false}];
+  choirUpdate(1.3);
+  ok('choir-foe-silences',soprano.state==='rest'&&
+   soprano.restT>CHOIR_REST);
+  soprano.state='sing';soprano.singT=2;
+  choirOnKill({x:soprano.x+.5,z:soprano.z});
+  ok('choir-kill-stretches-song',soprano.singT>2);
+  alto.state='sing';tenor.state='sing';
+  const encoreBefore=essence;
+  choirOnRoomClear();
+  ok('choir-encore-pays',essence>encoreBefore);
+  const oldV=V;V=[];
+  choirDraw();
+  const geometry=V.length>500;
+  V=oldV;
+  ok('choir-draw-builds-geometry',geometry);
+  const labels=[],oldFill=x.fillText;
+  try{
+   x.fillText=v=>labels.push(String(v));
+   choirBanner={text:'CHORD x3',css:'#ffb7d5',t:1};
+   choirHud();
+  }finally{x.fillText=oldFill}
+  ok('choir-hud-readout',labels.some(v=>
+   v.includes('CHOIR')||v.includes('CHORD')));
+  ok('choir-save-shape',SAVE.choir.raised>=5&&
+   SAVE.choir.byVoice.soprano>=1);
+ }finally{
+  state=saved.state;paused=saved.paused;room=saved.room;
+  choirStalls=saved.stalls;choirNotes=saved.notes;
+  choirWindowT=saved.windowT;choirBanner=saved.banner;
+  choirFx=saved.fx;choirRoom=saved.choirRoom;
+  choirRunChords=saved.runChords;SAVE.choir=saved.save;
+  enemies=saved.enemies;P.x=saved.px;P.z=saved.pz;
+  essence=saved.essence;life=saved.life;
+  maxLife=saved.maxLife;shield=saved.shield;
+  combo=saved.combo;comboT=saved.comboT;feverT=saved.fever;
+  parts=saved.parts;toast=saved.toast;score=saved.score;
+ }
+}
+
 /* ---------- SAINT LANTERNS: light the room, hold the light ----------
    Every fight, key and boss room holds three unlit lanterns of
    six kinds (rose, clock, thorn, moon, star, bell), placed by a
@@ -6465,7 +7019,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
- bloomRoomSetup();
+ bloomRoomSetup();choirRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -6690,7 +7244,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -6756,7 +7310,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
- if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();
+ if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -6782,7 +7336,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);
+  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -6926,7 +7480,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -6954,7 +7508,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -6967,7 +7521,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -7903,7 +8457,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
- aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();
+ aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -8406,7 +8960,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();}bloomHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();}bloomHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -9340,6 +9894,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   vowSelftest(ok);
   bloomSelftest(ok);
   lanternSelftest(ok);
+  choirSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
