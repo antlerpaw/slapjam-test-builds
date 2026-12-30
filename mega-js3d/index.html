@@ -3849,6 +3849,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilSummaryCardInit',typeof debilSummaryCardInit==='function');
   ok('debil-debilJournalInit',typeof debilJournalInit==='function');
   ok('debil-debilPresetsInit',typeof debilPresetsInit==='function');
   ok('debil-debilInputDisplayInit',typeof debilInputDisplayInit==='function');
@@ -7531,6 +7532,74 @@ function debilJournalPanel(){
  setTimeout(()=>input.focus(),30);
 }
 debilJournalInit();
+
+
+/* ===== debil: run summary card (Shift+Y) =====
+   Renders a shareable PNG card from ledger + current state:
+   score, style, kills, pace, floor, daily, streak. Canvas
+   drawn, hand-laid-out, no external assets. */
+function debilSummaryCardInit(){
+ addEventListener('keydown',e=>{
+  if(e.shiftKey&&e.key.toLowerCase()==='y'){
+   e.preventDefault();
+   debilSummaryCard();
+  }
+ });
+ window.__DEBIL_SUMMARYCARD__={render:debilSummaryCard};
+}
+function debilSummaryCard(){
+ const ledger=debilLedgerLoad();
+ const last=ledger.runs[0]||null;
+ const canvas=document.createElement('canvas');
+ canvas.width=900;canvas.height=560;
+ const g=canvas.getContext('2d');
+ const grad=g.createLinearGradient(0,0,900,560);
+ grad.addColorStop(0,'#160a2a');
+ grad.addColorStop(1,'#2a0f1e');
+ g.fillStyle=grad;g.fillRect(0,0,900,560);
+ g.strokeStyle='#c9a227';g.lineWidth=4;
+ g.strokeRect(18,18,864,524);
+ g.fillStyle='#ffd23d';
+ g.font='900 54px monospace';
+ g.fillText('DIE AGAIN, SAINT',48,92);
+ g.fillStyle='#ece3d0';
+ g.font='24px monospace';
+ g.fillText('10 seconds of life · kills feed the clock',48,132);
+ const style=combo>=30?'SSS':combo>=22?'SS':combo>=15?'S':
+  combo>=10?'A':combo>=6?'B':combo>=3?'C':'D';
+ const rows=[
+  ['BEST SCORE',String(best)],
+  ['LAST RUN',last?last.score+' pts · '+last.seconds+'s · floor '+last.floor:'none yet'],
+  ['LIFETIME KILLS',String(ledger.totalKills)],
+  ['BEST COMBO','x'+ledger.bestCombo],
+  ['CURRENT STYLE',style+' · combo x'+combo],
+  ['FLOOR / LEVEL',floorN+' / '+level],
+  ['ESSENCE',String(essence)],
+  ['ACHIEVEMENTS',(typeof achCount==='function'?achCount():0)+'/'+ACHS.length],
+ ];
+ g.font='26px monospace';
+ rows.forEach(([k,v],i)=>{
+  const y=196+i*42;
+  g.fillStyle='#c9a227';
+  g.fillText(k,48,y);
+  g.fillStyle='#ece3d0';
+  g.fillText(v,430,y);
+ });
+ g.fillStyle='rgba(236,227,208,.75)';
+ g.font='20px monospace';
+ g.fillText(new Date().toISOString().slice(0,10)+
+  ' · debil systems · local records, no tracking',48,522);
+ canvas.toBlob(blob=>{
+  if(!blob){debilToast('CARD FAILED');return}
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='die-again-saint-card.png';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+  debilToast('SUMMARY CARD SAVED · SHIFT+Y');
+ },'image/png');
+}
+debilSummaryCardInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
