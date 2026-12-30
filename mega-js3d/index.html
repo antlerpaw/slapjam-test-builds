@@ -3332,9 +3332,9 @@ function weatherSelftest(ok){
   ok('weather-lightning-volts',
    !!aetherMark(a,'volt')||a.dead);
   const c=foe(-3,-4,40);
-  enemies=[c];P.x=0;P.z=0;P.y=0;P.hp=3;invuln=0;blocking=false;parryT=0;
+  enemies=[c];P.x=0;P.z=0;P.y=0;P.hp=3;invuln=0;blocking=false;parryT=0;shield=0;
   weatherQueueStrike(0,0,'bolt');
-  weatherUpdate(1.1);
+  for(let i=0;i<11;i++)weatherUpdate(.1);
   ok('weather-lightning-wounds-saint',P.hp<3);
   P.hp=3;invuln=0;P.y=1.2;
   weatherQueueStrike(0,0,'bolt');
@@ -14487,7 +14487,7 @@ function greenhouseUpdate(dt){
  if(crowd){
   g.care=Math.max(0,g.care-dt*(.65+crowd*.2));
   for(const p of g.plants){p.phase=Math.max(0,p.phase-dt*.025*crowd);p.bloom=Math.max(0,p.bloom-dt)}
-  if(g.clock%1<dt)SAVE.greenhouse.wilt++;
+  if(!g.crowded)SAVE.greenhouse.wilt++;
  }else{
   const tended=greenhouseInRing();
   const rate=GREENHOUSE_GROW*(tended?1.65:1);
@@ -14498,6 +14498,7 @@ function greenhouseUpdate(dt){
   }
   if(tended){g.care+=dt;comboT=Math.min(comboDuration()+4,comboT+dt*.22);if(g.care>=2){g.care-=2;SAVE.greenhouse.water++;addScore(25);greenhouseBanner={text:'ROSES WATERED - COMBO HELD',t:.8}}}
  }
+ g.crowded=crowd>0;
 }
 function greenhouseDraw(){
  if(room!==greenhouseRoom||!greenhouse)return;
