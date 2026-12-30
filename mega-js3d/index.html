@@ -6135,6 +6135,731 @@ function processionSelftest(ok){
   SAVE.procession=old.save;
  }
 }
+/* SAINT KITE: the hero flies a paper kite on a long string.
+   The kite rides a spring behind the hero, pushed by a wind
+   that slowly veers around the room, so where it hangs is a
+   decision you make with your feet. The string itself is the
+   weapon: foes who blunder into a taut string get tangled,
+   slowed and cut, and a singing-tight string cuts deeper.
+   A slack string only slows, so camping under your own kite
+   defends nothing. Dashing yanks the kite into a dive at the
+   point you face; kills bank gust charges and a full bank
+   turns the dive into a storm yank with a lightning fork.
+   The kite only stays high while you keep moving: stand
+   still and it sinks into swatting range, and three swats
+   bring it down in the dirt, where you must walk to it and
+   relaunch by hand. Getting hurt slackens the string while
+   you recover your grip. Clearing the room with the kite
+   still aloft pays rose, time and score, more if it never
+   fell. Everything is room-local, drawn in 3D and the HUD. */
+const KITE_ROOMS=['fight','key','boss'];
+const KITE_STRING=4.6;
+const KITE_ANCHOR=2.7;
+const KITE_SPRING=5.2;
+const KITE_DAMP=2.6;
+const KITE_TANGLE_R=.34;
+const KITE_TANGLE_EVERY=.8;
+const KITE_SLACK_AT=.35;
+const KITE_SING_AT=.75;
+const KITE_YANK_CD=2.2;
+const KITE_YANK_R=1.35;
+const KITE_STORM_R=1.95;
+const KITE_GUST_MAX=3;
+const KITE_FRAY_MAX=3;
+const KITE_SWAT_R=.85;
+const KITE_SWAT_ALT=1.05;
+const KITE_FETCH_R=.85;
+const KITE_SLACK_HURT=2;
+SAVE.kite=Object.assign(
+ {tangles:0,yanks:0,storms:0,falls:0,relaunches:0,
+  held:0,perfect:0,best:0},
+ SAVE.kite||{});
+for(const k of ['tangles','yanks','storms','falls',
+ 'relaunches','held','perfect','best']){
+ const v=+SAVE.kite[k];
+ SAVE.kite[k]=Number.isFinite(v)&&v>0?Math.floor(v):0;
+}
+let kiteRoom=null;
+let kite=null;
+let kiteFx=[];
+let kiteBanner=null;
+let kiteGust=0;
+let kiteYankCd=0;
+let kiteSlackT=0;
+let kiteWindA=0;
+let kiteWindT=0;
+let kiteRoomTangles=0;
+let kiteRoomFell=false;
+let kiteClearPaid=false;
+let kiteRunTangles=0;
+let kiteRunHeld=0;
+function kiteEligible(r){
+ return !!r&&KITE_ROOMS.includes(r.kind)&&!r.cleared;
+}
+function kiteResetRun(){
+ kiteRoom=null;
+ kite=null;
+ kiteFx=[];
+ kiteBanner=null;
+ kiteGust=0;
+ kiteYankCd=0;
+ kiteSlackT=0;
+ kiteWindT=0;
+ kiteRoomTangles=0;
+ kiteRoomFell=false;
+ kiteClearPaid=false;
+ kiteRunTangles=0;
+ kiteRunHeld=0;
+}
+function kiteLaunch(x,z){
+ kite={
+  x:x,z:z,vx:0,vz:0,alt:1.9,
+  fray:0,grounded:false,
+  diveT:0,diveX:0,diveZ:0,storm:false,
+  ph:Math.random()*6.283,
+  swatGrace:0
+ };
+}
+function kiteRoomSetup(r){
+ kiteFx=[];
+ kiteBanner=null;
+ kiteYankCd=0;
+ kiteSlackT=0;
+ kiteRoomTangles=0;
+ kiteRoomFell=false;
+ kiteClearPaid=false;
+ kiteWindT=7;
+ kiteWindA=r?((r.gx*2.39+r.gy*1.71)%6.283):0;
+ kiteRoom=kiteEligible(r)?r:null;
+ if(kiteRoom){
+  kiteLaunch(P.x-Math.sin(P.face)*1.6,
+   P.z-Math.cos(P.face)*1.6);
+  kiteBanner={
+   text:'SAINT KITE - KEEP IT TAUT',
+   t:1.6
+  };
+ }else{
+  kite=null;
+ }
+}
+function kiteWindStrength(){
+ return 1.05+Math.sin(t*.37+kiteWindA)*.35;
+}
+function kiteDistance(){
+ if(!kite)return 0;
+ return Math.hypot(kite.x-P.x,kite.z-P.z);
+}
+function kiteTension(){
+ if(!kite||kite.grounded)return 0;
+ if(kiteSlackT>0)return 0;
+ return clamp(kiteDistance()/KITE_STRING,0,1);
+}
+function kiteTensionTier(){
+ const tension=kiteTension();
+ if(tension>=KITE_SING_AT)return 'singing';
+ if(tension>=KITE_SLACK_AT)return 'taut';
+ return 'slack';
+}
+function kiteTangleRadius(){
+ return KITE_TANGLE_R*(combo>=8?1.35:1);
+}
+function kiteAnchor(){
+ const wind=kiteWindStrength();
+ return {
+  x:P.x+Math.cos(kiteWindA)*KITE_ANCHOR*wind-P.vx*.32,
+  z:P.z+Math.sin(kiteWindA)*KITE_ANCHOR*wind-P.vz*.32
+ };
+}
+function kiteSegmentDistance(px,pz){
+ /* distance from a point to the hero-to-kite string */
+ const ax=P.x,az=P.z;
+ const bx=kite.x,bz=kite.z;
+ const abx=bx-ax,abz=bz-az;
+ const len2=abx*abx+abz*abz;
+ if(len2<.0001)return Math.hypot(px-ax,pz-az);
+ let u=((px-ax)*abx+(pz-az)*abz)/len2;
+ u=clamp(u,0,1);
+ return Math.hypot(px-(ax+abx*u),pz-(az+abz*u));
+}
+function kiteOnDash(){
+ if(!kiteRoom||room!==kiteRoom||!kite)return;
+ if(kite.grounded)return;
+ if(kiteYankCd>0)return;
+ kiteYankCd=KITE_YANK_CD;
+ kite.diveT=.55;
+ kite.storm=kiteGust>=KITE_GUST_MAX;
+ if(kite.storm)kiteGust=0;
+ kite.diveX=clamp(P.x+Math.sin(P.face)*2.3,-4.8,4.8);
+ kite.diveZ=clamp(P.z+Math.cos(P.face)*2.3,-4.8,4.8);
+ SAVE.kite.yanks++;
+ if(kite.storm){
+  SAVE.kite.storms++;
+  kiteBanner={text:'STORM YANK',t:1.1};
+  beep(880,.18,'sawtooth');
+ }else{
+  kiteBanner={text:'KITE YANK',t:.8};
+  beep(740,.1,'triangle');
+ }
+}
+function kiteOnHurt(){
+ if(!kiteRoom||room!==kiteRoom||!kite)return;
+ if(kite.grounded)return;
+ kiteSlackT=KITE_SLACK_HURT;
+ kiteBanner={text:'GRIP LOST - STRING SLACK',t:1.1};
+}
+function kiteOnKill(e){
+ if(!kiteRoom||room!==kiteRoom||!kite)return;
+ if(kite.grounded)return;
+ if(kiteGust<KITE_GUST_MAX){
+  kiteGust++;
+  if(kiteGust>=KITE_GUST_MAX){
+   kiteBanner={text:'GUST BANKED - DASH FOR STORM',t:1.2};
+   beep(1174,.14,'sine');
+  }
+ }
+}
+function kiteFall(){
+ if(!kite||kite.grounded)return;
+ kite.grounded=true;
+ kite.alt=0;
+ kite.diveT=0;
+ kiteRoomFell=true;
+ SAVE.kite.falls++;
+ kiteFx.push({x:kite.x,z:kite.z,t:.8,hex:0xff8fa3,
+  kind:'fall'});
+ burst(kite.x,.4,kite.z,0xff8fa3,18,2.6);
+ beep(196,.25,'sawtooth');
+ kiteBanner={text:'KITE DOWN - FETCH IT',t:1.6};
+}
+function kiteRelaunch(){
+ if(!kite||!kite.grounded)return false;
+ kite.grounded=false;
+ kite.fray=0;
+ kite.alt=1.4;
+ kite.swatGrace=1.5;
+ kite.vx=Math.cos(kiteWindA)*2;
+ kite.vz=Math.sin(kiteWindA)*2;
+ SAVE.kite.relaunches++;
+ kiteFx.push({x:kite.x,z:kite.z,t:.7,hex:0x9be7ff,
+  kind:'launch'});
+ burst(kite.x,.8,kite.z,0x9be7ff,16,2.8);
+ beep(987,.14,'sine');
+ kiteBanner={text:'KITE RELAUNCHED',t:1};
+ return true;
+}
+function kiteSwat(e){
+ if(!kite||kite.grounded)return false;
+ if(kite.swatGrace>0)return false;
+ if((e.kiteSwatT||0)>0)return false;
+ e.kiteSwatT=1.4;
+ kite.fray++;
+ kite.swatGrace=.8;
+ kite.vx+=(kite.x-e.x)*3.2;
+ kite.vz+=(kite.z-e.z)*3.2;
+ kite.alt=Math.max(.45,kite.alt-.45);
+ kiteFx.push({x:kite.x,z:kite.z,t:.5,hex:0xffd166,
+  kind:'swat'});
+ burst(kite.x,kite.alt,kite.z,0xffd166,10,2.2);
+ beep(330,.1,'square');
+ if(kite.fray>=KITE_FRAY_MAX){
+  kiteFall();
+ }else{
+  kiteBanner={
+   text:'KITE SWATTED - FRAY '+kite.fray+'/'+KITE_FRAY_MAX,
+   t:1
+  };
+ }
+ return true;
+}
+function kiteTangleFoe(e,tier){
+ e.kiteT=KITE_TANGLE_EVERY;
+ kiteRoomTangles++;
+ kiteRunTangles++;
+ SAVE.kite.tangles++;
+ if(kiteRoomTangles>SAVE.kite.best){
+  SAVE.kite.best=kiteRoomTangles;
+ }
+ const dmg=tier==='singing'?2:1;
+ burst(e.x,.9,e.z,0x9be7ff,tier==='singing'?14:8,2.4);
+ beep(tier==='singing'?1320:990,.06,'triangle');
+ if(tier==='singing')addScore(15);
+ damageEnemy(e,dmg,(e.x-P.x)*.5,(e.z-P.z)*.5);
+}
+function kiteDiveStrike(){
+ const radius=kite.storm?KITE_STORM_R:KITE_YANK_R;
+ const dmg=kite.storm?5:3;
+ let struck=0;
+ for(const e of enemies.slice()){
+  if(e.dead)continue;
+  const d=Math.hypot(e.x-kite.x,e.z-kite.z);
+  if(d<radius+e.r*.4){
+   struck++;
+   burst(e.x,1,e.z,kite.storm?0xb388ff:0x9be7ff,16,3.2);
+   damageEnemy(e,e.boss?Math.ceil(dmg/2):dmg,
+    (e.x-kite.x)*2.2,(e.z-kite.z)*2.2);
+  }
+ }
+ kiteFx.push({x:kite.x,z:kite.z,t:.6,
+  hex:kite.storm?0xb388ff:0x9be7ff,kind:'dive'});
+ burst(kite.x,.7,kite.z,kite.storm?0xb388ff:0x9be7ff,
+  kite.storm?34:20,3.8);
+ if(kite.storm){
+  /* lightning forks to the nearest foe outside the dive */
+  let nearest=null,nearestD=4.2;
+  for(const e of enemies){
+   if(e.dead)continue;
+   const d=Math.hypot(e.x-kite.x,e.z-kite.z);
+   if(d>radius&&d<nearestD){
+    nearestD=d;
+    nearest=e;
+   }
+  }
+  if(nearest){
+   kiteFx.push({x:nearest.x,z:nearest.z,t:.5,
+    hex:0xfff6d8,kind:'fork'});
+   burst(nearest.x,1.2,nearest.z,0xfff6d8,22,4);
+   beep(1568,.16,'sawtooth');
+   damageEnemy(nearest,3,
+    (nearest.x-kite.x)*1.2,(nearest.z-kite.z)*1.2);
+  }
+ }
+ if(struck>0)addScore(struck*25);
+ return struck;
+}
+function kiteUpdate(dt){
+ if(kiteBanner){
+  kiteBanner.t-=dt;
+  if(kiteBanner.t<=0)kiteBanner=null;
+ }
+ for(const fx of kiteFx)fx.t-=dt;
+ kiteFx=kiteFx.filter(fx=>fx.t>0);
+ if(!kiteRoom||room!==kiteRoom||!kite)return;
+ if(state!=='play')return;
+ kiteYankCd=Math.max(0,kiteYankCd-dt);
+ kiteSlackT=Math.max(0,kiteSlackT-dt);
+ kite.swatGrace=Math.max(0,kite.swatGrace-dt);
+ /* the wind veers on a slow clock; the anchor follows */
+ kiteWindT-=dt;
+ if(kiteWindT<=0){
+  kiteWindT=7;
+  kiteWindA+=.9;
+  kiteFx.push({x:P.x,z:P.z,t:.6,hex:0x9be7ff,kind:'wind'});
+ }
+ if(kite.grounded){
+  kite.alt=0;
+  if(Math.hypot(P.x-kite.x,P.z-kite.z)<KITE_FETCH_R){
+   kiteRelaunch();
+  }
+  return;
+ }
+ /* spring physics toward the wind anchor, or the dive
+    point while a yank is in flight */
+ const heroSpeed=Math.hypot(P.vx,P.vz);
+ let target;
+ if(kite.diveT>0){
+  kite.diveT-=dt;
+  target={x:kite.diveX,z:kite.diveZ};
+  kite.vx+=(target.x-kite.x)*26*dt;
+  kite.vz+=(target.z-kite.z)*26*dt;
+  kite.alt+=(0.55-kite.alt)*Math.min(1,dt*7);
+  if(kite.diveT<=0){
+   kiteDiveStrike();
+   kite.storm=false;
+  }
+ }else{
+  target=kiteAnchor();
+  kite.vx+=(target.x-kite.x)*KITE_SPRING*dt;
+  kite.vz+=(target.z-kite.z)*KITE_SPRING*dt;
+  /* altitude is earned by movement: a moving hero flies
+     the kite high, a camping hero lets it sink */
+  const altTarget=clamp(
+   .65+heroSpeed*.32+kiteWindStrength()*.45,0.65,2.6);
+  kite.alt+=(altTarget-kite.alt)*Math.min(1,dt*1.8);
+ }
+ const damp=Math.exp(-KITE_DAMP*dt);
+ kite.vx*=damp;
+ kite.vz*=damp;
+ kite.x+=kite.vx*dt;
+ kite.z+=kite.vz*dt;
+ kite.x=clamp(kite.x,-4.9,4.9);
+ kite.z=clamp(kite.z,-4.9,4.9);
+ /* the string is finite: project back inside its length */
+ const dist=kiteDistance();
+ if(dist>KITE_STRING){
+  const scale=KITE_STRING/dist;
+  kite.x=P.x+(kite.x-P.x)*scale;
+  kite.z=P.z+(kite.z-P.z)*scale;
+ }
+ /* string contact: tangling, slowing, and swats */
+ const tier=kiteTensionTier();
+ const radius=kiteTangleRadius();
+ for(const e of enemies.slice()){
+  if(e.dead)continue;
+  e.kiteT=Math.max(0,(e.kiteT||0)-dt);
+  e.kiteSwatT=Math.max(0,(e.kiteSwatT||0)-dt);
+  const onString=kiteSegmentDistance(e.x,e.z)<
+   radius+e.r*.35;
+  if(onString){
+   e.vx*=.84;
+   e.vz*=.84;
+   e.kiteTangT=.45;
+   if(tier!=='slack'&&e.kiteT<=0&&!e.boss){
+    kiteTangleFoe(e,tier);
+    if(e.dead)continue;
+   }else if(tier==='singing'&&e.kiteT<=0&&e.boss){
+    kiteTangleFoe(e,tier);
+    if(e.dead)continue;
+   }
+  }
+  if(!e.boss&&kite.alt<KITE_SWAT_ALT&&
+   Math.hypot(e.x-kite.x,e.z-kite.z)<KITE_SWAT_R+e.r*.3){
+   kiteSwat(e);
+   if(kite.grounded)return;
+  }
+ }
+}
+function kiteOnRoomClear(){
+ if(!kiteRoom||room!==kiteRoom||!kite)return;
+ if(kiteClearPaid)return;
+ kiteClearPaid=true;
+ if(!kite.grounded){
+  const perfect=!kiteRoomFell&&kite.fray===0;
+  const rose=2+Math.min(4,Math.floor(kiteRoomTangles/6))+
+   (perfect?2:0);
+  const time=perfect?1.1:.6;
+  essence+=rose;
+  life=Math.min(maxLife,life+time);
+  addScore(perfect?420:260);
+  SAVE.kite.held++;
+  kiteRunHeld++;
+  if(perfect)SAVE.kite.perfect++;
+  kiteBanner={
+   text:(perfect?'PERFECT FLIGHT':'KITE HELD ALOFT')+
+    ' '+kiteRoomTangles+' TANGLES +'+rose+' ROSE',
+   t:2
+  };
+  burst(kite.x,kite.alt+.4,kite.z,0x9be7ff,36,4);
+  beep(1318,.22,'triangle');
+ }else{
+  addScore(40);
+  kiteBanner={text:'KITE GROUNDED AT CLEAR',t:1.4};
+ }
+}
+function kiteDrawString(){
+ if(!kite||kite.grounded)return;
+ const tier=kiteTensionTier();
+ const hex=tier==='singing'?0xfff6d8:
+  tier==='taut'?0x9be7ff:0x8a93b8;
+ const sag=tier==='slack'?.55:tier==='taut'?.22:.08;
+ const segments=18;
+ for(let i=1;i<segments;i++){
+  const u=i/segments;
+  const x=P.x+(kite.x-P.x)*u;
+  const z=P.z+(kite.z-P.z)*u;
+  const y=(1.05*(1-u)+kite.alt*u)-
+   Math.sin(u*Math.PI)*sag;
+  box(x,Math.max(.12,y),z,.07,.07,.07,hex,0,0,
+   tier==='slack'?.55:.9);
+ }
+}
+function kiteDrawBody(){
+ const bob=kite.grounded?0:Math.sin(t*3.1+kite.ph)*.09;
+ const y=kite.alt+bob;
+ const tilt=kite.grounded?0:
+  clamp(kite.vx*.14,-.5,.5);
+ /* shadow first, so height reads at a glance */
+ box(kite.x,.04,kite.z,.8,.04,.8,0x14102a,0,0,.4);
+ if(kite.grounded){
+  box(kite.x,.09,kite.z,.95,.07,.7,0xff8fa3,.6,0,.95);
+  box(kite.x,.14,kite.z,.6,.06,.42,0xffd166,.6,0,.95);
+  box(kite.x,.2,kite.z,.2,.08,.2,0xfff6d8,0,0,.95);
+  return;
+ }
+ /* diamond sail: two triangles suggested by rotated slabs */
+ box(kite.x,y+.28,kite.z,.72,.62,.07,0xff8fa3,
+  kiteWindA,tilt,.96);
+ box(kite.x,y-.3,kite.z,.5,.55,.07,0xff5d8f,
+  kiteWindA,tilt,.96);
+ box(kite.x,y+.28,kite.z,.4,.34,.09,0xffd166,
+  kiteWindA,tilt,.96);
+ /* spars and spine */
+ box(kite.x,y,kite.z,.08,1.25,.1,0xfff3d6,0,tilt,.95);
+ box(kite.x,y+.28,kite.z,.85,.08,.1,0xfff3d6,
+  kiteWindA,tilt,.95);
+ box(kite.x,y+.28,kite.z,.18,.18,.16,0x9be7ff,0,0,.98);
+ /* tail ribbons, longer and brighter at hot combo */
+ const ribbons=combo>=8?7:5;
+ for(let i=1;i<=ribbons;i++){
+  const sway=Math.sin(t*5-i*.9+kite.ph)*.16*i;
+  box(kite.x-Math.cos(kiteWindA)*.22*i+sway*.3,
+   y-.55-.17*i,
+   kite.z-Math.sin(kiteWindA)*.22*i+sway*.2,
+   .2,.12,.05,
+   i%2?0xffd166:0x9be7ff,t*2+i,tilt,.92);
+ }
+ /* fray sparks where the sail is torn */
+ for(let i=0;i<kite.fray;i++){
+  box(kite.x+(i-1)*.24,y+.42,kite.z+.08,.1,.1,.1,
+   0xff8833,t*6+i,0,.9);
+ }
+ /* gust charges orbit the hero as paper scraps */
+ for(let i=0;i<kiteGust;i++){
+  const a=t*3.4+i*2.09;
+  box(P.x+Math.cos(a)*.62,1.5+Math.sin(t*6+i)*.07,
+   P.z+Math.sin(a)*.62,.13,.18,.05,0xb388ff,a,0,.95);
+ }
+}
+function kiteDraw(){
+ if(room!==kiteRoom||!kite)return;
+ kiteDrawString();
+ kiteDrawBody();
+ for(const fx of kiteFx){
+  const rise=(0.8-fx.t)*.8;
+  box(fx.x,.6+rise,fx.z,.32,.32,.32,fx.hex,t*4,0,
+   clamp(fx.t,0,.75));
+ }
+}
+function kiteHud(){
+ if(state!=='play'||paused)return;
+ if(kiteRoom===room&&kite){
+  const tier=kiteTensionTier();
+  x.save();
+  x.fillStyle='rgba(10,22,42,.72)';
+  x.beginPath();
+  x.roundRect(18,748,214,58,14);
+  x.fill();
+  x.strokeStyle=kite.grounded?'#ff8fa3':
+   tier==='singing'?'#fff6d8':
+   tier==='taut'?'#9be7ff':'rgba(155,231,255,.6)';
+  x.lineWidth=2;
+  x.stroke();
+  x.textAlign='left';
+  x.fillStyle='#ffffff';
+  x.font='900 13px system-ui,sans-serif';
+  x.fillText('SAINT KITE',34,770);
+  x.fillStyle=kite.grounded?'#ff8fa3':'#cfeaff';
+  x.font='800 11px system-ui,sans-serif';
+  const detail=kite.grounded?'DOWN - FETCH IT':
+   kiteSlackT>0?'STRING SLACK':
+   kiteGust>=KITE_GUST_MAX?'STORM READY - DASH':
+   tier==='singing'?'SINGING - DEEP CUTS':
+   tier==='taut'?'TAUT - TANGLES FOES':
+   'SLACK - MOVE TO TIGHTEN';
+  x.fillText(detail,34,788,150);
+  /* fray pips */
+  for(let i=0;i<KITE_FRAY_MAX;i++){
+   x.fillStyle=i<KITE_FRAY_MAX-kite.fray?
+    '#ff8fa3':'rgba(255,255,255,.22)';
+   x.beginPath();
+   x.arc(158+i*16,764,5.5,0,6.29);
+   x.fill();
+  }
+  /* gust pips */
+  for(let i=0;i<KITE_GUST_MAX;i++){
+   x.fillStyle=i<kiteGust?'#b388ff':
+    'rgba(255,255,255,.22)';
+   x.beginPath();
+   x.arc(158+i*16,788,5.5,0,6.29);
+   x.fill();
+  }
+  /* wind compass */
+  const cx=206,cy=776;
+  x.strokeStyle='#9be7ff';
+  x.lineWidth=2;
+  x.beginPath();
+  x.moveTo(cx-Math.cos(kiteWindA)*9,
+   cy-Math.sin(kiteWindA)*9);
+  x.lineTo(cx+Math.cos(kiteWindA)*9,
+   cy+Math.sin(kiteWindA)*9);
+  x.stroke();
+  x.fillStyle='#9be7ff';
+  x.beginPath();
+  x.arc(cx+Math.cos(kiteWindA)*11,
+   cy+Math.sin(kiteWindA)*11,3,0,6.29);
+  x.fill();
+  x.restore();
+ }
+ if(kiteBanner){
+  x.save();
+  x.textAlign='center';
+  x.globalAlpha=clamp(kiteBanner.t/.3,0,1);
+  x.font='900 26px system-ui,sans-serif';
+  x.lineWidth=6;
+  x.strokeStyle='rgba(15,12,35,.9)';
+  x.strokeText(kiteBanner.text,360,880);
+  x.fillStyle='#cfeaff';
+  x.fillText(kiteBanner.text,360,880);
+  x.restore();
+ }
+}
+function kiteSelftest(ok){
+ const old={
+  room:room,state:state,paused:paused,
+  kroom:kiteRoom,kite:kite,fx:kiteFx,banner:kiteBanner,
+  gust:kiteGust,yankCd:kiteYankCd,slackT:kiteSlackT,
+  windA:kiteWindA,windT:kiteWindT,
+  roomTangles:kiteRoomTangles,roomFell:kiteRoomFell,
+  paid:kiteClearPaid,runTangles:kiteRunTangles,
+  runHeld:kiteRunHeld,
+  enemies:enemies,Px:P.x,Pz:P.z,Py:P.y,
+  Pvx:P.vx,Pvz:P.vz,face:P.face,
+  essence:essence,life:life,combo:combo,comboT:comboT,
+  score:score,toast:toast,
+  save:JSON.parse(JSON.stringify(SAVE.kite))
+ };
+ try{
+  const fight={kind:'fight',gx:2,gy:3,layout:3,
+   cleared:false};
+  room=fight;state='play';paused=false;enemies=[];
+  combo=0;P.x=0;P.z=0;P.y=0;P.vx=0;P.vz=0;P.face=0;
+  kiteResetRun();
+  kiteRoomSetup(fight);
+  ok('kite-arms-in-fight-room',
+   kiteRoom===fight&&!!kite&&!kite.grounded);
+  kiteRoomSetup({kind:'shop',gx:0,gy:0,cleared:false});
+  ok('kite-no-flight-in-shop',
+   kiteRoom===null&&kite===null);
+  room=fight;
+  kiteResetRun();
+  kiteRoomSetup(fight);
+  /* kite hangs far downwind: string sings */
+  kite.x=4.2;kite.z=0;kite.vx=0;kite.vz=0;
+  ok('kite-tension-tiers',
+   kiteTensionTier()==='singing'&&kiteTension()>.75);
+  kite.x=.8;
+  ok('kite-slack-when-close',
+   kiteTensionTier()==='slack');
+  kite.x=4.2;kite.z=0;
+  const foe={x:2.1,z:0,r:.45,hp:20,maxhp:20,vx:2,vz:0,
+   ph:0,cd:9,flash:0,tele:0,dead:false};
+  enemies=[foe];
+  kiteUpdate(.016);
+  ok('kite-string-tangles-foe',
+   foe.hp<20&&kiteRoomTangles>=1);
+  ok('kite-string-slows-foe',
+   foe.kiteTangT>0&&foe.vx<2+1.1);
+  const hpAfterTangle=foe.hp;
+  kiteUpdate(.016);
+  ok('kite-tangle-has-cooldown',
+   foe.hp===hpAfterTangle);
+  /* slack string slows but does not cut */
+  kite.x=.8;kite.z=0;foe.x=.4;foe.z=0;foe.kiteT=0;
+  const hpSlack=foe.hp;
+  kiteUpdate(.016);
+  ok('kite-slack-string-no-cut',
+   foe.hp===hpSlack);
+  /* spring pulls the kite toward the wind anchor */
+  kiteWindA=0;
+  kite.x=-3;kite.z=0;kite.vx=0;kite.vz=0;
+  enemies=[];
+  for(let i=0;i<30;i++)kiteUpdate(1/30);
+  ok('kite-spring-seeks-anchor',
+   kite.x>-1&&kiteDistance()<=KITE_STRING+.01);
+  /* dash yank dives and strikes */
+  P.face=0;
+  kite.x=0;kite.z=2;kite.vx=0;kite.vz=0;kite.alt=2;
+  kiteYankCd=0;
+  const diveFoe={x:0,z:2.3,r:.45,hp:20,maxhp:20,vx:0,vz:0,
+   ph:0,cd:9,flash:0,tele:0,dead:false};
+  enemies=[diveFoe];
+  kiteOnDash();
+  ok('kite-dash-arms-dive',
+   kite.diveT>0&&kiteYankCd>0);
+  for(let i=0;i<40&&kite.diveT>0;i++)kiteUpdate(1/60);
+  ok('kite-dive-strikes-foe',diveFoe.hp<20);
+  /* kills bank gust; full bank makes a storm yank */
+  enemies=[];
+  kiteGust=0;
+  kiteOnKill(diveFoe);
+  kiteOnKill(diveFoe);
+  kiteOnKill(diveFoe);
+  ok('kite-kills-bank-gust',kiteGust===KITE_GUST_MAX);
+  kiteYankCd=0;
+  kiteOnDash();
+  ok('kite-storm-yank-spends-gust',
+   kite.storm&&kiteGust===0);
+  for(let i=0;i<40&&kite.diveT>0;i++)kiteUpdate(1/60);
+  /* hurt slackens the string */
+  kite.x=4.2;kite.z=0;
+  kiteOnHurt();
+  ok('kite-hurt-slackens',
+   kiteSlackT>0&&kiteTensionTier()==='slack');
+  kiteSlackT=0;
+  /* low kite gets swatted down, then fetched */
+  kite.alt=.6;kite.fray=0;kite.swatGrace=0;
+  kite.x=1;kite.z=0;
+  const swatter={x:1,z:0,r:.45,hp:20,maxhp:20,vx:0,vz:0,
+   ph:0,cd:9,flash:0,tele:0,dead:false};
+  enemies=[swatter];
+  kiteUpdate(.016);
+  ok('kite-low-flight-swatted',kite.fray===1);
+  kite.swatGrace=0;swatter.kiteSwatT=0;
+  kite.alt=.6;kite.x=1;kite.z=0;
+  kiteUpdate(.016);
+  kite.swatGrace=0;swatter.kiteSwatT=0;
+  kite.alt=.6;kite.x=1;kite.z=0;
+  kiteUpdate(.016);
+  ok('kite-three-swats-ground-it',
+   kite.grounded&&kiteRoomFell);
+  enemies=[];
+  P.x=kite.x;P.z=kite.z;
+  kiteUpdate(.016);
+  ok('kite-fetch-relaunches',
+   !kite.grounded&&kite.fray===0);
+  /* combo widens the string */
+  combo=8;
+  ok('kite-combo-ribbons-widen',
+   kiteTangleRadius()>KITE_TANGLE_R);
+  combo=0;
+  /* geometry and HUD */
+  const oldV=V;V=[];
+  kiteDraw();
+  const geo=V.length>30;
+  V=oldV;
+  ok('kite-builds-3d-geometry',geo);
+  const labels=[],oldFill=x.fillText;
+  state='play';paused=false;
+  try{
+   x.fillText=v=>labels.push(String(v));
+   kiteBanner={text:'PERFECT FLIGHT 9 TANGLES +6 ROSE',t:1};
+   kiteHud();
+  }finally{x.fillText=oldFill}
+  ok('kite-hud-banner',
+   labels.some(v=>v.includes('PERFECT FLIGHT')));
+  /* room clear pays once while aloft */
+  const essenceBefore=essence;
+  kiteOnRoomClear();
+  ok('kite-held-clear-pays',
+   essence>essenceBefore&&kiteClearPaid&&
+   SAVE.kite.held>=1);
+  const essenceAfterPay=essence;
+  kiteOnRoomClear();
+  ok('kite-clear-pays-once',
+   essence===essenceAfterPay);
+  ok('kite-save-shape',
+   ['tangles','yanks','storms','falls','relaunches',
+    'held','perfect','best'].every(k=>
+    Number.isFinite(SAVE.kite[k])&&SAVE.kite[k]>=0));
+ }finally{
+  room=old.room;state=old.state;paused=old.paused;
+  kiteRoom=old.kroom;kite=old.kite;kiteFx=old.fx;
+  kiteBanner=old.banner;kiteGust=old.gust;
+  kiteYankCd=old.yankCd;kiteSlackT=old.slackT;
+  kiteWindA=old.windA;kiteWindT=old.windT;
+  kiteRoomTangles=old.roomTangles;
+  kiteRoomFell=old.roomFell;
+  kiteClearPaid=old.paid;
+  kiteRunTangles=old.runTangles;
+  kiteRunHeld=old.runHeld;
+  enemies=old.enemies;
+  P.x=old.Px;P.z=old.Pz;P.y=old.Py;
+  P.vx=old.Pvx;P.vz=old.Pvz;P.face=old.face;
+  essence=old.essence;life=old.life;
+  combo=old.combo;comboT=old.comboT;
+  score=old.score;toast=old.toast;
+  SAVE.kite=old.save;
+ }
+}
 /* GRAVE BLOOMS: foe deaths leave a short-lived, room-local harvest. */
 const BLOOM_ORDER=['rose','clock','thorn','shield','fever'];
 const BLOOM_DEFS={
@@ -9390,7 +10115,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
- bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);
+ bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -9615,7 +10340,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -9656,7 +10381,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -9681,7 +10406,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
- if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();
+ if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -9707,7 +10432,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);
+  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -9851,7 +10576,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -9879,7 +10604,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -9892,7 +10617,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -10828,7 +11553,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
- aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();
+ aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -11335,7 +12060,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();}bloomHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();}bloomHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -12286,6 +13011,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   loomSelftest(ok);
   orrerySelftest(ok);
   processionSelftest(ok);
+  kiteSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
