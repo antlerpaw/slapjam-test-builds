@@ -8994,6 +8994,887 @@ function tideSelftest(ok){
   SAVE.tide=old.save;
  }
 }
+/* SAINT MARIONETTE: a wooden control bar hovers over the
+   hero, lagging and tilting as she moves, and from it hang
+   real strings. In uncleared fight, key and boss rooms the
+   bar strings the nearest foes one at a time, up to three.
+   A string is a spring, not a leash: slack it only drags,
+   stretched past its rest length it hauls the foe toward
+   the bar, so where you stand is where puppets get dragged.
+   Bosses and elites resist; wisps barely do. Strung foes
+   telegraph then jerk away, spiking tension; sustained
+   tension strains a string until it snaps, whipping and
+   stunning the foe, which then cannot be restrung briefly.
+   Dashing yanks every string at once: taut strings bite,
+   slack ones only reposition. A strung kill is a curtain
+   call: bonus rose and the string transfers to the next
+   foe with half its strain forgiven; any kill loosens the
+   rest. Hurt tangles the rig and pauses attaching; two
+   strung foes blundering together knot their lines. At
+   combo x8 strings turn golden: a fourth, stiffer, harder
+   snaps. Clearing pays for snaps, yanks and transfers,
+   more if the rig never tangled. */
+const MARIONETTE_ROOMS=['fight','key','boss'];
+const MARIONETTE_MAX_STRINGS=3;
+const MARIONETTE_GOLD_STRINGS=4;
+const MARIONETTE_ATTACH_R=5.4;
+const MARIONETTE_ATTACH_EVERY=.35;
+const MARIONETTE_REST=[2.1,2.7,3.3,3.9];
+const MARIONETTE_STIFFNESS=3.1;
+const MARIONETTE_GOLD_STIFFNESS=4.6;
+const MARIONETTE_TENSION_SPAN=1.7;
+const MARIONETTE_STRAIN_AT=.8;
+const MARIONETTE_STRAIN_RATE=.55;
+const MARIONETTE_STRAIN_HEAL=.3;
+const MARIONETTE_SNAP_CD=2.6;
+const MARIONETTE_YANK_CD=1.15;
+const MARIONETTE_BAR_Y=3.1;
+const MARIONETTE_BAR_SPRING=14;
+const MARIONETTE_BAR_DAMPING=5.2;
+const MARIONETTE_STRUGGLE=[2.6,3.1,3.6,4.1];
+SAVE.marionette=Object.assign(
+ {attached:0,snaps:0,yanks:0,transfers:0,kills:0,
+  tangles:0,clears:0,perfect:0,best:0},
+ SAVE.marionette||{});
+for(const k of ['attached','snaps','yanks','transfers',
+ 'kills','tangles','clears','perfect','best']){
+ const v=+SAVE.marionette[k];
+ SAVE.marionette[k]=Number.isFinite(v)&&v>0?Math.floor(v):0;
+}
+let marionetteRoom=null;
+let marionetteBar=null;
+let marionetteStrings=[];
+let marionetteFx=[];
+let marionetteBanner=null;
+let marionetteAttachT=0;
+let marionetteYankT=0;
+let marionetteTanglePause=0;
+let marionetteRoomSnaps=0;
+let marionetteRoomYanks=0;
+let marionetteRoomTransfers=0;
+let marionetteRoomTangled=false;
+let marionetteClearPaid=false;
+let marionetteRunSnaps=0;
+let marionetteRunYanks=0;
+function marionetteEligible(r){
+ return !!r&&MARIONETTE_ROOMS.includes(r.kind)&&!r.cleared;
+}
+function marionetteGolden(){
+ return combo>=8;
+}
+function marionetteCapacity(){
+ return marionetteGolden()?MARIONETTE_GOLD_STRINGS:MARIONETTE_MAX_STRINGS;
+}
+function marionetteStiffness(){
+ return marionetteGolden()?MARIONETTE_GOLD_STIFFNESS:MARIONETTE_STIFFNESS;
+}
+function marionetteResetRun(){
+ marionetteRoom=null;
+ marionetteBar=null;
+ marionetteStrings=[];
+ marionetteFx=[];
+ marionetteBanner=null;
+ marionetteAttachT=0;
+ marionetteYankT=0;
+ marionetteTanglePause=0;
+ marionetteRoomSnaps=0;
+ marionetteRoomYanks=0;
+ marionetteRoomTransfers=0;
+ marionetteRoomTangled=false;
+ marionetteClearPaid=false;
+ marionetteRunSnaps=0;
+ marionetteRunYanks=0;
+}
+function marionetteRoomSetup(r){
+ marionetteStrings=[];
+ marionetteFx=[];
+ marionetteBanner=null;
+ marionetteAttachT=0;
+ marionetteYankT=0;
+ marionetteTanglePause=0;
+ marionetteRoomSnaps=0;
+ marionetteRoomYanks=0;
+ marionetteRoomTransfers=0;
+ marionetteRoomTangled=false;
+ marionetteClearPaid=false;
+ marionetteRoom=marionetteEligible(r)?r:null;
+ if(marionetteRoom){
+  marionetteBar={
+   x:P.x,z:P.z,vx:0,vz:0,
+   y:MARIONETTE_BAR_Y,tilt:0,angle:P.face,
+   drop:0
+  };
+  marionetteBanner={text:'SAINT MARIONETTE - PULL THE STRINGS',t:1.7};
+ }else{
+  marionetteBar=null;
+ }
+}
+function marionetteStrung(e){
+ return marionetteStrings.some(s=>s.foe===e);
+}
+function marionetteResist(e){
+ /* how much of the spring a foe actually feels: a boss
+    shrugs at strings, a wisp is all string */
+ if(!e)return 1;
+ if(e.boss)return .22;
+ if(e.elite)return .45;
+ if(e.brute)return .6;
+ if(e.support)return .8;
+ if(e.wisp)return 1.25;
+ return 1;
+}
+function marionetteAnchor(slot){
+ /* string anchors spread along the two crossbars, so the
+    rig reads as a rig and strings do not share one point */
+ if(!marionetteBar)return {x:P.x,y:MARIONETTE_BAR_Y,z:P.z};
+ const offsets=[{along:-.85,cross:0},{along:.85,cross:0},
+  {along:0,cross:-.7},{along:0,cross:.7}];
+ const o=offsets[slot%offsets.length];
+ const a=marionetteBar.angle;
+ const ca=Math.cos(a),sa=Math.sin(a);
+ return {
+  x:marionetteBar.x+o.along*ca-o.cross*sa,
+  y:marionetteBar.y,
+  z:marionetteBar.z+o.along*sa+o.cross*ca
+ };
+}
+function marionetteFreeSlot(){
+ for(let slot=0;slot<marionetteCapacity();slot++){
+  if(!marionetteStrings.some(s=>s.slot===slot)){
+   return slot;
+  }
+ }
+ return -1;
+}
+function marionetteCandidate(exclude){
+ /* nearest attachable foe, with a pull toward the foes
+    worth puppeting: elites and supports first, a boss
+    only if nothing else is in reach of the strings */
+ let best=null;
+ let bestScore=1e9;
+ for(const e of enemies){
+  if(!e||e.dead||e===exclude)continue;
+  if(marionetteStrung(e))continue;
+  if((e.mariCd||0)>0)continue;
+  if(e.mimic&&!e.awake)continue;
+  const dist=Math.hypot(e.x-P.x,e.z-P.z);
+  if(dist>MARIONETTE_ATTACH_R)continue;
+  let score=dist;
+  if(e.elite)score-=1.1;
+  if(e.support)score-=.8;
+  if(e.boss)score+=2.4;
+  if(score<bestScore){
+   bestScore=score;
+   best=e;
+  }
+ }
+ return best;
+}
+function marionetteAttach(e,slot,strain){
+ if(!e||slot<0)return null;
+ const string={
+  foe:e,
+  slot:slot,
+  rest:MARIONETTE_REST[slot%MARIONETTE_REST.length],
+  tension:0,
+  strain:strain||0,
+  age:0,
+  struggleT:MARIONETTE_STRUGGLE[
+   slot%MARIONETTE_STRUGGLE.length],
+  telegraph:false
+ };
+ marionetteStrings.push(string);
+ SAVE.marionette.attached++;
+ marionetteFx.push({
+  x:e.x,z:e.z,t:.5,
+  hex:marionetteGolden()?0xffd166:0xf3dbe5,
+  kind:'attach'
+ });
+ burst(e.x,1.3,e.z,
+  marionetteGolden()?0xffd166:0xf3dbe5,8,2);
+ beep(740+slot*90,.07,'triangle');
+ return string;
+}
+function marionetteDetach(string){
+ marionetteStrings=marionetteStrings.filter(s=>s!==string);
+}
+function marionetteTensionFor(dist,rest){
+ return clamp((dist-rest)/MARIONETTE_TENSION_SPAN,0,1);
+}
+function marionetteMaxTension(){
+ let top=0;
+ for(const s of marionetteStrings){
+  top=Math.max(top,s.tension);
+ }
+ return top;
+}
+function marionetteTier(){
+ if(!marionetteBar)return 'none';
+ if(marionetteTanglePause>0)return 'tangled';
+ if(marionetteGolden())return 'golden';
+ if(marionetteMaxTension()>=MARIONETTE_STRAIN_AT){
+  return 'straining';
+ }
+ if(marionetteStrings.length>=marionetteCapacity()){
+  return 'full';
+ }
+ if(marionetteStrings.length>0)return 'strung';
+ return 'seeking';
+}
+function marionetteSnap(string,reason){
+ const e=string.foe;
+ const tension=string.tension;
+ marionetteDetach(string);
+ marionetteRoomSnaps++;
+ marionetteRunSnaps++;
+ SAVE.marionette.snaps++;
+ if(e&&!e.dead){
+  e.mariCd=MARIONETTE_SNAP_CD;
+  e.stun=Math.max(e.stun||0,.9);
+  const anchor=marionetteAnchor(string.slot);
+  const dx=anchor.x-e.x,dz=anchor.z-e.z;
+  const dist=Math.hypot(dx,dz)||1;
+  let dmg=(1.2+tension*2.6)*
+   (marionetteGolden()?1.5:1);
+  if(e.boss)dmg=Math.ceil(dmg/2);
+  burst(e.x,1.1,e.z,0xff8fa3,18,3.4);
+  beep(1180,.1,'square');
+  addScore(40+Math.round(tension*60));
+  marionetteFx.push({x:e.x,z:e.z,t:.6,hex:0xff8fa3,kind:'snap'});
+  damageEnemy(e,dmg,dx/dist*3.2,dz/dist*3.2);
+ }
+ marionetteBanner={
+  text:reason==='overstretch'?'STRING SNAPS - OVERSTRETCHED':'STRING SNAPS - WHIPCRACK',
+  t:1.15
+ };
+}
+function marionetteOnKill(e){
+ if(!marionetteRoom||room!==marionetteRoom)return;
+ if(!marionetteBar)return;
+ SAVE.marionette.kills++;
+ /* any kill loosens the rig: the bar breathes */
+ for(const s of marionetteStrings){
+  s.strain=Math.max(0,s.strain-.15);
+ }
+ const string=marionetteStrings.find(s=>s.foe===e);
+ if(!string)return;
+ /* curtain call: the freed string jumps to the next foe */
+ const slot=string.slot;
+ const strain=string.strain*.5;
+ marionetteDetach(string);
+ essence+=2;
+ addScore(90);
+ marionetteFx.push({x:e.x,z:e.z,t:.65,hex:0xffd166,kind:'curtain'});
+ burst(e.x,1.4,e.z,0xffd166,22,3.8);
+ beep(1318,.14,'triangle');
+ const next=marionetteCandidate(e);
+ if(next&&slot<marionetteCapacity()){
+  marionetteAttach(next,slot,strain);
+  marionetteRoomTransfers++;
+  SAVE.marionette.transfers++;
+  marionetteBanner={
+   text:'CURTAIN CALL - STRING TRANSFERS',t:1.25
+  };
+ }else{
+  marionetteBanner={
+   text:'CURTAIN CALL +2 ROSE',t:1.1
+  };
+ }
+}
+function marionetteOnDash(){
+ if(!marionetteRoom||room!==marionetteRoom)return;
+ if(!marionetteBar)return;
+ /* the bar whips with the dash even with no strings out,
+    so the next attach starts from a moving rig */
+ const facing={x:Math.sin(P.face),z:Math.cos(P.face)};
+ marionetteBar.vx+=facing.x*3.4;
+ marionetteBar.vz+=facing.z*3.4;
+ if(!marionetteStrings.length)return;
+ if(marionetteYankT>0)return;
+ marionetteYankT=MARIONETTE_YANK_CD;
+ marionetteRoomYanks++;
+ marionetteRunYanks++;
+ SAVE.marionette.yanks++;
+ let taut=0;
+ for(const string of marionetteStrings.slice()){
+  const e=string.foe;
+  if(!e||e.dead)continue;
+  const dx=P.x-e.x,dz=P.z-e.z;
+  const dist=Math.hypot(dx,dz)||1;
+  const resist=marionetteResist(e);
+  const pull=(4.6+string.tension*4.2)*resist;
+  e.vx+=dx/dist*pull+facing.x*1.1;
+  e.vz+=dz/dist*pull+facing.z*1.1;
+  e.stun=Math.max(e.stun||0,.35);
+  string.strain=Math.min(1,string.strain+.3);
+  marionetteFx.push({x:e.x,z:e.z,t:.5,kind:'yank',
+   hex:string.tension>=.55?0xffd166:0xf3dbe5});
+  if(string.tension>=.55){
+   /* only a taut string bites on the yank */
+   taut++;
+   let dmg=(1+string.tension*1.8)*
+    (marionetteGolden()?1.4:1);
+   if(e.boss)dmg=Math.ceil(dmg/2);
+   damageEnemy(e,dmg,dx/dist*2,dz/dist*2);
+  }
+ }
+ burst(P.x,2.2,P.z,0xf3dbe5,16,3);
+ beep(523,.1,'triangle');
+ marionetteBanner={
+  text:taut?'YANK - '+taut+' TAUT STRING'+(taut>1?'S BITE':' BITES'):
+   'YANK - PUPPETS REPOSITIONED',
+  t:1.05
+ };
+}
+function marionetteOnHurt(){
+ if(!marionetteRoom||room!==marionetteRoom)return;
+ if(!marionetteBar)return;
+ /* a hit tangles the rig: strain everywhere, the bar
+    drops, and no new strings while knots are sorted */
+ marionetteRoomTangled=true;
+ marionetteTanglePause=1;
+ SAVE.marionette.tangles++;
+ marionetteBar.drop=1;
+ marionetteBar.vx+=(Math.random()-.5)*3;
+ marionetteBar.vz+=(Math.random()-.5)*3;
+ for(const s of marionetteStrings){
+  s.strain=Math.min(1,s.strain+.32);
+ }
+ marionetteBanner={text:'STRINGS TANGLED - SORT THE KNOTS',t:1.3};
+ beep(233,.16,'sawtooth');
+}
+function marionetteUpdateBar(dt){
+ const bar=marionetteBar;
+ /* spring-damper chase: the bar is carried, not bolted,
+    so it swings wide on turns and settles over the hero */
+ const ax=(P.x-bar.x)*MARIONETTE_BAR_SPRING-
+  bar.vx*MARIONETTE_BAR_DAMPING;
+ const az=(P.z-bar.z)*MARIONETTE_BAR_SPRING-
+  bar.vz*MARIONETTE_BAR_DAMPING;
+ bar.vx+=ax*dt;
+ bar.vz+=az*dt;
+ bar.x+=bar.vx*dt;
+ bar.z+=bar.vz*dt;
+ bar.x=clamp(bar.x,-RX+.4,RX-.4);
+ bar.z=clamp(bar.z,-RZ+.4,RZ-.4);
+ bar.drop=Math.max(0,bar.drop-dt*1.4);
+ const bobY=MARIONETTE_BAR_Y+
+  Math.sin(t*2.2)*.12-bar.drop*.85;
+ bar.y+=(bobY-bar.y)*Math.min(1,dt*7);
+ /* the crossbars turn toward the hero's facing, lagging,
+    and tilt with the bar's own travel */
+ let turn=P.face-bar.angle;
+ while(turn>Math.PI)turn-=Math.PI*2;
+ while(turn<-Math.PI)turn+=Math.PI*2;
+ bar.angle+=turn*Math.min(1,dt*3.2);
+ const speed=Math.hypot(bar.vx,bar.vz);
+ const tiltTarget=clamp(speed*.09,0,.5)+
+  bar.drop*.45;
+ bar.tilt+=(tiltTarget-bar.tilt)*Math.min(1,dt*6);
+}
+function marionetteUpdateString(string,dt){
+ const e=string.foe;
+ string.age+=dt;
+ const anchor=marionetteAnchor(string.slot);
+ const dx=anchor.x-e.x,dz=anchor.z-e.z;
+ const dist=Math.hypot(dx,dz)||.001;
+ string.tension=marionetteTensionFor(dist,string.rest);
+ const resist=marionetteResist(e);
+ if(dist>string.rest){
+  /* stretched spring hauls the foe toward the anchor;
+     force grows with stretch, capped so a boss on a
+     string is dragged, not teleported */
+  const stretch=dist-string.rest;
+  const force=Math.min(9,
+   stretch*marionetteStiffness())*resist;
+  e.vx+=dx/dist*force*dt*3;
+  e.vz+=dz/dist*force*dt*3;
+ }else if(dist<string.rest*.55){
+  /* a very slack string wraps and drags: the foe wades
+     through its own puppet lines */
+  e.vx*=Math.exp(-dt*1.6);
+  e.vz*=Math.exp(-dt*1.6);
+ }
+ /* struggle: telegraph, then a jerk away from the bar */
+ string.struggleT-=dt;
+ string.telegraph=string.struggleT<.38;
+ if(string.struggleT<=0){
+  string.struggleT=MARIONETTE_STRUGGLE[
+   string.slot%MARIONETTE_STRUGGLE.length];
+  string.telegraph=false;
+  const jerk=(e.boss?1.1:e.elite?1.7:2.3)*
+   (marionetteGolden()?.75:1);
+  e.vx-=dx/dist*jerk;
+  e.vz-=dz/dist*jerk;
+  string.strain=Math.min(1,string.strain+.12);
+  marionetteFx.push({x:e.x,z:e.z,t:.4,hex:0xffb3c8,kind:'struggle'});
+  beep(392,.06,'square');
+ }
+ /* strain is sustained tension, forgiven when slack */
+ if(string.tension>=MARIONETTE_STRAIN_AT){
+  string.strain+=dt*MARIONETTE_STRAIN_RATE*
+   (string.tension-MARIONETTE_STRAIN_AT+.35);
+ }else{
+  string.strain=Math.max(0,
+   string.strain-dt*MARIONETTE_STRAIN_HEAL);
+ }
+ if(dist>string.rest+MARIONETTE_TENSION_SPAN+.9){
+  marionetteSnap(string,'overstretch');
+  return false;
+ }
+ if(string.strain>=1){
+  marionetteSnap(string,'strain');
+  return false;
+ }
+ return true;
+}
+function marionetteUpdateTangles(dt){
+ /* two strung foes blundering together knot their lines:
+    both drag, both strain, until they separate */
+ for(let i=0;i<marionetteStrings.length;i++){
+  for(let j=i+1;j<marionetteStrings.length;j++){
+   const a=marionetteStrings[i];
+   const b=marionetteStrings[j];
+   const dist=Math.hypot(
+    a.foe.x-b.foe.x,a.foe.z-b.foe.z);
+   if(dist<.95){
+    if(!marionetteRoomTangled){
+     marionetteRoomTangled=true;
+     SAVE.marionette.tangles++;
+     marionetteBanner={text:'PUPPETS TANGLED TOGETHER',t:1.2};
+    }
+    for(const s of [a,b]){
+     s.foe.vx*=Math.exp(-dt*2.2);
+     s.foe.vz*=Math.exp(-dt*2.2);
+     s.strain=Math.min(1,s.strain+dt*.22);
+    }
+   }
+  }
+ }
+}
+function marionetteUpdate(dt){
+ if(marionetteBanner){
+  marionetteBanner.t-=dt;
+  if(marionetteBanner.t<=0)marionetteBanner=null;
+ }
+ for(const fx of marionetteFx)fx.t-=dt;
+ marionetteFx=marionetteFx.filter(fx=>fx.t>0);
+ if(!marionetteRoom||room!==marionetteRoom)return;
+ if(!marionetteBar)return;
+ if(state!=='play')return;
+ marionetteYankT=Math.max(0,marionetteYankT-dt);
+ marionetteTanglePause=Math.max(
+  0,marionetteTanglePause-dt);
+ for(const e of enemies){
+  if(e&&(e.mariCd||0)>0){
+   e.mariCd=Math.max(0,e.mariCd-dt);
+  }
+ }
+ marionetteUpdateBar(dt);
+ /* prune strings whose foe died or left the room */
+ marionetteStrings=marionetteStrings.filter(
+  s=>s.foe&&!s.foe.dead&&enemies.includes(s.foe));
+ /* attach one string at a time, so the rig visibly builds */
+ marionetteAttachT-=dt;
+ if(marionetteAttachT<=0&&
+  marionetteTanglePause<=0&&
+  marionetteStrings.length<marionetteCapacity()){
+  marionetteAttachT=MARIONETTE_ATTACH_EVERY;
+  const slot=marionetteFreeSlot();
+  const foe=marionetteCandidate(null);
+  if(foe&&slot>=0)marionetteAttach(foe,slot,0);
+ }
+ for(const string of marionetteStrings.slice()){
+  if(!marionetteStrings.includes(string))continue;
+  marionetteUpdateString(string,dt);
+ }
+ marionetteUpdateTangles(dt);
+}
+function marionetteOnRoomClear(){
+ if(!marionetteRoom||room!==marionetteRoom)return;
+ if(!marionetteBar)return;
+ if(marionetteClearPaid)return;
+ marionetteClearPaid=true;
+ const work=marionetteRoomSnaps*2+
+  marionetteRoomYanks+marionetteRoomTransfers;
+ const perfect=!marionetteRoomTangled&&work>0;
+ const rose=2+Math.min(5,Math.floor(work/2))+
+  (perfect?2:0);
+ const time=perfect?1.1:.6;
+ essence+=rose;
+ life=Math.min(maxLife,life+time);
+ addScore(perfect?460:280+work*25);
+ SAVE.marionette.clears++;
+ if(perfect)SAVE.marionette.perfect++;
+ if(work>SAVE.marionette.best){
+  SAVE.marionette.best=work;
+ }
+ save();
+ marionetteBanner={
+  text:(perfect?'PERFECT RIG':'RIG HELD')+' '+
+   marionetteRoomSnaps+' SNAPS '+
+   marionetteRoomYanks+' YANKS +'+rose+' ROSE',
+  t:2
+ };
+ burst(marionetteBar.x,marionetteBar.y,marionetteBar.z,
+  0xffd166,34,4);
+ beep(1046,.2,'triangle');
+}
+function marionetteDrawBar(){
+ const bar=marionetteBar;
+ const golden=marionetteGolden();
+ const wood=golden?0xc9a86a:0x6b4a2f;
+ const trim=golden?0xffd166:0xf3dbe5;
+ /* shadow so the hovering rig reads over the floor */
+ box(bar.x,.04,bar.z,1.9,.04,.5,0x14102a,
+  bar.angle,0,.4);
+ /* main bar and crossbar, tilting with travel */
+ box(bar.x,bar.y,bar.z,1.9,.11,.16,wood,
+  bar.angle,bar.tilt,.96);
+ box(bar.x,bar.y-.05,bar.z,.16,.1,1.55,wood,
+  bar.angle,-bar.tilt*.7,.96);
+ /* end knobs and a centre jewel */
+ for(const side of[-1,1]){
+  const a=marionetteAnchor(side<0?0:1);
+  sph(a.x,a.y,a.z,.11,trim,1,.95);
+  const c=marionetteAnchor(side<0?2:3);
+  sph(c.x,c.y,c.z,.09,trim,1,.95);
+ }
+ sph(bar.x,bar.y+.16,bar.z,.14,
+  golden?0xffd166:0xff8fa3,1,.97);
+ box(bar.x,bar.y+.34,bar.z,.07,.24,.07,trim,0,0,.9);
+}
+function marionetteDrawString(string){
+ const e=string.foe;
+ const anchor=marionetteAnchor(string.slot);
+ const golden=marionetteGolden();
+ const hex=golden?0xffd166:
+  string.tension>=MARIONETTE_STRAIN_AT?0xff536f:
+  string.tension>=.5?0xff8fa3:0xf3dbe5;
+ const headY=1.25;
+ /* sagging segmented line: slack strings droop, taut
+    strings run straight, so tension reads at a glance */
+ const sag=(1-string.tension)*.85;
+ const segments=9;
+ for(let i=0;i<segments;i++){
+  const u0=i/segments,u1=(i+1)/segments;
+  const mid=(u0+u1)/2;
+  const x0=anchor.x+(e.x-anchor.x)*u0;
+  const z0=anchor.z+(e.z-anchor.z)*u0;
+  const y0=anchor.y+(headY-anchor.y)*u0-
+   Math.sin(u0*Math.PI)*sag;
+  const x1=anchor.x+(e.x-anchor.x)*u1;
+  const z1=anchor.z+(e.z-anchor.z)*u1;
+  const y1=anchor.y+(headY-anchor.y)*u1-
+   Math.sin(u1*Math.PI)*sag;
+  const len=Math.hypot(x1-x0,y1-y0,z1-z0);
+  box((x0+x1)/2,(y0+y1)/2,(z0+z1)/2,
+   .035,.035,Math.max(.05,len),hex,
+   Math.atan2(x1-x0,z1-z0),0,
+   .55+string.tension*.45);
+  if(mid>.45&&mid<.6&&string.strain>.55)
+   box((x0+x1)/2,(y0+y1)/2-.08,(z0+z1)/2,.16,.03,.16,0xff536f,t*6,0,.8);
+ }
+ /* knot over the foe and a strain bead that fills red */
+ sph(e.x,headY+.12,e.z,.1,hex,1,.95);
+ if(string.strain>.05){
+  box(e.x,headY+.34,e.z,
+   .3*string.strain,.06,.06,0xff536f,0,0,.95);
+ }
+ if(string.telegraph){
+  /* the foe is about to jerk: knot flashes first */
+  box(e.x,headY+.55,e.z,.24,.24,.24,
+   0xffb3c8,t*9,0,.9);
+ }
+}
+function marionetteDraw(){
+ if(room!==marionetteRoom||!marionetteBar)return;
+ marionetteDrawBar();
+ for(const string of marionetteStrings){
+  marionetteDrawString(string);
+ }
+ for(const fx of marionetteFx){
+  const rise=(.6-fx.t)*.9;
+  box(fx.x,1.25+rise,fx.z,.28,.28,.28,fx.hex,
+   t*4,0,clamp(fx.t,0,.75));
+ }
+}
+function marionetteHud(){
+ if(state!=='play'||paused)return;
+ if(marionetteRoom===room&&marionetteBar){
+  const tier=marionetteTier();
+  const golden=marionetteGolden();
+  x.save();
+  x.fillStyle='rgba(38,20,34,.66)';
+  x.beginPath();
+  x.roundRect(252,1096,216,26,12);
+  x.fill();
+  /* max tension fills the bar behind the label */
+  x.fillStyle=tier==='straining'||tier==='tangled'?
+   '#ff536f':golden?'#ffd166':'#ff8fa3';
+  x.beginPath();
+  x.roundRect(258,1102,
+   204*clamp(marionetteMaxTension(),0,1),14,7);
+  x.fill();
+  x.fillStyle='#ffffff';
+  x.font='900 12px system-ui,sans-serif';
+  x.textAlign='center';
+  const label=tier==='tangled'?'MARIONETTE TANGLED':
+   tier==='straining'?'STRING STRAINING':
+   golden?'GOLDEN STRINGS x8':
+   'MARIONETTE '+marionetteStrings.length+'/'+marionetteCapacity()+' STRINGS';
+  x.fillText(label,360,1113);
+  x.restore();
+ }
+ if(marionetteBanner){
+  x.save();
+  x.textAlign='center';
+  x.globalAlpha=clamp(marionetteBanner.t/.3,0,1);
+  x.font='900 25px system-ui,sans-serif';
+  x.lineWidth=6;
+  x.strokeStyle='rgba(24,10,28,.9)';
+  x.strokeText(marionetteBanner.text,360,784);
+  x.fillStyle='#f3dbe5';
+  x.fillText(marionetteBanner.text,360,784);
+  x.restore();
+ }
+}
+function marionetteSelftest(ok){
+ const old={
+  room:room,state:state,paused:paused,
+  mroom:marionetteRoom,bar:marionetteBar,
+  strings:marionetteStrings,fx:marionetteFx,
+  banner:marionetteBanner,
+  attachT:marionetteAttachT,yankT:marionetteYankT,
+  tanglePause:marionetteTanglePause,
+  snaps:marionetteRoomSnaps,yanks:marionetteRoomYanks,
+  transfers:marionetteRoomTransfers,
+  tangled:marionetteRoomTangled,
+  paid:marionetteClearPaid,
+  runSnaps:marionetteRunSnaps,
+  runYanks:marionetteRunYanks,
+  enemies:enemies,Px:P.x,Pz:P.z,Py:P.y,face:P.face,
+  essence:essence,life:life,maxLife:maxLife,
+  combo:combo,score:score,toast:toast,
+  save:JSON.parse(JSON.stringify(SAVE.marionette))
+ };
+ const foe=(x,z,extra)=>Object.assign({
+  x:x,z:z,r:.45,hp:60,maxhp:60,vx:0,vz:0,
+  ph:0,cd:9,flash:0,tele:0,stun:0,dead:false
+ },extra||{});
+ try{
+  const fight={kind:'fight',gx:2,gy:2,cleared:false};
+  const shop={kind:'shop',gx:0,gy:0,cleared:false};
+  state='play';paused=false;combo=0;
+  P.x=0;P.z=2;P.face=Math.PI;
+  ok('marionette-eligible',
+   marionetteEligible(fight)&&
+   !marionetteEligible(shop)&&
+   !marionetteEligible(
+    {kind:'fight',cleared:true}));
+  marionetteRoomSetup(shop);
+  ok('marionette-shop-no-rig',
+   marionetteRoom===null&&marionetteBar===null);
+  room=fight;
+  marionetteRoomSetup(fight);
+  ok('marionette-setup-bar',
+   marionetteRoom===fight&&!!marionetteBar&&
+   marionetteStrings.length===0);
+  ok('marionette-capacity',
+   marionetteCapacity()===3&&
+   marionetteStiffness()===MARIONETTE_STIFFNESS);
+  combo=8;
+  ok('marionette-golden-capacity',
+   marionetteGolden()&&marionetteCapacity()===4&&
+   marionetteStiffness()>
+    MARIONETTE_STIFFNESS);
+  combo=0;
+  ok('marionette-resist-order',
+   marionetteResist({boss:true})<
+    marionetteResist({elite:true})&&
+   marionetteResist({elite:true})<1&&
+   marionetteResist({wisp:true})>1);
+  ok('marionette-tension-maths',
+   marionetteTensionFor(2,2.1)===0&&
+   marionetteTensionFor(2.1+MARIONETTE_TENSION_SPAN,
+    2.1)>.999&&
+   marionetteTensionFor(99,2.1)===1);
+  const near=foe(.8,.4);
+  const far=foe(-2.6,-1.2);
+  const elite=foe(1.8,-.6,{elite:true});
+  enemies=[far,near,elite];
+  ok('marionette-candidate-prefers-worth',
+   marionetteCandidate(null)===near||
+   marionetteCandidate(null)===elite);
+  marionetteUpdate(.016);
+  ok('marionette-attaches-one-at-a-time',
+   marionetteStrings.length===1);
+  marionetteAttachT=0;
+  marionetteUpdate(.016);
+  marionetteAttachT=0;
+  marionetteUpdate(.016);
+  ok('marionette-attaches-to-capacity',
+   marionetteStrings.length===3);
+  marionetteAttachT=0;
+  marionetteUpdate(.016);
+  ok('marionette-capacity-held',
+   marionetteStrings.length===3&&
+   marionetteTier()==='full'||marionetteStrings.length===3);
+  /* stretched spring hauls a foe toward the bar */
+  const pulled=foe(0,-2.3);
+  enemies=[pulled];
+  marionetteStrings=[];
+  const pullString=marionetteAttach(pulled,0,0);
+  marionetteBar.x=0;marionetteBar.z=2;
+  marionetteBar.vx=0;marionetteBar.vz=0;
+  P.x=0;P.z=2;
+  const vzBefore=pulled.vz;
+  marionetteUpdateString(pullString,.1);
+  ok('marionette-spring-pulls',
+   pulled.vz>vzBefore&&pullString.tension>0);
+  /* slack string drags instead of pulling */
+  pulled.x=0;pulled.z=1.6;pulled.vx=2;pulled.vz=0;
+  marionetteUpdateString(pullString,.1);
+  ok('marionette-slack-drags',
+   pulled.vx<2&&pullString.tension===0);
+  /* struggle jerks away from the bar */
+  pulled.x=0;pulled.z=-1;pulled.vx=0;pulled.vz=0;
+  pullString.struggleT=.01;
+  marionetteUpdateString(pullString,.05);
+  ok('marionette-struggle-jerks',
+   pulled.vz<0&&pullString.struggleT>1);
+  /* sustained strain snaps, whips and locks reattach */
+  pulled.x=0;pulled.z=-1.4;pulled.vx=0;pulled.vz=0;
+  const hpBeforeSnap=pulled.hp;
+  pullString.strain=.99;
+  pullString.tension=1;
+  marionetteUpdateString(pullString,.2);
+  ok('marionette-strain-snaps',
+   !marionetteStrung(pulled)&&
+   pulled.hp<hpBeforeSnap&&
+   pulled.stun>0&&pulled.mariCd>0&&
+   marionetteRoomSnaps===1);
+  ok('marionette-snapped-foe-not-candidate',
+   marionetteCandidate(null)!==pulled);
+  /* dash yank throws strung foes at the hero, taut bites */
+  const yanked=foe(0,-2.2);
+  enemies=[yanked];
+  marionetteStrings=[];
+  const yankString=marionetteAttach(yanked,1,0);
+  yankString.tension=.9;
+  marionetteYankT=0;
+  const hpBeforeYank=yanked.hp;
+  marionetteOnDash();
+  ok('marionette-yank-throws-and-bites',
+   yanked.vz>1&&yanked.hp<hpBeforeYank&&
+   marionetteRoomYanks===1);
+  const vzAfterYank=yanked.vz;
+  marionetteOnDash();
+  ok('marionette-yank-cooldown',
+   yanked.vz===vzAfterYank&&
+   marionetteRoomYanks===1);
+  /* curtain call transfers the string to the next foe */
+  const dying=foe(.5,0);
+  const heir=foe(-1.2,-1);
+  enemies=[dying,heir];
+  marionetteStrings=[];
+  marionetteAttach(dying,2,.6);
+  const essenceBefore=essence;
+  marionetteOnKill(dying);
+  ok('marionette-curtain-call-transfer',
+   marionetteStrung(heir)&&
+   !marionetteStrung(dying)&&
+   essence===essenceBefore+2&&
+   marionetteRoomTransfers===1);
+  const heirString=marionetteStrings[0];
+  ok('marionette-transfer-forgives-strain',
+   heirString.strain<.6&&heirString.slot===2);
+  /* an unstrung kill loosens the remaining strings */
+  heirString.strain=.8;
+  marionetteOnKill(foe(3,3));
+  ok('marionette-kill-loosens',
+   heirString.strain<.8);
+  /* hurt tangles: strain up, attach paused, perfect lost */
+  marionetteRoomTangled=false;
+  heirString.strain=.2;
+  marionetteOnHurt();
+  ok('marionette-hurt-tangles',
+   marionetteRoomTangled&&
+   marionetteTanglePause>0&&
+   heirString.strain>.2&&
+   marionetteTier()==='tangled');
+  /* two strung foes together knot their lines */
+  const knotA=foe(0,0);
+  const knotB=foe(.4,0);
+  enemies=[knotA,knotB];
+  marionetteStrings=[];
+  marionetteAttach(knotA,0,0);
+  marionetteAttach(knotB,1,0);
+  marionetteRoomTangled=false;
+  marionetteUpdateTangles(.1);
+  ok('marionette-foes-tangle',
+   marionetteRoomTangled&&
+   marionetteStrings[0].strain>0);
+  /* bar chases the hero with lag, then settles */
+  marionetteBar.x=-3;marionetteBar.z=2;
+  marionetteBar.vx=0;marionetteBar.vz=0;
+  P.x=1;P.z=2;
+  for(let i=0;i<180;i++)marionetteUpdateBar(1/60);
+  ok('marionette-bar-settles',
+   Math.hypot(marionetteBar.x-P.x,
+    marionetteBar.z-P.z)<.35);
+  /* clear pays once, perfect only when never tangled */
+  marionetteRoomSetup(fight);
+  room=fight;
+  enemies=[foe(0,0)];
+  marionetteAttach(enemies[0],0,0);
+  marionetteRoomSnaps=2;
+  marionetteRoomYanks=1;
+  essence=10;life=5;maxLife=10;score=0;
+  marionetteOnRoomClear();
+  const essenceAfterClear=essence;
+  ok('marionette-clear-pays',
+   essence>10&&life>5&&score>0&&
+   marionetteClearPaid);
+  marionetteOnRoomClear();
+  ok('marionette-clear-pays-once',
+   essence===essenceAfterClear);
+  ok('marionette-save-shape',
+   Object.keys(SAVE.marionette).every(
+    k=>Number.isInteger(SAVE.marionette[k])&&
+     SAVE.marionette[k]>=0));
+  const oldV=V;
+  V=[];
+  marionetteDraw();
+  ok('marionette-draws-geometry',V.length>200);
+  V=oldV;
+  marionetteHud();
+  ok('marionette-hud-runs',true);
+ }finally{
+  room=old.room;state=old.state;paused=old.paused;
+  marionetteRoom=old.mroom;
+  marionetteBar=old.bar;
+  marionetteStrings=old.strings;
+  marionetteFx=old.fx;
+  marionetteBanner=old.banner;
+  marionetteAttachT=old.attachT;
+  marionetteYankT=old.yankT;
+  marionetteTanglePause=old.tanglePause;
+  marionetteRoomSnaps=old.snaps;
+  marionetteRoomYanks=old.yanks;
+  marionetteRoomTransfers=old.transfers;
+  marionetteRoomTangled=old.tangled;
+  marionetteClearPaid=old.paid;
+  marionetteRunSnaps=old.runSnaps;
+  marionetteRunYanks=old.runYanks;
+  enemies=old.enemies;
+  P.x=old.Px;P.z=old.Pz;P.y=old.Py;P.face=old.face;
+  essence=old.essence;life=old.life;
+  maxLife=old.maxLife;combo=old.combo;
+  score=old.score;toast=old.toast;
+  SAVE.marionette=old.save;
+ }
+}
 /* GRAVE BLOOMS: foe deaths leave a short-lived, room-local harvest. */
 const BLOOM_ORDER=['rose','clock','thorn','shield','fever'];
 const BLOOM_DEFS={
@@ -12249,7 +13130,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
- bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);
+ bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -12474,7 +13355,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -12515,7 +13396,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -12540,7 +13421,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
- if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();
+ if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -12566,7 +13447,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);
+  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -12710,7 +13591,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -12738,7 +13619,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -12751,7 +13632,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -13687,7 +14568,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
- aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();
+ aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -14194,7 +15075,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();}bloomHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();}bloomHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -15151,6 +16032,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   apiarySelftest(ok);
   pendulumSelftest(ok);
   tideSelftest(ok);
+  marionetteSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
