@@ -12466,6 +12466,636 @@ function lodestoneSelftest(ok){
   SAVE.lodestone=old.save;
  }
 }
+/* SAINT GLACIER: a frost front creeps across every fight,
+   key and boss room from a seeded wall, sheet ice spreading
+   over the floor a breath at a time. Foes caught in the
+   frost gather chill and drag; fully chilled they freeze
+   solid where they stand, helpless and brittle. Dashing
+   near a frozen foe shatters it for heavy damage, and the
+   dash itself melts a brief warm lane in the ice where
+   chill cannot gather. The saint is not immune: standing
+   in the frost banks rime on her dress, and dashing with
+   a full rime shakes it off as a nova. Every kill pushes
+   the front back toward its wall, a frozen kill twice as
+   far, so aggression literally holds back the winter.
+   Hurt does the opposite - the front surges forward. If
+   the front ever crosses the whole room it deep-freezes:
+   everything takes the cold at once, rose is paid, and
+   the ice retreats to begin again. Bosses chill slowly,
+   wisps freeze almost on sight. At combo x8 the ice
+   gilds at the edges: the front creeps slower, chill
+   gathers faster and shatters hit harder. Clearing pays
+   for shatters, frozen kills and deep freezes, more if
+   the front never surged. */
+const GLACIER_ROOMS=['fight','key','boss'];
+const GLACIER_EXTENT=5.6;
+const GLACIER_CREEP=.16;
+const GLACIER_GOLD_CREEP=.11;
+const GLACIER_CHILL_RATE=.45;
+const GLACIER_THAW_RATE=.3;
+const GLACIER_FREEZE_TIME=1.6;
+const GLACIER_SHATTER_R=2.2;
+const GLACIER_SHATTER_DMG=3.4;
+const GLACIER_MELT_R=1.6;
+const GLACIER_MELT_TIME=4;
+const GLACIER_RIME_RATE=14;
+const GLACIER_RIME_NOVA_AT=25;
+const GLACIER_KILL_PUSH=.35;
+const GLACIER_FROZEN_KILL_PUSH=.7;
+const GLACIER_HURT_SURGE=.8;
+const GLACIER_DEEP_DMG=2.2;
+SAVE.glacier=Object.assign(
+ {frozen:0,shatters:0,frozenKills:0,deepFreezes:0,
+  surges:0,novas:0,clears:0,perfect:0,best:0},
+ SAVE.glacier||{});
+for(const k of ['frozen','shatters','frozenKills',
+ 'deepFreezes','surges','novas','clears','perfect','best']){
+ const v=+SAVE.glacier[k];
+ SAVE.glacier[k]=Number.isFinite(v)&&v>0?Math.floor(v):0;
+}
+let glacierRoom=null;
+let glacierDir={x:0,z:1};
+let glacierFront=-GLACIER_EXTENT;
+let glacierMelts=[];
+let glacierFx=[];
+let glacierBanner=null;
+let glacierRime=0;
+let glacierRoomShatters=0;
+let glacierRoomFrozenKills=0;
+let glacierRoomDeepFreezes=0;
+let glacierRoomSurged=false;
+let glacierClearPaid=false;
+let glacierRunShatters=0;
+let glacierRunDeepFreezes=0;
+function glacierEligible(r){
+ return !!r&&GLACIER_ROOMS.includes(r.kind)&&!r.cleared;
+}
+function glacierGolden(){
+ return combo>=8;
+}
+function glacierCreep(){
+ return glacierGolden()?
+  GLACIER_GOLD_CREEP:GLACIER_CREEP;
+}
+function glacierResist(e){
+ /* how fast the cold takes a foe: a boss is a furnace
+    with legs, a wisp is already half frost */
+ if(!e)return 1;
+ if(e.boss)return .35;
+ if(e.elite)return .6;
+ if(e.wisp)return 1.5;
+ return 1;
+}
+function glacierResetRun(){
+ glacierRoom=null;
+ glacierDir={x:0,z:1};
+ glacierFront=-GLACIER_EXTENT;
+ glacierMelts=[];
+ glacierFx=[];
+ glacierBanner=null;
+ glacierRime=0;
+ glacierRoomShatters=0;
+ glacierRoomFrozenKills=0;
+ glacierRoomDeepFreezes=0;
+ glacierRoomSurged=false;
+ glacierClearPaid=false;
+ glacierRunShatters=0;
+ glacierRunDeepFreezes=0;
+}
+function glacierRoomSetup(r){
+ glacierMelts=[];
+ glacierFx=[];
+ glacierBanner=null;
+ glacierRime=0;
+ glacierRoomShatters=0;
+ glacierRoomFrozenKills=0;
+ glacierRoomDeepFreezes=0;
+ glacierRoomSurged=false;
+ glacierClearPaid=false;
+ glacierFront=-GLACIER_EXTENT;
+ glacierRoom=glacierEligible(r)?r:null;
+ if(!glacierRoom)return;
+ /* the winter enters from a room-seeded wall, so the
+    safe ground is a property of the room */
+ const walls=[{x:0,z:1},{x:0,z:-1},{x:1,z:0},{x:-1,z:0}];
+ const hash=Math.abs(((r.gx||0)*13+(r.gy||0)*7)%4);
+ glacierDir=walls[hash];
+ glacierBanner={
+  text:'SAINT GLACIER - THE FROST ENTERS',t:1.7};
+}
+function glacierDepth(x,z){
+ /* signed distance along the creep axis: below the
+    front is ice, above it is still-warm floor */
+ return x*glacierDir.x+z*glacierDir.z;
+}
+function glacierInMelt(x,z){
+ for(const melt of glacierMelts){
+  if(Math.hypot(x-melt.x,z-melt.z)<=GLACIER_MELT_R)
+   return true;
+ }
+ return false;
+}
+function glacierFrozenAt(x,z){
+ return glacierDepth(x,z)<glacierFront&&
+  !glacierInMelt(x,z);
+}
+function glacierChillOf(e){
+ return e?(e.glacierChill||0):0;
+}
+function glacierIsFrozen(e){
+ return !!e&&(e.glacierFrozenT||0)>0;
+}
+function glacierFrozenFoes(){
+ return enemies.filter(e=>e&&!e.dead&&
+  glacierIsFrozen(e));
+}
+function glacierFreeze(e){
+ e.glacierFrozenT=GLACIER_FREEZE_TIME;
+ e.glacierChill=1;
+ e.vx=0;e.vz=0;
+ SAVE.glacier.frozen++;
+ glacierFx.push({x:e.x,z:e.z,t:.6,
+  hex:0xbfeaff,kind:'freeze'});
+ burst(e.x,.8,e.z,0xbfeaff,16,2.6);
+ beep(1320,.12,'sine');
+}
+function glacierShatter(e){
+ /* a dash near a frozen foe breaks the ice and the foe
+    inside it, then the cold must gather from nothing */
+ e.glacierFrozenT=0;
+ e.glacierChill=0;
+ e.glacierCd=3;
+ glacierRoomShatters++;
+ glacierRunShatters++;
+ SAVE.glacier.shatters++;
+ addScore(110);
+ glacierFx.push({x:e.x,z:e.z,t:.6,
+  hex:0xe8fbff,kind:'shatter'});
+ burst(e.x,.9,e.z,0xe8fbff,24,3.6);
+ beep(1560,.14,'triangle');
+ const dmg=GLACIER_SHATTER_DMG*
+  (glacierGolden()?1.35:1)*glacierResist(e);
+ const dx=e.x-P.x,dz=e.z-P.z;
+ const d=Math.max(.3,Math.hypot(dx,dz));
+ damageEnemy(e,dmg,dx/d*2.4,dz/d*2.4);
+}
+function glacierDeepFreeze(){
+ /* the front crossed the whole room: everything takes
+    the cold at once and the ice retreats to its wall */
+ glacierFront=-GLACIER_EXTENT;
+ glacierRoomDeepFreezes++;
+ glacierRunDeepFreezes++;
+ SAVE.glacier.deepFreezes++;
+ essence+=2;
+ life=Math.min(maxLife,life+.4);
+ addScore(240);
+ glacierBanner={
+  text:'DEEP FREEZE +2 ROSE',t:1.4};
+ beep(880,.22,'sine');
+ for(const e of enemies.slice()){
+  if(!e||e.dead)continue;
+  burst(e.x,.8,e.z,0xbfeaff,12,2.6);
+  damageEnemy(e,
+   GLACIER_DEEP_DMG*(glacierGolden()?1.3:1)*
+    glacierResist(e),0,0);
+ }
+}
+function glacierOnKill(e){
+ if(!glacierRoom||room!==glacierRoom)return;
+ /* aggression holds back the winter */
+ if(glacierIsFrozen(e)){
+  glacierRoomFrozenKills++;
+  SAVE.glacier.frozenKills++;
+  glacierFront=Math.max(-GLACIER_EXTENT,
+   glacierFront-GLACIER_FROZEN_KILL_PUSH);
+  addScore(80);
+  glacierBanner={text:'FROZEN KILL - ICE RETREATS',t:1.1};
+ }else{
+  glacierFront=Math.max(-GLACIER_EXTENT,
+   glacierFront-GLACIER_KILL_PUSH);
+ }
+}
+function glacierOnDash(){
+ if(!glacierRoom||room!==glacierRoom)return;
+ if(state!=='play')return;
+ /* the dash melts a warm lane where it lands */
+ glacierMelts.push({x:P.x,z:P.z,t:GLACIER_MELT_TIME});
+ if(glacierMelts.length>3)glacierMelts.shift();
+ burst(P.x,.4,P.z,0xffd9a6,10,2.2);
+ /* frozen foes near the dash shatter */
+ let shattered=0;
+ for(const e of glacierFrozenFoes()){
+  if(Math.hypot(e.x-P.x,e.z-P.z)<=GLACIER_SHATTER_R){
+   glacierShatter(e);
+   shattered++;
+  }
+ }
+ if(shattered){
+  glacierBanner={
+   text:'SHATTERED x'+shattered,t:1.1};
+ }
+ /* banked rime shakes off as a nova */
+ if(glacierRime>=GLACIER_RIME_NOVA_AT){
+  const dmg=1.5+glacierRime/40;
+  glacierRime=0;
+  SAVE.glacier.novas++;
+  glacierFx.push({x:P.x,z:P.z,t:.55,
+   hex:0xbfeaff,kind:'nova'});
+  burst(P.x,.8,P.z,0xbfeaff,22,3.4);
+  beep(1040,.15,'sine');
+  for(const e of enemies.slice()){
+   if(!e||e.dead)continue;
+   const dx=e.x-P.x,dz=e.z-P.z;
+   const d=Math.hypot(dx,dz);
+   if(d>2.4)continue;
+   damageEnemy(e,dmg*glacierResist(e),
+    d>0?dx/d*2:0,d>0?dz/d*2:0);
+  }
+  if(!shattered){
+   glacierBanner={text:'RIME NOVA',t:1.1};
+  }
+ }
+}
+function glacierOnHurt(){
+ if(!glacierRoom||room!==glacierRoom)return;
+ /* pain feeds the winter: the front surges forward */
+ glacierRoomSurged=true;
+ SAVE.glacier.surges++;
+ glacierFront=Math.min(GLACIER_EXTENT,
+  glacierFront+GLACIER_HURT_SURGE);
+ glacierRime=0;
+ glacierBanner={text:'THE FROST SURGES',t:1.2};
+}
+function glacierUpdate(dt){
+ if(glacierBanner){
+  glacierBanner.t-=dt;
+  if(glacierBanner.t<=0)glacierBanner=null;
+ }
+ for(const fx of glacierFx)fx.t-=dt;
+ glacierFx=glacierFx.filter(fx=>fx.t>0);
+ for(const melt of glacierMelts)melt.t-=dt;
+ glacierMelts=glacierMelts.filter(m=>m.t>0);
+ if(!glacierRoom||room!==glacierRoom)return;
+ if(state!=='play')return;
+ if(room.cleared)return;
+ /* the front creeps whether anyone watches it or not */
+ glacierFront+=glacierCreep()*dt;
+ if(glacierFront>=GLACIER_EXTENT){
+  glacierDeepFreeze();
+ }
+ /* the saint banks rime standing in the frost, and the
+    cold holds her combo clock while she does */
+ if(glacierFrozenAt(P.x,P.z)){
+  glacierRime=clamp(
+   glacierRime+GLACIER_RIME_RATE*dt,0,100);
+  comboT=Math.max(comboT,.9);
+ }else{
+  glacierRime=clamp(glacierRime-dt*6,0,100);
+ }
+ for(const e of enemies){
+  if(!e||e.dead)continue;
+  if((e.glacierCd||0)>0){
+   e.glacierCd=Math.max(0,e.glacierCd-dt);
+  }
+  if(glacierIsFrozen(e)){
+   e.glacierFrozenT-=dt;
+   e.vx=0;e.vz=0;
+   e.stun=Math.max(e.stun||0,.12);
+   if(e.glacierFrozenT<=0){
+    e.glacierChill=.35;
+    e.glacierCd=2;
+    burst(e.x,.7,e.z,0xbfeaff,10,2.2);
+   }
+   continue;
+  }
+  if(glacierFrozenAt(e.x,e.z)&&(e.glacierCd||0)<=0){
+   /* chill gathers in the frost and drags at the foe */
+   const rate=GLACIER_CHILL_RATE*
+    glacierResist(e)*(glacierGolden()?1.35:1);
+   e.glacierChill=clamp(
+    glacierChillOf(e)+rate*dt,0,1);
+   const drag=Math.exp(-dt*(.5+e.glacierChill*1.6));
+   e.vx*=drag;
+   e.vz*=drag;
+   if(e.glacierChill>=1)glacierFreeze(e);
+  }else if(glacierChillOf(e)>0){
+   const thaw=glacierInMelt(e.x,e.z)?
+    GLACIER_THAW_RATE*2.4:GLACIER_THAW_RATE;
+   e.glacierChill=clamp(
+    glacierChillOf(e)-thaw*dt,0,1);
+  }
+ }
+}
+function glacierTier(){
+ if(!glacierRoom)return 'dormant';
+ if(glacierGolden())return 'golden';
+ if(glacierFrozenFoes().length)return 'frozen';
+ if(glacierFront>GLACIER_EXTENT*.45)return 'closing';
+ if(glacierFront>-GLACIER_EXTENT*.2)return 'creeping';
+ return 'entering';
+}
+function glacierOnRoomClear(){
+ if(!glacierRoom||room!==glacierRoom)return;
+ if(glacierClearPaid)return;
+ glacierClearPaid=true;
+ const work=glacierRoomShatters*3+
+  glacierRoomFrozenKills*2+
+  glacierRoomDeepFreezes*4;
+ if(work<=0)return;
+ const perfect=!glacierRoomSurged&&work>=6;
+ const rose=2+Math.min(5,Math.floor(work/4))+
+  (perfect?2:0);
+ const time=perfect?1.1:.6;
+ essence+=rose;
+ life=Math.min(maxLife,life+time);
+ addScore(perfect?460:280+work*20);
+ SAVE.glacier.clears++;
+ if(perfect)SAVE.glacier.perfect++;
+ if(work>SAVE.glacier.best)SAVE.glacier.best=work;
+ save();
+ glacierBanner={
+  text:(perfect?'PERFECT WINTER':'WINTER HELD')+' '+
+   glacierRoomShatters+' SHATTERS '+
+   glacierRoomDeepFreezes+' DEEP FREEZES +'+
+   rose+' ROSE',
+  t:2
+ };
+ beep(1046,.2,'triangle');
+}
+function glacierDraw(){
+ if(room!==glacierRoom)return;
+ const golden=glacierGolden();
+ const iceHex=golden?0xffe9a8:0x9fd8f2;
+ /* sheet ice over every frozen tile of floor, deeper
+    ice brighter, melt lanes left warm and bare */
+ for(let gx=-4;gx<=4;gx+=.8){
+  for(let gz=-5.2;gz<=5.2;gz+=.8){
+   if(!glacierFrozenAt(gx,gz))continue;
+   const depth=clamp(
+    (glacierFront-glacierDepth(gx,gz))/4,0,1);
+   box(gx,.05,gz,.78,.06,.78,iceHex,0,0,
+    .22+depth*.4);
+  }
+ }
+ /* crystals stand where a fixed hash puts them, so the
+    icefield does not swim as the front creeps */
+ for(let i=0;i<26;i++){
+  const cx=Math.sin(i*12.9898)*3.9;
+  const cz=Math.cos(i*7.233)*5;
+  if(!glacierFrozenAt(cx,cz))continue;
+  const h=.35+((i*37)%10)/10*.55;
+  box(cx,h/2,cz,.16,h,.16,0xe8fbff,i*.7,.18,.92);
+ }
+ /* the front itself is a row of leaning shards */
+ if(glacierFront>-GLACIER_EXTENT+.2&&
+  glacierFront<GLACIER_EXTENT){
+  const px=-glacierDir.z,pz=glacierDir.x;
+  for(let s=-4.4;s<=4.4;s+=.55){
+   const sx=glacierDir.x*glacierFront+px*s;
+   const sz=glacierDir.z*glacierFront+pz*s;
+   if(Math.abs(sx)>4.3||Math.abs(sz)>5.4)continue;
+   const h=.5+Math.sin(s*3.1+t*1.4)*.14;
+   box(sx,h/2,sz,.2,h,.2,
+    golden?0xffd166:0xcdf1ff,s,.24,.95);
+  }
+ }
+ /* melt lanes glow warm against the ice */
+ for(const melt of glacierMelts){
+  box(melt.x,.07,melt.z,
+   GLACIER_MELT_R*2,.05,GLACIER_MELT_R*2,
+   0xffb36b,t*.6,0,clamp(melt.t/GLACIER_MELT_TIME,0,1)*.4);
+ }
+ /* frozen foes wear their ice; chilling foes pale */
+ for(const e of enemies){
+  if(!e||e.dead)continue;
+  if(glacierIsFrozen(e)){
+   box(e.x,.75,e.z,1.05,1.5,1.05,0xbfeaff,
+    t*.3,0,.42);
+   box(e.x,1.62,e.z,.5,.3,.5,0xe8fbff,t*.8,0,.9);
+  }else if(glacierChillOf(e)>.15){
+   const c=glacierChillOf(e);
+   sph(e.x,1.5,e.z,.1+c*.12,0xbfeaff,1,.5+c*.45);
+  }
+ }
+ for(const fx of glacierFx){
+  const rise=(.6-fx.t)*1.3;
+  box(fx.x,.6+rise,fx.z,.3,.3,.3,fx.hex,
+   t*4,0,clamp(fx.t,0,.8));
+ }
+}
+function glacierHud(){
+ if(state!=='play'||paused)return;
+ if(glacierRoom===room){
+  const tier=glacierTier();
+  const golden=glacierGolden();
+  x.save();
+  x.fillStyle='rgba(16,34,52,.66)';
+  x.beginPath();
+  x.roundRect(252,1124,216,26,12);
+  x.fill();
+  const progress=clamp(
+   (glacierFront+GLACIER_EXTENT)/
+    (GLACIER_EXTENT*2),0,1);
+  x.fillStyle=golden?'#ffd166':
+   tier==='closing'?'#ff9d6f':'#9fd8f2';
+  x.beginPath();
+  x.roundRect(258,1130,204*progress,14,7);
+  x.fill();
+  x.fillStyle='#ffffff';
+  x.font='900 12px system-ui,sans-serif';
+  x.textAlign='center';
+  const frozen=glacierFrozenFoes().length;
+  const label=golden?'GOLDEN GLACIER x8':
+   frozen?'GLACIER '+frozen+' FROZEN':
+   glacierRime>=GLACIER_RIME_NOVA_AT?
+    'RIME FULL - DASH TO NOVA':
+    'GLACIER '+Math.round(progress*100)+'% ACROSS';
+  x.fillText(label,360,1141);
+  x.restore();
+ }
+ if(glacierBanner){
+  x.save();
+  x.textAlign='center';
+  x.globalAlpha=clamp(glacierBanner.t/.3,0,1);
+  x.font='900 25px system-ui,sans-serif';
+  x.lineWidth=6;
+  x.strokeStyle='rgba(10,30,48,.9)';
+  x.strokeText(glacierBanner.text,360,688);
+  x.fillStyle='#e8fbff';
+  x.fillText(glacierBanner.text,360,688);
+  x.restore();
+ }
+}
+function glacierSelftest(ok){
+ const old={
+  room:room,state:state,paused:paused,
+  groom:glacierRoom,dir:glacierDir,
+  front:glacierFront,melts:glacierMelts,
+  fx:glacierFx,banner:glacierBanner,
+  rime:glacierRime,
+  roomShatters:glacierRoomShatters,
+  roomFrozenKills:glacierRoomFrozenKills,
+  roomDeepFreezes:glacierRoomDeepFreezes,
+  surged:glacierRoomSurged,paid:glacierClearPaid,
+  runShatters:glacierRunShatters,
+  runDeepFreezes:glacierRunDeepFreezes,
+  enemies:enemies,Px:P.x,Pz:P.z,parts:parts,
+  essence:essence,life:life,maxLife:maxLife,
+  combo:combo,comboT:comboT,score:score,
+  toast:toast,kills:kills,
+  save:JSON.parse(JSON.stringify(SAVE.glacier))
+ };
+ const foe=(x,z,extra)=>Object.assign({
+  x:x,z:z,r:.45,hp:80,maxhp:80,vx:0,vz:0,
+  ph:0,cd:9,flash:0,tele:0,stun:0,dead:false
+ },extra||{});
+ try{
+  const fight={kind:'fight',gx:2,gy:2,cleared:false};
+  const shop={kind:'shop',gx:0,gy:0,cleared:false};
+  state='play';paused=false;combo=0;comboT=0;
+  P.x=0;P.z=0;
+  ok('glacier-eligible',
+   glacierEligible(fight)&&
+   !glacierEligible(shop)&&
+   !glacierEligible({kind:'fight',cleared:true}));
+  glacierRoomSetup(shop);
+  ok('glacier-shop-no-frost',glacierRoom===null);
+  room=fight;
+  glacierRoomSetup(fight);
+  ok('glacier-setup',
+   glacierRoom===fight&&
+   glacierFront===-GLACIER_EXTENT&&
+   Math.hypot(glacierDir.x,glacierDir.z)===1);
+  ok('glacier-creep',
+   glacierCreep()===GLACIER_CREEP);
+  combo=8;
+  ok('glacier-golden',
+   glacierGolden()&&
+   glacierCreep()<GLACIER_CREEP);
+  combo=0;
+  ok('glacier-resist-order',
+   glacierResist({boss:true})<
+    glacierResist({elite:true})&&
+   glacierResist({elite:true})<1&&
+   glacierResist({wisp:true})>1);
+  /* the front creeps and the ice side is frozen */
+  glacierFront=0;
+  const iceSide=foe(
+   -glacierDir.x*2,-glacierDir.z*2);
+  const warmSide=foe(
+   glacierDir.x*2,glacierDir.z*2);
+  enemies=[iceSide,warmSide];
+  ok('glacier-frozen-side',
+   glacierFrozenAt(iceSide.x,iceSide.z)&&
+   !glacierFrozenAt(warmSide.x,warmSide.z));
+  const frontBefore=glacierFront;
+  glacierUpdate(.5);
+  ok('glacier-front-creeps',
+   glacierFront>frontBefore&&
+   glacierChillOf(iceSide)>0&&
+   glacierChillOf(warmSide)===0);
+  /* full chill freezes solid and holds the foe */
+  iceSide.glacierChill=.99;
+  iceSide.vx=3;
+  glacierUpdate(.2);
+  ok('glacier-freezes',
+   glacierIsFrozen(iceSide)&&iceSide.vx===0&&
+   SAVE.glacier.frozen>=1);
+  /* dashing near a frozen foe shatters it */
+  P.x=iceSide.x+.8;P.z=iceSide.z;
+  const iceHp=iceSide.hp;
+  glacierOnDash();
+  ok('glacier-dash-shatters',
+   iceSide.hp<iceHp&&!glacierIsFrozen(iceSide)&&
+   glacierRoomShatters===1&&glacierMelts.length>=1);
+  ok('glacier-melt-lane',
+   glacierInMelt(P.x,P.z)&&
+   !glacierFrozenAt(P.x,P.z));
+  /* rime banks in the frost and novas on dash */
+  glacierMelts=[];
+  P.x=-glacierDir.x*2;P.z=-glacierDir.z*2;
+  glacierRime=0;
+  glacierUpdate(1);
+  ok('glacier-rime-banks',glacierRime>0);
+  glacierRime=60;
+  const novaFoe=foe(P.x+1,P.z);
+  enemies.push(novaFoe);
+  const novaHp=novaFoe.hp;
+  glacierOnDash();
+  ok('glacier-rime-nova',
+   novaFoe.hp<novaHp&&glacierRime===0&&
+   SAVE.glacier.novas>=1);
+  /* kills push the front back, frozen kills further */
+  glacierFront=1;
+  glacierOnKill(warmSide);
+  ok('glacier-kill-pushes-back',
+   Math.abs(glacierFront-(1-GLACIER_KILL_PUSH))<.001);
+  const frozenKill=foe(0,0);
+  enemies.push(frozenKill);
+  glacierFreeze(frozenKill);
+  glacierOnKill(frozenKill);
+  ok('glacier-frozen-kill-pushes-further',
+   glacierRoomFrozenKills===1&&
+   glacierFront<1-GLACIER_KILL_PUSH-
+    GLACIER_FROZEN_KILL_PUSH+.001);
+  /* hurt surges the front */
+  const surgeBefore=glacierFront;
+  glacierOnHurt();
+  ok('glacier-hurt-surges',
+   glacierFront>surgeBefore&&glacierRoomSurged);
+  /* a front crossing the room deep-freezes and resets */
+  glacierFront=GLACIER_EXTENT-.01;
+  const deepHp=warmSide.hp;
+  const essBefore=essence;
+  glacierUpdate(.5);
+  ok('glacier-deep-freeze',
+   glacierRoomDeepFreezes===1&&
+   glacierFront<0&&warmSide.hp<deepHp&&
+   essence>essBefore);
+  /* clear pays once for the work done */
+  glacierClearPaid=false;
+  const essClear=essence;
+  glacierOnRoomClear();
+  ok('glacier-clear-pays',
+   essence>essClear&&SAVE.glacier.clears===1);
+  const essAgain=essence;
+  glacierOnRoomClear();
+  ok('glacier-clear-once',essence===essAgain);
+  /* geometry and HUD draw without throwing */
+  glacierFront=1;
+  V=[];glacierDraw();
+  ok('glacier-draws-geometry',V.length>20);
+  glacierHud();
+  ok('glacier-hud-runs',true);
+  ok('glacier-tier-known',
+   ['dormant','golden','frozen','closing',
+    'creeping','entering'].includes(glacierTier()));
+  glacierResetRun();
+  ok('glacier-reset',
+   glacierRoom===null&&
+   glacierFront===-GLACIER_EXTENT);
+ }finally{
+  room=old.room;state=old.state;paused=old.paused;
+  glacierRoom=old.groom;glacierDir=old.dir;
+  glacierFront=old.front;glacierMelts=old.melts;
+  glacierFx=old.fx;glacierBanner=old.banner;
+  glacierRime=old.rime;
+  glacierRoomShatters=old.roomShatters;
+  glacierRoomFrozenKills=old.roomFrozenKills;
+  glacierRoomDeepFreezes=old.roomDeepFreezes;
+  glacierRoomSurged=old.surged;
+  glacierClearPaid=old.paid;
+  glacierRunShatters=old.runShatters;
+  glacierRunDeepFreezes=old.runDeepFreezes;
+  enemies=old.enemies;P.x=old.Px;P.z=old.Pz;
+  parts=old.parts;
+  essence=old.essence;life=old.life;
+  maxLife=old.maxLife;combo=old.combo;
+  comboT=old.comboT;score=old.score;
+  toast=old.toast;kills=old.kills;
+  SAVE.glacier=old.save;
+ }
+}
 /* GRAVE BLOOMS: foe deaths leave a short-lived, room-local harvest. */
 const BLOOM_ORDER=['rose','clock','thorn','shield','fever'];
 const BLOOM_DEFS={
@@ -15721,7 +16351,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
-bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);myceliumRoomSetup(r);carillonRoomSetup(r);censerRoomSetup(r);lodestoneRoomSetup(r);
+bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);myceliumRoomSetup(r);carillonRoomSetup(r);censerRoomSetup(r);lodestoneRoomSetup(r);glacierRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -15946,7 +16576,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();myceliumResetRun();carillonResetRun();censerResetRun();lodestoneResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();myceliumResetRun();carillonResetRun();censerResetRun();lodestoneResetRun();glacierResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -15987,7 +16617,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -16012,7 +16642,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
-if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();
+if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -16038,7 +16668,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);myceliumOnKill(e);carillonOnKill(e);censerOnKill(e);lodestoneOnKill(e);
+augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);myceliumOnKill(e);carillonOnKill(e);censerOnKill(e);lodestoneOnKill(e);glacierOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -16182,7 +16812,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();myceliumOnDash();carillonOnDash();censerOnDash();lodestoneOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();myceliumOnDash();carillonOnDash();censerOnDash();lodestoneOnDash();glacierOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -16210,7 +16840,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();myceliumOnHurt();carillonOnHurt();censerOnHurt();lodestoneOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();myceliumOnHurt();carillonOnHurt();censerOnHurt();lodestoneOnHurt();glacierOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -16223,7 +16853,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
-districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);myceliumUpdate(dt);carillonUpdate(dt);censerUpdate(dt);lodestoneUpdate(dt);
+districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);myceliumUpdate(dt);carillonUpdate(dt);censerUpdate(dt);lodestoneUpdate(dt);glacierUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -17159,7 +17789,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
-aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();myceliumDraw();carillonDraw();censerDraw();lodestoneDraw();
+aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();myceliumDraw();carillonDraw();censerDraw();lodestoneDraw();glacierDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -17666,7 +18296,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();myceliumHud();carillonHud();censerHud();lodestoneHud();}bloomHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();myceliumHud();carillonHud();censerHud();lodestoneHud();glacierHud();}bloomHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -18629,7 +19259,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   tideSelftest(ok);
   marionetteSelftest(ok);
   beaconSelftest(ok);myceliumSelftest(ok);
-carillonSelftest(ok);censerSelftest(ok);lodestoneSelftest(ok);
+carillonSelftest(ok);censerSelftest(ok);lodestoneSelftest(ok);glacierSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
