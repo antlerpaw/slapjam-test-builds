@@ -4039,6 +4039,9 @@ const COMBO_PILL={w:txt=>Math.min(224,132+Math.max(0,txt.length-2)*20)};
 const HUD_RELICS_C10=true;const HUD_TOAST_PILL={maxW:452,left:134};
 const HUD_STATUS_WRAP={pill:88,plain:196};
 const HUD={barY:54,barH:64,mapCell:20,mapY:100,labelY:928,feverW:180,feverH:6,bossW:446,toastR:24,statusR:18,achPillMax:660};
+const STATUS_CAP=8;
+function statusAdmit(shown){return shown<STATUS_CAP}
+function statusOverflowCount(total){return Math.max(0,total-STATUS_CAP)}
 const HUD_FONT='"Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
 function hudFont(w,size,spacing){x.font=w+' '+size+'px '+HUD_FONT;
  try{x.letterSpacing=(spacing||0)+'px'}catch(e){}}
@@ -4394,7 +4397,15 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
  const hudPillOn=!!(achToast||(toast&&toast.label&&!(state==='play'&&room.kind==='shop')));
  let mx=46,my=achToast?(bossOn?258:222):bossOn?158:114;
  const hudWrap=hudPillOn&&!achToast?HUD_STATUS_WRAP.pill:HUD_STATUS_WRAP.plain;
- const mini=fn=>{glassDisc(mx,my,HUD.statusR);fn(mx,my);mx+=42;
+ /* Status disc cap (debil): buffs+relics can stack past a dozen
+    discs and crawl down the left edge over the arena. Show the
+    first STATUS_CAP, fold the rest into one "+n" disc. Order is
+    already urgency-ish: timed buffs first, relics last. */
+ let statusShown=0,statusOverflow=0;
+ const mini=fn=>{
+  if(!statusAdmit(statusShown)){statusOverflow++;return}
+  statusShown++;
+  glassDisc(mx,my,HUD.statusR);fn(mx,my);mx+=42;
   if(mx>hudWrap){mx=46;my+=42}};
  const status=(fn,n)=>mini((a,b)=>{fn(a,b);if(n!=null){x.fillStyle='rgba(20,8,36,.92)';x.beginPath();x.arc(a+16,b+16,11,0,6.29);x.fill();x.strokeStyle='rgba(255,209,102,.7)';x.lineWidth=1.5;x.stroke();x.fillStyle='#fff';x.font='800 14px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.textAlign='center';x.fillText(n,a+16,b+21)}});
  if(shield>0)hudBadge('shield',shield);
@@ -4412,6 +4423,11 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
+ if(statusOverflow>0){
+  glassDisc(mx,my,HUD.statusR);
+  x.fillStyle='#fff';hudFont(800,17,0);x.textAlign='center';
+  x.fillText('+'+statusOverflow,mx,my+6);
+  mx+=42;if(mx>hudWrap){mx=46;my+=42}}
  if(smallKeys>0){if(mx>hudWrap){mx=46;my+=42}keyIcon(mx,my-3,.72,'#ffd166');x.fillStyle='#fff';
   x.font='800 28px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.textAlign='left';
   x.fillText(smallKeys,mx+20,my+10);x.textAlign='center'}
@@ -4873,6 +4889,8 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('toast-cull-long-label',toastCullLabel('A VERY LONG TOAST LABEL THAT WOULD COVER THE WHOLE PHONE SCREEN').length<=45);
   ok('toast-cull-heavy-spam',toastAdmit({kind:'star',t:1.1,label:'SAINT HEAVY'})===null);
   ok('toast-cull-priority',toastPriority('lock','NEED 2 ROSE')===3&&toastPriority('rose','+3 rose')===1);
+  ok('status-cap',STATUS_CAP===8&&statusAdmit(7)&&!statusAdmit(8)&&statusOverflowCount(13)===5&&statusOverflowCount(3)===0);
+  ok('status-cap-wired',hud.toString().includes('statusOverflow')&&hud.toString().includes('statusAdmit(statusShown)'));
   {const svT2={toast,toastQ,toastSeen,life,state};
    toastHist.clear();life=9;state='play';toastQ=[];toastSeen=null;
    toast={kind:'rose',t:2,label:'CULL CHECK ROSE'};toastTick(.01);
