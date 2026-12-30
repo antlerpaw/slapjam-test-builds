@@ -293,6 +293,38 @@ let smoke=[];
 const SMOKE_R=1.25,SMOKE_LIFE=3.4,SMOKE_WARN=.5,SMOKE_TICK=.8;
 const CENSER_CD=3.1,CENSER_SWING=.55,CENSER_RANGE=6.5;
 function smokeAt(x,z){
+ for(const f of fonts){
+  const full=f.charge>=1,wob=Math.sin(t*2.4+f.ph)*.03;
+  /* stone basin: foot, stem, wide bowl, rim stones */
+  cyl(f.x,.09,f.z,.78,.18,0x4a3a5e);
+  cyl(f.x,.34,f.z,.34,.36,0x5b4a72);
+  cyl(f.x,.58,f.z,FONT_R,.3,0x6e5a8a);
+  cyl(f.x,.74,f.z,FONT_R+.08,.1,0x8a76a8);
+  for(let i=0;i<10;i++){const a=i/10*6.283+f.ph*.1;
+   box(f.x+Math.cos(a)*(FONT_R+.02),.8,f.z+Math.sin(a)*(FONT_R+.02),
+    .24,.14,.24,full?0xcfc4ff:0x5b4a72,a,0,full?.95:.8)}
+  /* water surface rises with charge, bright when full */
+  const wy=.62+.17*f.charge+wob;
+  cyl(f.x,wy,f.z,FONT_R-.14,.07,full?0x9fe8ff:0x3a6a9a,0,0,full?.95:.75);
+  cyl(f.x,wy+.045,f.z,(FONT_R-.3)*(.4+.6*f.charge),.04,0xffffff,0,0,.5*f.charge);
+  /* rose petals drifting on the surface */
+  for(let i=0;i<5;i++){const a=t*.5+i/5*6.283+f.ph;
+   ell(f.x+Math.cos(a)*.55,wy+.07,f.z+Math.sin(a)*.55,
+    .11,.035,.07,0xff5d8f,a,0,.9,7,5)}
+  /* rising droplets telegraph a full font */
+  if(full)for(let i=0;i<7;i++){const a=i/7*6.283+f.ph;
+   const rise=((t*.55+i/7)%1)*1.15;
+   ell(f.x+Math.cos(a)*.62,.85+rise,f.z+Math.sin(a)*.62,
+    .055,.09,.055,0x9fe8ff,0,0,.85*(1-rise/1.3),6,5)}
+  /* splash ring expanding after a slash */
+  if(f.splashT>0){const fr=1-f.splashT/.45;
+   for(let i=0;i<20;i++){const a=i/20*6.283;
+    const rr=.6+fr*(FONT_SPLASH_R-.6);
+    box(f.x+Math.cos(a)*rr,.16+Math.sin(fr*3.14)*.35,f.z+Math.sin(a)*rr,
+     .2,.13,.2,0x9fe8ff,a,0,.9*(1-fr))}}
+  /* wet halo on the floor so the slow zone reads */
+  cyl(f.x,.035,f.z,FONT_R+.35,.05,0x2a4a6e,0,0,.4);
+ }
  for(const c of smoke){
   if(c.warn>0)continue;
   if(Math.hypot(c.x-x,c.z-z)<c.r)return c;
@@ -361,6 +393,58 @@ function briarUpdate(dt){
   }
  }
  briars=briars.filter(c=>c.hp>0);
+}
+/* HOLY FONT (pedal): a stone font of blessed water stands in some
+   fight rooms. Slash beside a full font and the blade throws a ring
+   of holy water: guardians in the splash take damage and stagger
+   back, the boss only flinches. The font then refills slowly, faster
+   while the saint stands close in prayer. Guardians wading through
+   the basin are slowed by the water. No HUD: the water level, the
+   rising droplets and the bright rim are the whole interface.
+   pex i senis */
+let fonts=[];
+const FONT_R=1.05,FONT_SPLASH_R=2.7,FONT_REFILL=7,FONT_NEAR=2.0;
+function fontAt(x,z,pad){return fonts.find(f=>Math.hypot(x-f.x,z-f.z)<FONT_R+(pad||0))}
+function fontSplash(f,heavy){
+ if(!f||f.charge<1)return false;
+ f.charge=0;f.splashT=.45;
+ const dmg=heavy?3:2;let hit=0;
+ for(const e of[...enemies]){
+  if(e.dead)continue;
+  const dx=e.x-f.x,dz=e.z-f.z,d=Math.hypot(dx,dz);
+  if(d>FONT_SPLASH_R+e.r)continue;
+  hit++;
+  damageEnemy(e,e.boss?1:dmg,(dx/(d||1))*7,(dz/(d||1))*7);
+ }
+ burst(f.x,.8,f.z,0x9fe8ff,34,4.6);
+ burst(f.x,.5,f.z,0xffffff,18,3.2);
+ burst(f.x,1.1,f.z,0xff5d8f,10,2.6);
+ beep(880,.16,'sine');beep(1318,.22,'triangle');
+ if(hit){combo+=hit;comboT=2.2+up.combo*.5;addScore(40*hit)}
+ return true;
+}
+function fontUpdate(dt){
+ for(const f of fonts){
+  f.ph+=dt*2.1;
+  f.splashT=Math.max(0,(f.splashT||0)-dt);
+  if(f.charge<1){
+   const near=Math.hypot(P.x-f.x,P.z-f.z)<FONT_NEAR+.6;
+   f.charge=Math.min(1,f.charge+dt/FONT_REFILL*(near?1.8:1));
+   if(f.charge>=1){burst(f.x,.9,f.z,0x9fe8ff,16,2.8);beep(1568,.18,'sine')}
+  }
+  /* guardians wading in blessed water drag their feet */
+  for(const e of enemies){
+   if(e.dead||e.wisp)continue;
+   if(Math.hypot(e.x-f.x,e.z-f.z)<FONT_R){
+    e.vx*=Math.pow(.12,dt);e.vz*=Math.pow(.12,dt);
+    if(rnd()<dt*9)burst(e.x,.35,e.z,0x9fe8ff,2,1.8);
+   }
+  }
+ }
+}
+function fontSlash(){
+ const f=fontAt(P.x,P.z,.95);
+ return f?fontSplash(f,chain===3):false;
 }
 /* pex i senis */
 function censerDown(e){
@@ -685,7 +769,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -741,6 +825,10 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
    r.layout===7?[[-2.5,-1.8],[2.5,-1.8],[0,2.5]]:
    r.layout===10?[[-2.7,-1.5],[2.7,1.5]]:[[-2.6,-2.4],[2.6,2.4],[0,2.8]]))
    briars.push({x:sx,z:sz,r:.95,hp:BRIAR_MAX_TRIM,tick:BRIAR_TICK,ph:rnd()*6});
+ if((r.kind==='fight'||r.kind==='key')&&[4,9,14,19,24].includes(r.layout||0)){
+  const side=((r.gx+r.gy)%2)?1:-1;
+  fonts.push({x:side*2.55,z:-.4,charge:1,ph:rnd()*6,splashT:0});
+ }
  let n=['start','shrine','gift','shop','secret'].includes(r.kind)?0:
   2+((rnd()*3)|0)+Math.min(3,((level-1)/3)|0)+(ng?1:0);
  if(r.kind==='gift'&&level>=3&&rnd()<.55)enemies.push({x:2.4,z:-3.2,r:.55,hp:6,
@@ -1054,6 +1142,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
+ fontSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -1136,7 +1225,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -3497,6 +3586,32 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    if(brState){br.spawned=brState.spawned;br.cleared=brState.cleared;br.seen=brState.seen;
     br.props=brState.props;br.savedPickups=brState.savedPickups;
     br.kind=brState.kind;br.layout=brState.layout}
+  }
+  {const svF={room,enemies,fonts,combo,x:P.x,z:P.z};
+   const fr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const frState=fr&&{spawned:fr.spawned,cleared:fr.cleared,seen:fr.seen,props:fr.props,savedPickups:fr.savedPickups,kind:fr.kind,layout:fr.layout};
+   if(fr){room=fr;fr.kind='fight';fr.layout=9;fr.spawned=false;fr.cleared=false;spawnRoom(fr)}
+   ok('font-spawn-layout',fonts.length===1&&fonts[0].charge===1&&Math.abs(fonts[0].x)>1.5);
+   const foe={x:1.6,z:0,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   const far={x:-3.8,z:4.5,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   enemies=[foe,far];fonts=[{x:0,z:0,charge:1,ph:0,splashT:0}];
+   P.x=3.5;P.z=4;combo=0;
+   const splashed=fontSplash(fonts[0],false);
+   ok('font-splash-damages',splashed&&foe.hp===4&&far.hp===6&&fonts[0].charge===0);
+   ok('font-splash-combo',combo===1&&fonts[0].splashT>0);
+   ok('font-empty-no-splash',fontSplash(fonts[0],false)===false&&foe.hp===4);
+   fonts[0].charge=.5;P.x=0;P.z=1.4;fontUpdate(FONT_REFILL*.3);
+   ok('font-refill-near-faster',fonts[0].charge>.5+FONT_REFILL*.3/FONT_REFILL);
+   fonts[0].charge=1;foe.x=.4;foe.z=0;foe.vx=6;foe.vz=0;P.x=3.5;P.z=4;
+   fontUpdate(.1);
+   ok('font-wading-slows',Math.abs(foe.vx)<6);
+   P.x=1.2;P.z=0;chain=1;
+   ok('font-slash-triggers',fontSlash()===true&&fonts[0].charge===0);
+   room=svF.room;enemies=svF.enemies;fonts=svF.fonts;combo=svF.combo;
+   P.x=svF.x;P.z=svF.z;
+   if(frState){fr.spawned=frState.spawned;fr.cleared=frState.cleared;fr.seen=frState.seen;
+    fr.props=frState.props;fr.savedPickups=frState.savedPickups;
+    fr.kind=frState.kind;fr.layout=frState.layout}
   }
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
