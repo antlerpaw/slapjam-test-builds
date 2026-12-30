@@ -283,7 +283,7 @@ let state='title',t=0,life=10,lives=1,keys=0,essence=0,combo=0,comboT=0,score=0,
 let room=at(2,4),enemies=[],pickups=[],parts=[],orbs=[],ghost=[],ghostRec=[],ghostT=0;
 let slashFx=0,slashDir=0,dashCd=0,slashCd=0,invuln=0,boss=null;
 let up={speed:0,slash:0,heart:0,shield:0,magnet:0,clock:0,combo:0,essence:0,dash:0,mochi:0,ghost:0,luck:0,armor:0,thorns:0};
-let shield=0,magnetT=0,slowT=0,hitstop=0,toast=null,levelMsg='',spikes=[],dashReward=false,spikeCd=0;
+let shield=0,magnetT=0,slowT=0,hitstop=0,toast=null,levelMsg='',spikes=[],briars=[],dashReward=false,spikeCd=0;
 /* CENSER ACOLYTE (pedał): ash-hooded cat that swings a smoking censer.
    It keeps its distance, telegraphs a ring on the saint's feet, then
    drops a lingering smoke cloud there. Smoke hurts whoever stands in
@@ -339,6 +339,30 @@ function smokeUpdate(dt){
  }
  smoke=smoke.filter(c=>c.life>0);
 }
+const BRIAR_TICK=.8,BRIAR_DASH_TRIM=.42,BRIAR_MAX_TRIM=1.26;
+function briarAt(x,z){return briars.find(b=>b.hp>0&&Math.hypot(x-b.x,z-b.z)<b.r)}
+function trimBriar(b,amount){if(!b||b.hp<=0)return;
+ b.hp=Math.max(0,b.hp-amount);b.r=.95*(.48+.52*b.hp/BRIAR_MAX_TRIM);
+ if(b.hp<=0){pickups.push({x:b.x,z:b.z,kind:'rose',ph:b.ph});
+  burst(b.x,.35,b.z,0xff5d8f,18,3.2)}}
+function briarDashPass(){
+ for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<b.r+.8)
+  trimBriar(b,BRIAR_DASH_TRIM);
+}
+function briarUpdate(dt){
+ const b=briarAt(P.x,P.z),dashing=Math.hypot(P.vx||0,P.vz||0)>7;
+ if(b&&P.y<.9&&!dashing){P.vx*=Math.pow(.28,dt);P.vz*=Math.pow(.28,dt)}
+ for(const c of briars){if(c.hp<=0)continue;c.ph+=dt*1.7;
+  if(dashing&&Math.hypot(P.x-c.x,P.z-c.z)<c.r+.8)trimBriar(c,dt*4.2);
+  c.tick-=dt;if(c.tick<=0){c.tick=BRIAR_TICK;
+   if(P.y<.9&&Math.hypot(P.x-c.x,P.z-c.z)<c.r)hurt(1,c.x,c.z);
+   for(const e of [...enemies])if(!e.dead&&!e.boss&&!e.wisp&&Math.hypot(e.x-c.x,e.z-c.z)<c.r)
+    damageEnemy(e,1,(e.x-c.x)*.6,(e.z-c.z)*.6);
+  }
+ }
+ briars=briars.filter(c=>c.hp>0);
+}
+/* pex i senis */
 function censerDown(e){
  /* killing the acolyte starves its clouds: they thin out fast */
  for(const c of smoke)if(c.owner===e)c.life=Math.min(c.life,.6);
@@ -661,7 +685,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -712,6 +736,11 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
    r.layout===10?[[-1.8,.35],[1.8,.35]]:
    r.layout===15?[[0,-1.1],[-1.2,.2],[1.2,.2]]:[[-2.7,-1],[2.7,1.4]]))
    spikes.push({x:sx,z:sz,ph:rnd()*6});
+ if((r.kind==='fight'||r.kind==='key')&&[2,7,10,15].includes(r.layout||0))
+  for(const[sx,sz]of(r.layout===2?[[-2.5,-1.8],[2.5,1.8]]:
+   r.layout===7?[[-2.5,-1.8],[2.5,-1.8],[0,2.5]]:
+   r.layout===10?[[-2.7,-1.5],[2.7,1.5]]:[[-2.6,-2.4],[2.6,2.4],[0,2.8]]))
+   briars.push({x:sx,z:sz,r:.95,hp:BRIAR_MAX_TRIM,tick:BRIAR_TICK,ph:rnd()*6});
  let n=['start','shrine','gift','shop','secret'].includes(r.kind)?0:
   2+((rnd()*3)|0)+Math.min(3,((level-1)/3)|0)+(ng?1:0);
  if(r.kind==='gift'&&level>=3&&rnd()<.55)enemies.push({x:2.4,z:-3.2,r:.55,hp:6,
@@ -1023,6 +1052,8 @@ function hitEye(eye){if(eye.hit)return;eye.hit=true;
 function slash(){if(slashCd>0||state!=='play')return;
  chain=chainT>0?chain%3+1:1;chainT=.95;slashKind=chain;
  const heavy=chain===3,air=P.y>.25;
+ for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
+  trimBriar(b,.22);
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -1052,7 +1083,7 @@ function dash(){if(dashCd>0||state!=='play')return;dashCd=Math.max(.18,(.9-up.da
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;beep(420,.1,'sine');
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();beep(420,.1,'sine');
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -1105,6 +1136,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
+ briarUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -1802,6 +1834,20 @@ function scene(){V=[];
  for(const sp of spikes){box(sp.x,.06,sp.z,1.05,.12,1.05,0x241428);
   for(const ox of[-.3,0,.3])for(const oz of[-.3,0,.3])
    cone(sp.x+ox,.34+Math.sin(t*3+sp.ph)*.04,sp.z+oz,.13,.62,0xd9d2ff,0,0,1,5)}
+ for(const b of briars)if(b.hp>0){
+  const scale=.48+.52*b.hp/BRIAR_MAX_TRIM,sway=Math.sin(t*1.8+b.ph)*.09;
+  cyl(b.x,.055,b.z,.72*scale,.1,0x211522,0,0,.95);
+  for(let i=0;i<5;i++){const a=i/5*Math.PI*2+b.ph*.12;
+   const x1=b.x+Math.cos(a)*.2*scale,z1=b.z+Math.sin(a)*.2*scale;
+   const x2=b.x+Math.cos(a+.32)*.68*scale,z2=b.z+Math.sin(a+.32)*.68*scale;
+   cone((x1+x2)/2,.28+sway,(z1+z2)/2,.085*scale,.58*scale,0x382039,a,0,1,5);
+   cone(x2,.43+sway,z2,.055*scale,.22*scale,0x241522,a+.32,0,1,4);
+  }
+  for(let i=0;i<3;i++){const a=i*2.094+b.ph*.08;
+   sph(b.x+Math.cos(a)*.28*scale,.32+sway,b.z+Math.sin(a)*.28*scale,.14*scale,0xff5d8f,.95);
+   sph(b.x+Math.cos(a)*.28*scale,.43+sway,b.z+Math.sin(a)*.28*scale,.065*scale,0xffb1cb,.95);
+  }
+ }
  for(const c of smoke){
   if(c.warn>0){
    /* warning: thin ring closing in, no damage yet */
@@ -3422,6 +3468,32 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    censerDown(ce);
    ok('censer-death-starves-cloud',smoke[0].life<=.6);
    enemies=svE;smoke=svS;P.hp=svHp;invuln=svInv;P.x=svPx;P.z=svPz;P.vx=0;P.vz=0;
+  }
+  {const svB={room,enemies,pickups,briars,hp:P.hp,x:P.x,z:P.z,y:P.y,vx:P.vx,vz:P.vz,invuln};
+   const br=rooms.find(r=>r.on&&r.kind==='key'&&r.layout===7);
+   const brState=br&&{spawned:br.spawned,cleared:br.cleared,seen:br.seen,props:br.props,savedPickups:br.savedPickups};
+   if(br){room=br;br.spawned=false;br.cleared=false;spawnRoom(br)}
+   const spawned=!!br&&briars.length===3&&briars.every(b=>Math.abs(b.x)>0||Math.abs(b.z)>0)&&
+    briars.every(b=>Math.hypot(b.x,b.z)>1.5);
+   ok('briar-spawn-layout',spawned);
+   briars=[{x:0,z:0,r:.95,hp:BRIAR_MAX_TRIM,tick:0,ph:0}];
+   P.x=0;P.z=0;P.y=0;P.vx=4;P.vz=0;P.hp=svB.hp;invuln=0;enemies=[];
+   briarUpdate(.01);const slowed=Math.abs(P.vx)<4;
+   briars[0].tick=0;const beforeSaint=P.hp;invuln=0;briarUpdate(.01);
+   ok('briar-saint-tick-slow',slowed&&(P.hp<beforeSaint||invuln>0));
+   const foe={x:0,z:0,r:.4,hp:5,vx:0,vz:0};enemies=[foe];briars[0].tick=0;P.x=4;P.z=4;
+   briarUpdate(.01);ok('briar-enemy-tick',foe.hp===4);
+   briars=[{x:0,z:0,r:.95,hp:BRIAR_MAX_TRIM,tick:1,ph:0}];P.x=0;P.z=0;P.vx=9;P.vz=0;
+   briarDashPass();const shrunk=briars[0].hp<BRIAR_MAX_TRIM&&briars[0].r<.95;
+   ok('briar-dash-trim-shrink',shrunk);
+   const roseN=pickups.filter(p=>p.kind==='rose').length;
+   briars[0].hp=BRIAR_DASH_TRIM;briars[0].r=.95*(.48+.52*BRIAR_DASH_TRIM/BRIAR_MAX_TRIM);
+   trimBriar(briars[0],BRIAR_DASH_TRIM);
+   ok('briar-cleared-drops-rose',briars[0].hp===0&&pickups.filter(p=>p.kind==='rose').length===roseN+1);
+   room=svB.room;enemies=svB.enemies;pickups=svB.pickups;briars=svB.briars;
+   P.hp=svB.hp;P.x=svB.x;P.z=svB.z;P.y=svB.y;P.vx=svB.vx;P.vz=svB.vz;invuln=svB.invuln;
+   if(brState){br.spawned=brState.spawned;br.cleared=brState.cleared;br.seen=brState.seen;
+    br.props=brState.props;br.savedPickups=brState.savedPickups}
   }
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
