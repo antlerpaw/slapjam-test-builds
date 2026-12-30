@@ -3459,6 +3459,39 @@ function torii(x,z,ry,barred,bossGate,sc){sc=sc||1;const red=bossGate?0xffd166:0
   cyl(px,1*sc,pz,.055,2*sc,bossGate?0xffd166:0xcfc4ff)}}
 function wallSeg(x,z,len,ry,h){box(x,h/2,z,len,h,.55,theme[2],ry);
  box(x,h+.09,z,len,.18,.72,theme[3],ry)}
+/* Ground readability rings (debil): on a phone the 3D models
+   overlap and feet vanish into patterned floors. Every actor
+   gets a flat ground ring: gold + facing tick for the saint,
+   dark disc + red rim for foes, pulsing wider ring while a foe
+   telegraphs. Shape/position coded, never colour alone: the
+   saint's ring has a tick, foe rings are plain, telegraph
+   rings breathe. Sleeping mimics get no ring (that is the
+   tell the player is meant to miss). */
+function groundRing(cx,cz,r,hex,alpha,seg){
+ const n=seg||18;
+ for(let i=0;i<n;i++){
+  const a=i/n*6.283;
+  box(cx+Math.cos(a)*r,.06,cz+Math.sin(a)*r,
+   .17,.09,.17,hex,a,0,alpha)}}
+function drawGroundRings(){
+ if(state!=='play'&&state!=='card')return;
+ for(const e of enemies){
+  if(e.dead)continue;
+  if(e.mimic&&!e.awake)continue;
+  const r=(e.r||.45)*(e.boss?2.1:e.elite||e.brute?1.5:1.25);
+  cyl(e.x,.035,e.z,r,.07,0x160a24,0,0,.5);
+  const tele=e.tele>0;
+  const pulse=tele?.75+.25*Math.sin(t*14):.85;
+  groundRing(e.x,e.z,r*(tele?1.18:1),
+   tele?0xff3344:e.elite?0xffd166:0xff5d8f,pulse,tele?22:16)}
+ /* saint: gold ring + facing tick, brighter while invulnerable
+    so "am I safe" reads from the floor, not the HUD */
+ const inv=typeof invuln==='number'&&invuln>0;
+ cyl(P.x,.04,P.z,.52,.08,0x2a1548,0,0,.55);
+ groundRing(P.x,P.z,.58,inv?0xffffff:0xffd166,inv?1:.9,18);
+ box(P.x+Math.sin(P.face)*.78,.09,P.z+Math.cos(P.face)*.78,
+  .2,.12,.34,0xffd166,P.face,0,.95);
+ if(blocking)groundRing(P.x,P.z,.86,0x4db8ff,.8,20)}
 function scene(){V=[];
  /* dawn sky, sun, mountains beyond north wall */
  box(0,7,-26,64,20,.5,0x3a1c5e);sph(0,6.4,-24,2.6,0xffb36b,1);
@@ -3797,6 +3830,7 @@ function scene(){V=[];
   cone(hook.x,1.05+P.y,hook.z,.2,.5,0xaebfff,Math.atan2(hook.x-P.x,hook.z-P.z),
    Math.PI/2,1,6)}
  for(const pk of pickups)pickup3d(pk);
+ drawGroundRings();
  for(const e of enemies)guardian(e);
  for(const o of orbs){sph(o.x,.75,o.z,.21,o.friendly?0x9be7ff:0xff3bd4);
   sph(o.x,.75,o.z,.12,0xffffff)}
@@ -4891,6 +4925,12 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('toast-cull-priority',toastPriority('lock','NEED 2 ROSE')===3&&toastPriority('rose','+3 rose')===1);
   ok('status-cap',STATUS_CAP===8&&statusAdmit(7)&&!statusAdmit(8)&&statusOverflowCount(13)===5&&statusOverflowCount(3)===0);
   ok('status-cap-wired',hud.toString().includes('statusOverflow')&&hud.toString().includes('statusAdmit(statusShown)'));
+  {const svG={enemies,state};state='play';
+   enemies=[{x:1,z:0,r:.5,ph:0},{x:-1,z:0,r:.5,ph:0,mimic:true,awake:false}];
+   V=[];drawGroundRings();const ringVerts=V.length;V=[];
+   ok('ground-rings-drawn',ringVerts>1000);
+   enemies=svG.enemies;state=svG.state}
+  ok('ground-rings-wired',scene.toString().includes('drawGroundRings()'));
   {const svT2={toast,toastQ,toastSeen,life,state};
    toastHist.clear();life=9;state='play';toastQ=[];toastSeen=null;
    toast={kind:'rose',t:2,label:'CULL CHECK ROSE'};toastTick(.01);
