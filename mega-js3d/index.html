@@ -3609,6 +3609,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilInputDisplayInit',typeof debilInputDisplayInit==='function');
   ok('debil-debilPwaInit',typeof debilPwaInit==='function');
   ok('debil-debilProfilerInit',typeof debilProfilerInit==='function');
   ok('debil-debilBoardInit',typeof debilBoardInit==='function');
@@ -6947,6 +6948,69 @@ function debilPwaInit(){
  });
 }
 debilPwaInit();
+
+
+/* ===== debil: input display (Shift+I) =====
+   Live key/button readout for streams, tutorials and bug
+   reports: movement, actions, remapped bindings honoured.
+   Pure display; reads keysDown/queued if present. */
+function debilInputDisplayInit(){
+ const el=document.createElement('div');
+ el.id='debilInputDisplay';
+ el.style.cssText=[
+  'position:fixed','left:50%','bottom:18px','transform:translateX(-50%)',
+  'z-index:93','display:none','gap:6px','pointer-events:none',
+  'font-family:monospace',
+ ].join(';');
+ document.body.appendChild(el);
+ const keys=[
+  ['W','w'],['A','a'],['S','s'],['D','d'],
+  ['SLASH','j'],['HEAVY','h'],['WEAVE','k'],['JUMP',' '],
+  ['STAR','l'],['POWER','q'],['SWAP','r'],['GUARD','g'],
+ ];
+ const cells={};
+ keys.forEach(([label])=>{
+  const cell=document.createElement('div');
+  cell.textContent=label;
+  cell.style.cssText=[
+   'padding:7px 9px','font-size:11px','letter-spacing:.08em',
+   'background:rgba(10,9,8,.82)','color:#d8cbb0',
+   'border:1px solid rgba(236,227,208,.45)',
+  ].join(';');
+  el.appendChild(cell);
+  cells[label]=cell;
+ });
+ let on=false;
+ try{on=localStorage.getItem('mega-debil-inputdisplay')==='1'}
+ catch(e){}
+ const apply=()=>{
+  el.style.display=on?'flex':'none';
+  try{localStorage.setItem('mega-debil-inputdisplay',on?'1':'0')}
+  catch(e){}
+ };
+ apply();
+ addEventListener('keydown',e=>{
+  if(e.shiftKey&&e.key.toLowerCase()==='i'){
+   e.preventDefault();on=!on;apply();
+   debilToast('INPUT DISPLAY '+(on?'ON':'OFF'));
+  }
+ });
+ setInterval(()=>{
+  if(!on)return;
+  const down=(typeof keysDown!=='undefined')?keysDown:{};
+  const remap=window.__DEBIL_REMAP__?window.__DEBIL_REMAP__.map:{};
+  keys.forEach(([label,fallback])=>{
+   const action=label.toLowerCase();
+   const bound=remap[action]||fallback;
+   const active=!!down[bound]||!!down[fallback];
+   cells[label].style.background=active?
+    '#ffd23d':'rgba(10,9,8,.82)';
+   cells[label].style.color=active?'#14100a':'#d8cbb0';
+  });
+ },60);
+ window.__DEBIL_INPUTDISPLAY__={get on(){return on}};
+}
+debilInputDisplayInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
