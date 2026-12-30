@@ -7501,6 +7501,701 @@ function apiarySelftest(ok){const old={room,state,paused,ar:apiaryRoom,hive:apia
  apiaryBees=6;apiaryOnHurt();ok('apiary-hurt-halves-bees',apiaryBees===3);enemies=[{x:apiaryHive.x,z:apiaryHive.z,dead:false}];apiaryShaken=false;apiaryUpdate(.01);ok('apiary-foe-shakes-hive',apiaryShaken&&SAVE.apiary.shakes===old.save.shakes+1);apiaryBees=2;apiaryStingT=0;foe.x=0;foe.z=0;apiaryRoom=room;apiaryUpdate(.01);ok('apiary-angry-sting-faster',apiaryStingT<APIARY_STING_EVERY);
  combo=8;ok('apiary-combo-golden-tier',apiaryComboTier()>1);apiaryBees=4;apiaryHoney=3;apiaryShaken=false;const rose=essence,sc=score;apiaryOnRoomClear();ok('apiary-clear-pays-rose',essence>rose);ok('apiary-clear-pays-time',life>old.life);ok('apiary-clear-pays-score',score>sc);ok('apiary-perfect-clear-records',SAVE.apiary.perfect===old.save.perfect+1&&apiaryClearPaid);apiaryOnRoomClear();ok('apiary-clear-pays-once',essence>rose&&apiaryClearPaid);ok('apiary-save-shape',Object.keys(SAVE.apiary).every(k=>Number.isInteger(SAVE.apiary[k])&&SAVE.apiary[k]>=0));const oldV=V;V=[];apiaryDraw();ok('apiary-builds-3d-geometry',V.length>30);V=oldV;
  }finally{room=old.room;state=old.state;paused=old.paused;apiaryRoom=old.ar;apiaryHive=old.hive;apiaryBees=old.bees;apiaryFx=old.fx;apiaryBanner=old.banner;apiaryReleaseT=old.release;apiaryStingT=old.sting;apiaryShakeT=old.shakeT;apiaryShaken=old.shaken;apiaryClearPaid=old.paid;apiaryHoney=old.honey;enemies=old.enemies;P.x=old.Px;P.z=old.Pz;essence=old.essence;life=old.life;combo=old.combo;score=old.score;toast=old.toast;SAVE.apiary=old.save}}
+/* SAINT PENDULUM: a great brass bob hangs from a ceiling
+   beam on a long chain and swings across the fight rooms
+   on true pendulum physics. Its swing plane slowly
+   precesses, so the arc it sweeps keeps walking around
+   the room and yesterday's safe corner is not safe for
+   long. The bob is the weapon: foes it catches at speed
+   are struck for damage scaled by how fast it is moving,
+   and thrown along its travel. A slow bob only shoves.
+   The swing is not free. Air and chain friction bleed
+   amplitude every second, getting hurt makes you flinch
+   off the rhythm, and if the swing dies down to a stall
+   a foe will grab the chain and hold it still. You feed
+   it back up two ways: kills wind the swing a notch, and
+   dashing past the bob shoves it hard in the direction
+   you face, which also tears a holding foe off the chain.
+   Push too greedily and the chain slaps the beam at the
+   top of the arc and loses energy. At combo x8 the bob
+   turns golden, wider and heavier. Clearing the room
+   with the swing still alive pays rose, time and score,
+   more if it never stalled. Everything is room-local,
+   drawn in 3D and the HUD. */
+const PENDULUM_ROOMS=['fight','key','boss'];
+const PENDULUM_GRAVITY=9.8;
+const PENDULUM_LENGTH=3.4;
+const PENDULUM_PIVOT_Y=4.6;
+const PENDULUM_BOB_R=.55;
+const PENDULUM_GOLD_R=.73;
+const PENDULUM_START_ANGLE=.85;
+const PENDULUM_MAX_ANGLE=1.25;
+const PENDULUM_MAX_OMEGA=2.6;
+const PENDULUM_DAMPING=.045;
+const PENDULUM_STRIKE_SPEED=1.2;
+const PENDULUM_STRIKE_CD=.9;
+const PENDULUM_PUSH_R=1.7;
+const PENDULUM_PUSH=1.05;
+const PENDULUM_KILL_WIND=.38;
+const PENDULUM_HURT_KEEP=.55;
+const PENDULUM_STALL_AMP=.16;
+const PENDULUM_GRAB_R=1.05;
+const PENDULUM_PRECESSION=.06;
+SAVE.pendulum=Object.assign(
+ {strikes:0,pushes:0,winds:0,stalls:0,grabs:0,
+  beamHits:0,held:0,perfect:0,best:0},
+ SAVE.pendulum||{});
+for(const k of ['strikes','pushes','winds','stalls','grabs',
+ 'beamHits','held','perfect','best']){
+ const v=+SAVE.pendulum[k];
+ SAVE.pendulum[k]=Number.isFinite(v)&&v>0?Math.floor(v):0;
+}
+let pendulumRoom=null;
+let pendulum=null;
+let pendulumFx=[];
+let pendulumBanner=null;
+let pendulumRoomStrikes=0;
+let pendulumRoomStalled=false;
+let pendulumClearPaid=false;
+let pendulumRunStrikes=0;
+let pendulumRunHeld=0;
+function pendulumEligible(r){
+ return !!r&&PENDULUM_ROOMS.includes(r.kind)&&!r.cleared;
+}
+function pendulumResetRun(){
+ pendulumRoom=null;
+ pendulum=null;
+ pendulumFx=[];
+ pendulumBanner=null;
+ pendulumRoomStrikes=0;
+ pendulumRoomStalled=false;
+ pendulumClearPaid=false;
+ pendulumRunStrikes=0;
+ pendulumRunHeld=0;
+}
+function pendulumAnchorFor(r){
+ /* deterministic per room, never dead centre, so the arc
+    crosses different lanes on different floors */
+ return {
+  x:(((r.gx||0)%3)-1)*.8,
+  z:(((r.gy||0)%3)-1)*.9
+ };
+}
+function pendulumRoomSetup(r){
+ pendulumFx=[];
+ pendulumBanner=null;
+ pendulumRoomStrikes=0;
+ pendulumRoomStalled=false;
+ pendulumClearPaid=false;
+ pendulumRoom=pendulumEligible(r)?r:null;
+ if(pendulumRoom){
+  const anchor=pendulumAnchorFor(r);
+  pendulum={
+   ax:anchor.x,az:anchor.z,
+   theta:PENDULUM_START_ANGLE,
+   omega:0,
+   plane:((r.gx||0)*1.13+(r.gy||0)*2.71)%6.283,
+   amp:PENDULUM_START_ANGLE,
+   stalled:false,
+   holder:null,
+   grabT:0,
+   ph:Math.random()*6.283
+  };
+  pendulumBanner={
+   text:'SAINT PENDULUM - FEED THE SWING',
+   t:1.6
+  };
+ }else{
+  pendulum=null;
+ }
+}
+function pendulumPeriod(){
+ return 2*Math.PI*
+  Math.sqrt(PENDULUM_LENGTH/PENDULUM_GRAVITY);
+}
+function pendulumBobPos(){
+ if(!pendulum)return null;
+ const reach=Math.sin(pendulum.theta)*PENDULUM_LENGTH;
+ return {
+  x:pendulum.ax+reach*Math.cos(pendulum.plane),
+  z:pendulum.az+reach*Math.sin(pendulum.plane),
+  y:PENDULUM_PIVOT_Y-
+   Math.cos(pendulum.theta)*PENDULUM_LENGTH
+ };
+}
+function pendulumBobSpeed(){
+ if(!pendulum)return 0;
+ return Math.abs(pendulum.omega)*PENDULUM_LENGTH;
+}
+function pendulumBobVelocity(){
+ /* ground-plane velocity of the bob, for knockback */
+ if(!pendulum)return {x:0,z:0};
+ const speed=pendulum.omega*PENDULUM_LENGTH*
+  Math.cos(pendulum.theta);
+ return {
+  x:speed*Math.cos(pendulum.plane),
+  z:speed*Math.sin(pendulum.plane)
+ };
+}
+function pendulumRadius(){
+ return combo>=8?PENDULUM_GOLD_R:PENDULUM_BOB_R;
+}
+function pendulumTier(){
+ if(!pendulum)return 'none';
+ if(pendulum.holder)return 'held';
+ if(pendulum.stalled)return 'stalled';
+ if(combo>=8)return 'golden';
+ if(pendulum.amp>=.75)return 'sweeping';
+ if(pendulum.amp>=.4)return 'swinging';
+ return 'fading';
+}
+function pendulumSwingDirection(){
+ if(!pendulum)return 1;
+ if(Math.abs(pendulum.omega)>.05){
+  return Math.sign(pendulum.omega);
+ }
+ if(Math.abs(pendulum.theta)>.05){
+  return -Math.sign(pendulum.theta);
+ }
+ return 1;
+}
+function pendulumFeed(amount){
+ if(!pendulum)return;
+ pendulum.omega=clamp(
+  pendulum.omega+amount*pendulumSwingDirection(),
+  -PENDULUM_MAX_OMEGA,PENDULUM_MAX_OMEGA);
+ if(pendulum.stalled&&
+  Math.abs(pendulum.omega)>.3){
+  pendulum.stalled=false;
+ }
+}
+function pendulumOnKill(e){
+ if(!pendulumRoom||room!==pendulumRoom||!pendulum)return;
+ if(pendulum.holder&&pendulum.holder===e){
+  pendulum.holder=null;
+  pendulum.grabT=0;
+ }
+ pendulumFeed(PENDULUM_KILL_WIND);
+ SAVE.pendulum.winds++;
+}
+function pendulumOnDash(){
+ if(!pendulumRoom||room!==pendulumRoom||!pendulum)return;
+ const bob=pendulumBobPos();
+ const dist=Math.hypot(P.x-bob.x,P.z-bob.z);
+ if(dist>PENDULUM_PUSH_R)return;
+ /* the shove lands along the swing plane; facing across
+    the plane wastes most of it, facing with the bob's
+    travel feeds it, facing against it brakes the swing
+    on purpose to move the arc */
+ const facing={x:Math.sin(P.face),z:Math.cos(P.face)};
+ const planeDir={
+  x:Math.cos(pendulum.plane),
+  z:Math.sin(pendulum.plane)
+ };
+ const alignment=facing.x*planeDir.x+
+  facing.z*planeDir.z;
+ const before=pendulum.omega;
+ pendulum.omega=clamp(
+  pendulum.omega+alignment*PENDULUM_PUSH,
+  -PENDULUM_MAX_OMEGA,PENDULUM_MAX_OMEGA);
+ if(Math.abs(alignment)<.25){
+  /* a glancing dash still nudges it back to life */
+  pendulumFeed(.3);
+ }
+ SAVE.pendulum.pushes++;
+ pendulumFx.push({x:bob.x,z:bob.z,t:.55,
+  hex:0xffd166,kind:'push'});
+ burst(bob.x,bob.y,bob.z,0xffd166,14,2.8);
+ beep(523,.1,'triangle');
+ if(pendulum.holder){
+  const holder=pendulum.holder;
+  pendulum.holder=null;
+  pendulum.stalled=false;
+  pendulum.grabT=0;
+  pendulumBanner={text:'CHAIN TORN FREE',t:1.1};
+  damageEnemy(holder,2,
+   (holder.x-bob.x)*2.4,(holder.z-bob.z)*2.4);
+ }else if(pendulum.stalled){
+  pendulum.stalled=false;
+  pendulumBanner={text:'PENDULUM RESTARTED',t:1.1};
+ }else if(Math.abs(pendulum.omega)<Math.abs(before)-.4){
+  pendulumBanner={text:'SWING BRAKED',t:.8};
+ }
+}
+function pendulumOnHurt(){
+ if(!pendulumRoom||room!==pendulumRoom||!pendulum)return;
+ pendulum.omega*=PENDULUM_HURT_KEEP;
+ pendulumBanner={text:'RHYTHM LOST - SWING FADES',t:1.1};
+}
+function pendulumStrikeFoe(e,speed){
+ e.pendT=PENDULUM_STRIKE_CD;
+ pendulumRoomStrikes++;
+ pendulumRunStrikes++;
+ SAVE.pendulum.strikes++;
+ if(pendulumRoomStrikes>SAVE.pendulum.best){
+  SAVE.pendulum.best=pendulumRoomStrikes;
+ }
+ const golden=combo>=8;
+ let dmg=1+speed*.5;
+ if(golden)dmg*=1.4;
+ if(e.boss)dmg=Math.ceil(dmg/2);
+ const vel=pendulumBobVelocity();
+ const bob=pendulumBobPos();
+ burst(e.x,.9,e.z,golden?0xffd166:0xc9a86a,
+  golden?20:12,3);
+ beep(golden?880:392,.09,'square');
+ addScore(golden?30:18);
+ damageEnemy(e,dmg,vel.x*.85,vel.z*.85);
+ pendulumFx.push({x:bob.x,z:bob.z,t:.4,
+  hex:golden?0xffd166:0xc9a86a,kind:'strike'});
+}
+function pendulumUpdate(dt){
+ if(pendulumBanner){
+  pendulumBanner.t-=dt;
+  if(pendulumBanner.t<=0)pendulumBanner=null;
+ }
+ for(const fx of pendulumFx)fx.t-=dt;
+ pendulumFx=pendulumFx.filter(fx=>fx.t>0);
+ if(!pendulumRoom||room!==pendulumRoom||!pendulum)return;
+ if(state!=='play')return;
+ const p=pendulum;
+ /* a dead holder lets go */
+ if(p.holder&&p.holder.dead){
+  p.holder=null;
+  p.grabT=0;
+ }
+ /* true pendulum: angular acceleration from gravity,
+    friction bleeding amplitude, plane precessing so the
+    swept arc walks around the room */
+ const accel=-(PENDULUM_GRAVITY/PENDULUM_LENGTH)*
+  Math.sin(p.theta);
+ p.omega+=accel*dt;
+ p.omega*=Math.exp(-PENDULUM_DAMPING*dt);
+ if(p.holder){
+  /* held chain: the swing is dragged to a stop */
+  p.omega*=Math.exp(-6*dt);
+  p.theta+=(0-p.theta)*Math.min(1,dt*3);
+  p.grabT+=dt;
+  p.holder.vx*=.82;
+  p.holder.vz*=.82;
+ }
+ p.theta+=p.omega*dt;
+ if(Math.abs(p.theta)>PENDULUM_MAX_ANGLE){
+  /* chain slaps the beam and sheds energy */
+  p.theta=Math.sign(p.theta)*PENDULUM_MAX_ANGLE;
+  p.omega*=-.35;
+  SAVE.pendulum.beamHits++;
+  const bob=pendulumBobPos();
+  pendulumFx.push({x:bob.x,z:bob.z,t:.5,
+   hex:0xff8fa3,kind:'beam'});
+  burst(bob.x,bob.y,bob.z,0xff8fa3,12,2.4);
+  beep(220,.12,'square');
+  pendulumBanner={text:'CHAIN SLAPS THE BEAM',t:.9};
+ }
+ p.amp=Math.max(
+  p.amp*Math.exp(-dt*.3),Math.abs(p.theta));
+ const precession=PENDULUM_PRECESSION*
+  (0.6+p.amp)*(combo>=8?1.8:1);
+ p.plane=(p.plane+precession*dt)%6.283;
+ /* stall: the swing has died to a sway */
+ if(!p.stalled&&p.amp<PENDULUM_STALL_AMP&&
+  Math.abs(p.omega)<.25){
+  p.stalled=true;
+  pendulumRoomStalled=true;
+  SAVE.pendulum.stalls++;
+  pendulumBanner={
+   text:'PENDULUM STALLED - DASH THE BOB',
+   t:1.5
+  };
+  beep(196,.2,'sawtooth');
+ }
+ const bob=pendulumBobPos();
+ const speed=pendulumBobSpeed();
+ const radius=pendulumRadius();
+ for(const e of enemies.slice()){
+  if(e.dead)continue;
+  e.pendT=Math.max(0,(e.pendT||0)-dt);
+  const dist=Math.hypot(e.x-bob.x,e.z-bob.z);
+  if(p.stalled&&!p.holder&&!e.boss&&
+   dist<PENDULUM_GRAB_R+e.r*.3){
+   /* a foe grabs the chain and holds the saint still */
+   p.holder=e;
+   p.grabT=0;
+   SAVE.pendulum.grabs++;
+   pendulumBanner={
+    text:'CHAIN HELD - DASH IT FREE',t:1.4
+   };
+   beep(262,.16,'square');
+   continue;
+  }
+  if(dist<radius+e.r*.4&&bob.y<2.1){
+   if(speed>=PENDULUM_STRIKE_SPEED&&e.pendT<=0){
+    pendulumStrikeFoe(e,speed);
+   }else if(speed<PENDULUM_STRIKE_SPEED){
+    /* a slow bob only shoves foes out of its lane */
+    e.vx*=.86;
+    e.vz*=.86;
+    const vel=pendulumBobVelocity();
+    e.vx+=vel.x*.25;
+    e.vz+=vel.z*.25;
+   }
+  }
+ }
+}
+function pendulumOnRoomClear(){
+ if(!pendulumRoom||room!==pendulumRoom||!pendulum)return;
+ if(pendulumClearPaid)return;
+ pendulumClearPaid=true;
+ const alive=!pendulum.stalled&&!pendulum.holder;
+ if(alive){
+  const perfect=!pendulumRoomStalled;
+  const rose=2+
+   Math.min(4,Math.floor(pendulumRoomStrikes/5))+
+   (perfect?2:0);
+  const time=perfect?1.1:.6;
+  essence+=rose;
+  life=Math.min(maxLife,life+time);
+  addScore(perfect?420:260);
+  SAVE.pendulum.held++;
+  pendulumRunHeld++;
+  if(perfect)SAVE.pendulum.perfect++;
+  pendulumBanner={
+   text:(perfect?'PERFECT SWING':'SWING HELD')+
+    ' '+pendulumRoomStrikes+' STRIKES +'+rose+' ROSE',
+   t:2
+  };
+  const bob=pendulumBobPos();
+  burst(bob.x,bob.y+.3,bob.z,0xffd166,36,4);
+  beep(1046,.22,'triangle');
+ }else{
+  addScore(40);
+  pendulumBanner={text:'PENDULUM STILL AT CLEAR',t:1.4};
+ }
+}
+function pendulumDrawChain(){
+ const bob=pendulumBobPos();
+ const links=16;
+ for(let i=1;i<links;i++){
+  const u=i/links;
+  const x=pendulum.ax+(bob.x-pendulum.ax)*u;
+  const z=pendulum.az+(bob.z-pendulum.az)*u;
+  const y=PENDULUM_PIVOT_Y+(bob.y-PENDULUM_PIVOT_Y)*u;
+  box(x,y,z,.09,.16,.09,
+   i%2?0x8a93b8:0xc9a86a,pendulum.plane,0,.95);
+ }
+ /* ceiling beam the chain hangs from */
+ const beamA=pendulum.plane+Math.PI/2;
+ box(pendulum.ax,PENDULUM_PIVOT_Y+.18,pendulum.az,
+  3.4,.22,.34,0x4b3424,beamA,0,.98);
+ box(pendulum.ax,PENDULUM_PIVOT_Y+.02,pendulum.az,
+  .3,.24,.3,0xc9a86a,0,0,.98);
+}
+function pendulumDrawArc(){
+ /* faint dots along the arc the bob is sweeping, so the
+    danger lane reads before the bob arrives */
+ const tier=pendulumTier();
+ const hex=tier==='golden'?0xffd166:
+  tier==='sweeping'?0xc9a86a:0x8a93b8;
+ const steps=14;
+ for(let i=0;i<=steps;i++){
+  const theta=-pendulum.amp+
+   (2*pendulum.amp*i)/steps;
+  const reach=Math.sin(theta)*PENDULUM_LENGTH;
+  const x=pendulum.ax+reach*Math.cos(pendulum.plane);
+  const z=pendulum.az+reach*Math.sin(pendulum.plane);
+  box(x,.05,z,.16,.05,.16,hex,0,0,.35);
+ }
+}
+function pendulumDrawBob(){
+ const bob=pendulumBobPos();
+ const golden=combo>=8;
+ const radius=pendulumRadius();
+ /* shadow first, so height and lane read at a glance */
+ box(bob.x,.04,bob.z,radius*1.7,.04,radius*1.7,
+  0x14102a,0,0,.45);
+ sph(bob.x,bob.y,bob.z,radius,
+  golden?0xffd166:0xc9a86a,1,.97);
+ /* equator ring and crown spike */
+ box(bob.x,bob.y,bob.z,radius*2.15,.12,radius*2.15,
+  golden?0xfff6d8:0x8a6a3a,pendulum.plane,0,.95);
+ box(bob.x,bob.y+radius+.14,bob.z,.14,.3,.14,
+  golden?0xfff6d8:0xc9a86a,0,0,.95);
+ /* speed streaks trailing the travel */
+ const speed=pendulumBobSpeed();
+ if(speed>2){
+  const vel=pendulumBobVelocity();
+  for(let i=1;i<=3;i++){
+   box(bob.x-vel.x*.09*i,bob.y,bob.z-vel.z*.09*i,
+    radius*(1.5-.3*i),.1,radius*(1.5-.3*i),
+    golden?0xffd166:0xc9a86a,pendulum.plane,0,
+    .35-.08*i);
+  }
+ }
+ if(pendulum.holder){
+  /* the holding foe is marked on the chain */
+  box(pendulum.holder.x,1.5,pendulum.holder.z,
+   .22,.22,.22,0xff8fa3,t*5,0,.95);
+ }
+}
+function pendulumDraw(){
+ if(room!==pendulumRoom||!pendulum)return;
+ pendulumDrawArc();
+ pendulumDrawChain();
+ pendulumDrawBob();
+ for(const fx of pendulumFx){
+  const rise=(0.6-fx.t)*.8;
+  box(fx.x,1.1+rise,fx.z,.3,.3,.3,fx.hex,t*4,0,
+   clamp(fx.t,0,.75));
+ }
+}
+function pendulumHud(){
+ if(state!=='play'||paused)return;
+ if(pendulumRoom===room&&pendulum){
+  const tier=pendulumTier();
+  x.save();
+  x.fillStyle='rgba(42,28,10,.72)';
+  x.beginPath();
+  x.roundRect(488,748,214,58,14);
+  x.fill();
+  x.strokeStyle=tier==='held'||tier==='stalled'?
+   '#ff8fa3':tier==='golden'?'#ffd166':
+   tier==='sweeping'?'#c9a86a':'rgba(201,168,106,.6)';
+  x.lineWidth=2;
+  x.stroke();
+  x.textAlign='left';
+  x.fillStyle='#ffffff';
+  x.font='900 13px system-ui,sans-serif';
+  x.fillText('SAINT PENDULUM',504,770);
+  x.fillStyle=tier==='held'||tier==='stalled'?
+   '#ff8fa3':'#ffe9c4';
+  x.font='800 11px system-ui,sans-serif';
+  const detail=tier==='held'?'CHAIN HELD - DASH IT FREE':
+   tier==='stalled'?'STALLED - DASH THE BOB':
+   tier==='golden'?'GOLDEN BOB x8':
+   tier==='sweeping'?'SWEEPING - STRIKES HARD':
+   tier==='swinging'?'SWINGING - KILLS WIND IT':
+   'FADING - PUSH THE BOB';
+  x.fillText(detail,504,788,150);
+  /* amplitude bar: how much swing is left in it */
+  x.fillStyle='rgba(255,255,255,.22)';
+  x.beginPath();
+  x.roundRect(656,760,36,7,3);
+  x.fill();
+  x.fillStyle=tier==='golden'?'#ffd166':'#c9a86a';
+  x.beginPath();
+  x.roundRect(656,760,
+   36*clamp(pendulum.amp/PENDULUM_MAX_ANGLE,0,1),
+   7,3);
+  x.fill();
+  /* period and room strikes, small under the bar */
+  x.fillStyle='#ffe9c4';
+  x.font='800 10px system-ui,sans-serif';
+  x.fillText(pendulumPeriod().toFixed(1)+'s',656,782);
+  x.fillText(pendulumRoomStrikes+' hits',656,796);
+  x.restore();
+ }
+ if(pendulumBanner){
+  x.save();
+  x.textAlign='center';
+  x.globalAlpha=clamp(pendulumBanner.t/.3,0,1);
+  x.font='900 26px system-ui,sans-serif';
+  x.lineWidth=6;
+  x.strokeStyle='rgba(15,12,35,.9)';
+  x.strokeText(pendulumBanner.text,360,664);
+  x.fillStyle='#ffe9c4';
+  x.fillText(pendulumBanner.text,360,664);
+  x.restore();
+ }
+}
+function pendulumSelftest(ok){
+ const old={
+  room:room,state:state,paused:paused,
+  proom:pendulumRoom,pendulum:pendulum,fx:pendulumFx,
+  banner:pendulumBanner,
+  roomStrikes:pendulumRoomStrikes,
+  roomStalled:pendulumRoomStalled,
+  paid:pendulumClearPaid,
+  runStrikes:pendulumRunStrikes,runHeld:pendulumRunHeld,
+  enemies:enemies,Px:P.x,Pz:P.z,face:P.face,
+  essence:essence,life:life,maxLife:maxLife,
+  combo:combo,score:score,toast:toast,
+  save:JSON.parse(JSON.stringify(SAVE.pendulum))
+ };
+ try{
+  const fight={kind:'fight',gx:2,gy:1,layout:2,
+   cleared:false};
+  room=fight;state='play';paused=false;enemies=[];
+  combo=0;P.x=0;P.z=0;P.face=0;
+  pendulumResetRun();
+  pendulumRoomSetup(fight);
+  ok('pendulum-arms-in-fight-room',
+   pendulumRoom===fight&&!!pendulum&&
+   !pendulum.stalled);
+  ok('pendulum-anchor-deterministic',
+   pendulum.ax===.8&&pendulum.az===0);
+  pendulumRoomSetup({kind:'shop',gx:0,gy:0,
+   cleared:false});
+  ok('pendulum-no-swing-in-shop',
+   pendulumRoom===null&&pendulum===null);
+  pendulumRoomSetup({kind:'fight',gx:0,gy:0,
+   cleared:true});
+  ok('pendulum-no-swing-when-cleared',
+   pendulumRoom===null);
+  room=fight;
+  pendulumResetRun();
+  pendulumRoomSetup(fight);
+  /* period follows the physical length */
+  ok('pendulum-period-physical',
+   Math.abs(pendulumPeriod()-3.7)<.05);
+  /* gravity swings it through the bottom and back */
+  pendulum.theta=.85;pendulum.omega=0;
+  pendulum.plane=0;
+  for(let i=0;i<55;i++)pendulumUpdate(1/60);
+  ok('pendulum-swings-through-bottom',
+   pendulum.theta<.2);
+  for(let i=0;i<55;i++)pendulumUpdate(1/60);
+  ok('pendulum-swings-back',
+   pendulum.theta<-.4);
+  /* the plane precesses while it swings */
+  const planeBefore=pendulum.plane;
+  for(let i=0;i<120;i++)pendulumUpdate(1/60);
+  ok('pendulum-plane-precesses',
+   pendulum.plane!==planeBefore);
+  /* a fast bob strikes a foe in its lane */
+  pendulum.theta=0;pendulum.omega=1.6;
+  pendulum.plane=0;pendulum.amp=.9;
+  pendulum.stalled=false;
+  const bob=pendulumBobPos();
+  const foe={x:bob.x,z:bob.z,r:.45,hp:30,maxhp:30,
+   vx:0,vz:0,ph:0,cd:9,flash:0,tele:0,dead:false};
+  enemies=[foe];
+  pendulumUpdate(.016);
+  ok('pendulum-bob-strikes-foe',
+   foe.hp<30&&pendulumRoomStrikes>=1);
+  ok('pendulum-strike-throws-foe',
+   Math.abs(foe.vx)+Math.abs(foe.vz)>0);
+  const hpAfterStrike=foe.hp;
+  pendulum.theta=0;pendulum.omega=1.6;
+  foe.x=pendulumBobPos().x;foe.z=pendulumBobPos().z;
+  pendulumUpdate(.016);
+  ok('pendulum-strike-has-cooldown',
+   foe.hp===hpAfterStrike);
+  /* a slow bob only shoves, it does not wound */
+  pendulum.theta=0;pendulum.omega=.15;
+  foe.pendT=0;
+  foe.x=pendulumBobPos().x;foe.z=pendulumBobPos().z;
+  const hpSlow=foe.hp;
+  pendulumUpdate(.016);
+  ok('pendulum-slow-bob-no-wound',
+   foe.hp===hpSlow);
+  /* kills wind the swing */
+  enemies=[];
+  pendulum.omega=.4;
+  pendulumOnKill(foe);
+  ok('pendulum-kill-winds-swing',
+   pendulum.omega>.4&&
+   SAVE.pendulum.winds===old.save.winds+1);
+  /* dashing past the bob shoves it along the plane */
+  pendulum.theta=0;pendulum.omega=.2;pendulum.plane=0;
+  const bobNow=pendulumBobPos();
+  P.x=bobNow.x;P.z=bobNow.z;
+  P.face=Math.PI/2;
+  pendulumOnDash();
+  ok('pendulum-dash-pushes-bob',
+   pendulum.omega>1&&
+   SAVE.pendulum.pushes===old.save.pushes+1);
+  /* dashing far from the bob does nothing */
+  P.x=bobNow.x+4;P.z=bobNow.z+4;
+  const omegaFar=pendulum.omega;
+  pendulumOnDash();
+  ok('pendulum-dash-far-no-push',
+   pendulum.omega===omegaFar);
+  /* hurt bleeds the rhythm */
+  pendulum.omega=1.6;
+  pendulumOnHurt();
+  ok('pendulum-hurt-fades-swing',
+   pendulum.omega<1);
+  /* overfeeding slaps the beam and sheds energy */
+  pendulum.theta=1.24;pendulum.omega=2.6;
+  pendulum.amp=1.24;pendulum.stalled=false;
+  enemies=[];
+  pendulumUpdate(.05);
+  ok('pendulum-beam-slap-caps-arc',
+   pendulum.theta<=PENDULUM_MAX_ANGLE&&
+   SAVE.pendulum.beamHits===old.save.beamHits+1);
+  /* a dead swing stalls, a foe grabs the chain */
+  pendulum.theta=.05;pendulum.omega=.02;
+  pendulum.amp=.05;pendulum.stalled=false;
+  pendulum.holder=null;
+  const grabber={x:pendulumBobPos().x,
+   z:pendulumBobPos().z,r:.45,hp:30,maxhp:30,
+   vx:1,vz:0,ph:0,cd:9,flash:0,tele:0,dead:false};
+  enemies=[grabber];
+  pendulumUpdate(.016);
+  ok('pendulum-dead-swing-stalls',
+   pendulum.stalled&&pendulumRoomStalled);
+  ok('pendulum-foe-grabs-chain',
+   pendulum.holder===grabber&&
+   SAVE.pendulum.grabs===old.save.grabs+1);
+  /* dashing the held bob tears the chain free */
+  const grabHp=grabber.hp;
+  P.x=pendulumBobPos().x;P.z=pendulumBobPos().z;
+  P.face=Math.PI/2;
+  pendulumOnDash();
+  ok('pendulum-dash-frees-chain',
+   pendulum.holder===null&&grabber.hp<grabHp);
+  /* combo x8 turns the bob golden and wider */
+  combo=8;
+  ok('pendulum-golden-tier',
+   pendulumTier()==='golden'&&
+   pendulumRadius()===PENDULUM_GOLD_R);
+  combo=0;
+  /* clear pays rose, time and score, once */
+  enemies=[];
+  pendulumRoomSetup(fight);
+  pendulumRoomStrikes=6;
+  maxLife=10;life=5;
+  const roseBefore=essence,scoreBefore=score;
+  pendulumOnRoomClear();
+  ok('pendulum-clear-pays-rose',
+   essence>roseBefore);
+  ok('pendulum-clear-pays-time',life>5);
+  ok('pendulum-clear-pays-score',score>scoreBefore);
+  ok('pendulum-perfect-clear-records',
+   SAVE.pendulum.perfect===old.save.perfect+1&&
+   pendulumClearPaid);
+  const rosePaid=essence;
+  pendulumOnRoomClear();
+  ok('pendulum-clear-pays-once',
+   essence===rosePaid);
+  /* save shape stays clean integers */
+  ok('pendulum-save-shape',
+   Object.keys(SAVE.pendulum).every(k=>
+    Number.isInteger(SAVE.pendulum[k])&&
+    SAVE.pendulum[k]>=0));
+  /* it builds real 3D geometry */
+  const oldV=V;
+  V=[];
+  pendulumDraw();
+  ok('pendulum-builds-3d-geometry',V.length>60);
+  V=oldV;
+ }finally{
+  room=old.room;state=old.state;paused=old.paused;
+  pendulumRoom=old.proom;pendulum=old.pendulum;
+  pendulumFx=old.fx;pendulumBanner=old.banner;
+  pendulumRoomStrikes=old.roomStrikes;
+  pendulumRoomStalled=old.roomStalled;
+  pendulumClearPaid=old.paid;
+  pendulumRunStrikes=old.runStrikes;
+  pendulumRunHeld=old.runHeld;
+  enemies=old.enemies;P.x=old.Px;P.z=old.Pz;
+  P.face=old.face;
+  essence=old.essence;life=old.life;
+  maxLife=old.maxLife;
+  combo=old.combo;score=old.score;toast=old.toast;
+  SAVE.pendulum=old.save;
+ }
+}
 /* GRAVE BLOOMS: foe deaths leave a short-lived, room-local harvest. */
 const BLOOM_ORDER=['rose','clock','thorn','shield','fever'];
 const BLOOM_DEFS={
@@ -10756,7 +11451,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
- bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);apiaryRoomSetup(r);
+ bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -10981,7 +11676,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();apiaryResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();apiaryResetRun();pendulumResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -11022,7 +11717,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();apiaryOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -11047,7 +11742,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
- if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();apiaryOnRoomClear();
+ if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -11073,7 +11768,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);apiaryOnKill(e);
+  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);apiaryOnKill(e);pendulumOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -11217,7 +11912,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();apiaryOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();apiaryOnDash();pendulumOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -11245,7 +11940,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();apiaryOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();apiaryOnHurt();pendulumOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -11258,7 +11953,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);apiaryUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -12194,7 +12889,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
- aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();apiaryDraw();
+ aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();apiaryDraw();pendulumDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -12701,7 +13396,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();apiaryHud();}bloomHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();apiaryHud();pendulumHud();}bloomHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -13655,6 +14350,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   kiteSelftest(ok);
   fountainSelftest(ok);
   apiarySelftest(ok);
+  pendulumSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
