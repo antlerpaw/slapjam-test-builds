@@ -23729,6 +23729,698 @@ function trebuchetSelftest(ok){
   V=old.V;parts=old.parts;
  }
 }
+/* SAINT BOOKCASES: two tall library bookcases on
+   floor rails slide across every uncleared fight, key
+   and boss room, seeded to run north-south or
+   east-west, leaving a gap at either end of each
+   shelf. They sweep toward each other, pass, bounce
+   off the far rails and come back: a foe caught by a
+   moving shelf is struck by the spines and shoved
+   along with it, and in the moment the two shelves
+   cross, every foe standing in the band between them
+   is pinched flat and thrown out through the nearest
+   end gap. The crossing band flashes as they close
+   so the pinch can be read, and the saint caught by
+   a shelf or in the band is only shoved clear
+   unhurt. Four pinches complete a set of volumes and
+   pay on the spot, more if every pinch found a foe.
+   Kills charge the rails so the shelves run faster,
+   and standing in the reading nook banks combo time
+   while charging them too. Dashing throws the rail
+   lever: both shelves reverse at once with a burst
+   of speed, so the pinch can be timed. Foes crowding
+   the crank post drain the charge and slow the
+   shelves, and getting hurt spills the books,
+   halting both shelves with the charge halved;
+   either spoils a perfect library. At combo x8 the
+   spines are gilded: faster shelves, harder sweeps
+   and a wider pinch. Clearing pays for sweep hits,
+   pinches and sets, more if the library was never
+   spoiled. */
+const BOOKCASE_ROOMS=['fight','key','boss']; const BOOKCASE_BOUND=3.4; const BOOKCASE_HALF_LEN=2.8; const BOOKCASE_THICK=.55; const BOOKCASE_BASE_SPEED=.55; const BOOKCASE_MAX_SPEED=1.35; const BOOKCASE_SWEEP_DMG=1.7; const BOOKCASE_GOLD_SWEEP_DMG=2.4; const BOOKCASE_PINCH_DMG=3; const BOOKCASE_GOLD_PINCH_DMG=4.1; const BOOKCASE_PINCH_HALF=.95; const BOOKCASE_GOLD_PINCH_HALF=1.3; const BOOKCASE_KILL_CHARGE=.13; const BOOKCASE_GOLD_KILL_CHARGE=.19; const BOOKCASE_NOOK_CHARGE=.28; const BOOKCASE_CHARGE_DECAY=.02; const BOOKCASE_HALT_TIME=1.5; const BOOKCASE_SET_SIZE=4; const BOOKCASE_NOOK_R=1.05; const BOOKCASE_CRANK_R=1.25; const BOOKCASE_SPINES=[0x7a2b3a,0x2b4a6a,0x2e5a3a,
+ 0x6a4a1e,0x4a2b6a,0x8a3a2b,0x1e5a5a];
+SAVE.bookcase=Object.assign(
+ {sweepHits:0,pinches:0,pinchHits:0,shelfKills:0,
+  sets:0,perfectSets:0,kills:0,leverPulls:0,
+  halts:0,drains:0,bestPinchHits:0,clears:0,
+  perfect:0},
+ SAVE.bookcase||{});
+for(const k of ['sweepHits','pinches','pinchHits',
+ 'shelfKills','sets','perfectSets','kills',
+ 'leverPulls','halts','drains','bestPinchHits',
+ 'clears','perfect']){
+ const v=+SAVE.bookcase[k];
+ SAVE.bookcase[k]=Number.isFinite(v)&&v>0
+  ?Math.floor(v):0;
+}
+let bookcaseRoom=null;
+let bookcasePair=null;
+let bookcaseBanner=null;
+let bookcaseClearPaid=false;
+function bookcaseEligible(r){
+ return !!r&&BOOKCASE_ROOMS.includes(r.kind)&&
+  !r.cleared;
+}
+function bookcaseGolden(){
+ return combo>=8;
+}
+function bookcaseResetRun(){
+ bookcaseRoom=null;
+ bookcasePair=null;
+ bookcaseBanner=null;
+ bookcaseClearPaid=false;
+}
+function bookcaseSeed(r){
+ const gx=Number.isFinite(r&&r.gx)?r.gx:2;
+ const gy=Number.isFinite(r&&r.gy)?r.gy:2;
+ return {
+  axis:((gx+gy)%2===0)?'z':'x',
+  nookX:(gx%2===0?1:-1)*4.15,
+  nookZ:(gy%2===0?1:-1)*4.15,
+  crankX:(gx%2===0?-1:1)*4.15,
+  crankZ:(gy%2===0?1:-1)*4.15
+ };
+}
+function bookcaseRoomSetup(r){
+ bookcaseBanner=null;
+ bookcaseClearPaid=false;
+ bookcaseRoom=bookcaseEligible(r)?r:null;
+ if(bookcaseRoom){
+  const s=bookcaseSeed(r);
+  bookcasePair={
+   axis:s.axis,
+   shelves:[
+    {pos:-2.2,dir:1},
+    {pos:2.2,dir:-1}
+   ],
+   nookX:s.nookX,
+   nookZ:s.nookZ,
+   crankX:s.crankX,
+   crankZ:s.crankZ,
+   charge:0,
+   burstT:0,
+   haltT:0,
+   sweepHits:0,
+   pinches:0,
+   pinchHits:0,
+   shelfKills:0,
+   sets:0,
+   setPinches:0,
+   setHitPinches:0,
+   kills:0,
+   nookT:0,
+   drainT:0,
+   drainWarnT:0,
+   flashT:0,
+   flashPos:0,
+   perfect:true,
+   elapsed:0
+  };
+  bookcaseBanner={
+   text:'SAINT BOOKCASES - MIND THE PINCH',t:1.7};
+ }else bookcasePair=null;
+}
+function bookcaseSpeed(){
+ const p=bookcasePair;
+ const base=BOOKCASE_BASE_SPEED+
+  (BOOKCASE_MAX_SPEED-BOOKCASE_BASE_SPEED)*
+  p.charge;
+ const burst=p.burstT>0?1.45:1;
+ return base*burst*(bookcaseGolden()?1.2:1);
+}
+function bookcaseCoords(x,z){
+ /* a: coordinate along the rails, l: along the shelf */
+ return bookcasePair.axis==='z'
+  ?{a:z,l:x}:{a:x,l:z};
+}
+function bookcaseOnKill(e){
+ if(!bookcaseRoom||room!==bookcaseRoom||
+  !bookcasePair)return;
+ bookcasePair.kills++;
+ SAVE.bookcase.kills++;
+ bookcasePair.charge=Math.min(1,
+  bookcasePair.charge+(bookcaseGolden()
+   ?BOOKCASE_GOLD_KILL_CHARGE
+   :BOOKCASE_KILL_CHARGE));
+}
+function bookcaseOnDash(){
+ if(!bookcaseRoom||room!==bookcaseRoom||
+  !bookcasePair)return;
+ SAVE.bookcase.leverPulls++;
+ const p=bookcasePair;
+ if(p.haltT>0){
+  p.haltT=0;
+  bookcaseBanner={
+   text:'THE BOOKS ARE RESHELVED',t:.8};
+  beep(660,.1,'square');
+  return;
+ }
+ for(const shelf of p.shelves)shelf.dir*=-1;
+ p.burstT=1.2;
+ bookcaseBanner={
+  text:'THE SHELVES REVERSE',t:.8};
+ beep(330,.12,'square');
+}
+function bookcaseOnHurt(){
+ if(!bookcaseRoom||room!==bookcaseRoom||
+  !bookcasePair)return;
+ const p=bookcasePair;
+ p.perfect=false;
+ p.charge*=.5;
+ p.burstT=0;
+ p.haltT=BOOKCASE_HALT_TIME;
+ SAVE.bookcase.halts++;
+ bookcaseBanner={text:'THE BOOKS SPILL',t:.9};
+}
+function bookcasePinch(mid){
+ const p=bookcasePair;
+ const gold=bookcaseGolden();
+ const half=gold?BOOKCASE_GOLD_PINCH_HALF
+  :BOOKCASE_PINCH_HALF;
+ const dmg=gold?BOOKCASE_GOLD_PINCH_DMG
+  :BOOKCASE_PINCH_DMG;
+ p.pinches++;
+ SAVE.bookcase.pinches++;
+ p.flashT=.45;
+ p.flashPos=mid;
+ let hits=0;
+ for(const e of[...enemies]){
+  if(e.dead)continue;
+  const c=bookcaseCoords(e.x,e.z);
+  if(Math.abs(c.a-mid)>half||
+   Math.abs(c.l)>BOOKCASE_HALF_LEN)continue;
+  hits++;
+  p.pinchHits++;
+  SAVE.bookcase.pinchHits++;
+  const endSign=c.l>=0?1:-1;
+  const kx=p.axis==='z'?endSign*4.4:0;
+  const kz=p.axis==='z'?0:endSign*4.4;
+  damageEnemy(e,dmg,kx,kz);
+  burst(e.x,.9,e.z,gold?0xffd166:0x7a2b3a,14,3);
+  if(e.dead){
+   p.shelfKills++;
+   SAVE.bookcase.shelfKills++;
+  }
+ }
+ /* the saint in the band is thrown out the end gap */
+ const sc=bookcaseCoords(P.x,P.z);
+ if(Math.abs(sc.a-mid)<=half&&
+  Math.abs(sc.l)<=BOOKCASE_HALF_LEN){
+  const endSign=sc.l>=0?1:-1;
+  if(p.axis==='z')
+   P.x=endSign*(BOOKCASE_HALF_LEN+.45);
+  else
+   P.z=endSign*(BOOKCASE_HALF_LEN+.45);
+  bookcaseBanner={
+   text:'THROWN OUT THE END GAP',t:.8};
+ }
+ beep(160,.18,'square');
+ const bx=p.axis==='z'?0:mid;
+ const bz=p.axis==='z'?mid:0;
+ burst(bx,1.2,bz,gold?0xffd166:0x8d99ae,18,3.4);
+ p.setPinches++;
+ if(hits>0)p.setHitPinches++;
+ if(p.setPinches>=BOOKCASE_SET_SIZE){
+  p.sets++;
+  SAVE.bookcase.sets++;
+  const perfectSet=
+   p.setHitPinches===BOOKCASE_SET_SIZE;
+  if(perfectSet){
+   SAVE.bookcase.perfectSets++;
+   essence+=2;
+   life=Math.min(maxLife,life+1);
+  }
+  addScore(perfectSet?550:250);
+  bookcaseBanner={
+   text:perfectSet?'PERFECT SET SHELVED'
+    :'SET OF VOLUMES SHELVED',t:1.4};
+  p.setPinches=0;
+  p.setHitPinches=0;
+ }else if(hits>=2){
+  bookcaseBanner={
+   text:'PINCHED x'+hits,t:.8};
+ }
+ return hits;
+}
+function bookcaseSweep(dt){
+ const p=bookcasePair;
+ const gold=bookcaseGolden();
+ const dmg=gold?BOOKCASE_GOLD_SWEEP_DMG
+  :BOOKCASE_SWEEP_DMG;
+ for(const e of[...enemies]){
+  if(e.dead)continue;
+  e.bookcaseCd=Math.max(0,(e.bookcaseCd||0)-dt);
+  const c=bookcaseCoords(e.x,e.z);
+  if(Math.abs(c.l)>BOOKCASE_HALF_LEN)continue;
+  for(const shelf of p.shelves){
+   if(Math.abs(c.a-shelf.pos)>BOOKCASE_THICK)
+    continue;
+   if(e.bookcaseCd>0)break;
+   e.bookcaseCd=.85;
+   p.sweepHits++;
+   SAVE.bookcase.sweepHits++;
+   const kx=p.axis==='z'?0:shelf.dir*3.2;
+   const kz=p.axis==='z'?shelf.dir*3.2:0;
+   damageEnemy(e,dmg,kx,kz);
+   burst(e.x,.9,e.z,gold?0xffd166:0x6a4a1e,10,2.6);
+   if(e.dead){
+    p.shelfKills++;
+    SAVE.bookcase.shelfKills++;
+   }
+   break;
+  }
+ }
+ /* shelves are solid to the saint, never harmful */
+ const sc=bookcaseCoords(P.x,P.z);
+ if(Math.abs(sc.l)<=BOOKCASE_HALF_LEN){
+  for(const shelf of p.shelves){
+   const off=sc.a-shelf.pos;
+   if(Math.abs(off)<BOOKCASE_THICK){
+    const side=off>=0?1:-1;
+    const pushed=shelf.pos+side*BOOKCASE_THICK;
+    if(p.axis==='z')P.z=pushed;
+    else P.x=pushed;
+   }
+  }
+ }
+}
+function bookcaseUpdate(dt){
+ if(bookcaseBanner&&(bookcaseBanner.t-=dt)<=0)
+  bookcaseBanner=null;
+ if(!bookcaseRoom||room!==bookcaseRoom||
+  !bookcasePair||state!=='play')return;
+ const p=bookcasePair;
+ p.elapsed+=dt;
+ p.drainWarnT=Math.max(0,p.drainWarnT-dt);
+ p.flashT=Math.max(0,p.flashT-dt);
+ p.burstT=Math.max(0,p.burstT-dt);
+ /* foes crowding the crank drain the charge */
+ let drainer=null;
+ for(const e of enemies){
+  if(e.dead)continue;
+  if(Math.hypot(e.x-p.crankX,e.z-p.crankZ)<
+   BOOKCASE_CRANK_R){
+   drainer=e;break;
+  }
+ }
+ if(drainer){
+  p.perfect=false;
+  p.charge=Math.max(0,p.charge-.3*dt);
+  p.drainT+=dt;
+  if(p.drainT>=1){
+   p.drainT-=1;
+   SAVE.bookcase.drains++;
+   if(p.drainWarnT<=0){
+    p.drainWarnT=2.4;
+    bookcaseBanner={
+     text:'THE CRANK IS DRAINED',t:1};
+   }
+  }
+ }else p.drainT=Math.max(0,p.drainT-dt*1.5);
+ /* the reading nook banks time and charges rails */
+ if(Math.hypot(P.x-p.nookX,P.z-p.nookZ)<
+  BOOKCASE_NOOK_R){
+  p.charge=Math.min(1,
+   p.charge+BOOKCASE_NOOK_CHARGE*dt);
+  p.nookT+=dt;
+  if(p.nookT>=2.5){
+   p.nookT-=2.5;
+   comboT=Math.min(comboDuration()+3,comboT+1);
+   addScore(35);
+   bookcaseBanner={
+    text:'READING NOOK BANKED +1s',t:.8};
+  }
+ }else p.nookT=Math.max(0,p.nookT-dt*.5);
+ p.charge=Math.max(0,
+  p.charge-BOOKCASE_CHARGE_DECAY*dt);
+ /* spilled books halt both shelves */
+ if(p.haltT>0){
+  p.haltT-=dt;
+  return;
+ }
+ const speed=bookcaseSpeed();
+ const before=p.shelves.map(s=>s.pos);
+ for(const shelf of p.shelves){
+  shelf.pos+=shelf.dir*speed*dt;
+  if(shelf.pos>BOOKCASE_BOUND){
+   shelf.pos=BOOKCASE_BOUND;
+   shelf.dir=-1;
+  }else if(shelf.pos<-BOOKCASE_BOUND){
+   shelf.pos=-BOOKCASE_BOUND;
+   shelf.dir=1;
+  }
+ }
+ bookcaseSweep(dt);
+ /* the shelves crossing is the pinch */
+ const gapBefore=before[0]-before[1];
+ const gapAfter=p.shelves[0].pos-p.shelves[1].pos;
+ if(gapBefore!==0&&gapAfter!==0&&
+  Math.sign(gapBefore)!==Math.sign(gapAfter)){
+  const mid=(p.shelves[0].pos+p.shelves[1].pos)/2;
+  bookcasePinch(mid);
+ }
+}
+function bookcaseOnRoomClear(){
+ if(!bookcaseRoom||room!==bookcaseRoom||
+  !bookcasePair||bookcaseClearPaid)return;
+ bookcaseClearPaid=true;
+ const p=bookcasePair;
+ const perfect=p.perfect;
+ const rose=2+Math.floor(p.pinchHits/2)+
+  p.sets+(perfect?2:0);
+ const time=1+Math.floor(p.kills/3)+
+  (perfect?1:0);
+ const points=200+p.sweepHits*45+p.pinchHits*90+
+  p.sets*220+p.shelfKills*120+(perfect?260:0);
+ essence+=rose;
+ life=Math.min(maxLife,life+time);
+ addScore(points);
+ SAVE.bookcase.clears++;
+ if(perfect)SAVE.bookcase.perfect++;
+ if(p.pinchHits>SAVE.bookcase.bestPinchHits)
+  SAVE.bookcase.bestPinchHits=p.pinchHits;
+ bookcaseBanner={
+  text:(perfect?'PERFECT LIBRARY':'LIBRARY PAID')+
+  ' +'+rose+' ROSE +'+time+'s',t:1.8};
+ burst(0,2.2,0,perfect?0xffd166:0x8d99ae,30,3.8);
+ save();
+}
+function bookcaseDrawShelf(shelf,index){
+ const p=bookcasePair;
+ const gold=bookcaseGolden();
+ const alongZ=p.axis==='z';
+ const frame=gold?0x8a6a2a:0x5a3a22;
+ const place=(l,y,a,sx,sy,sz,hex,alpha)=>{
+  if(alongZ)box(l,y,a,sx,sy,sz,hex,0,0,alpha);
+  else box(a,y,l,sz,sy,sx,hex,0,0,alpha);
+ };
+ /* carcass: top, bottom, ends and back */
+ place(0,2.55,shelf.pos,5.9,.3,.62,frame,1);
+ place(0,.28,shelf.pos,5.9,.34,.62,frame,1);
+ place(-2.85,1.42,shelf.pos,.3,2.6,.62,frame,1);
+ place(2.85,1.42,shelf.pos,.3,2.6,.62,frame,1);
+ place(0,1.42,shelf.pos,5.7,2.3,.16,
+  gold?0x6a5222:0x3a2a1a,1);
+ for(const shelfY of[1.02,1.78])
+  place(0,shelfY,shelf.pos,5.7,.14,.55,frame,1);
+ /* three rows of book spines, seeded by bay */
+ for(let row=0;row<3;row++){
+  const baseY=.62+row*.76;
+  for(let i=0;i<18;i++){
+   const l=-2.55+i*.3;
+   const seed=(i*7+row*13+index*29)%11;
+   if(seed===0)continue;
+   const h=.52+(seed%3)*.07;
+   const hex=gold&&seed%4===0?0xffd166
+    :BOOKCASE_SPINES[seed%BOOKCASE_SPINES.length];
+   place(l,baseY+h/2-.18,
+    shelf.pos+(index===0?.22:-.22),
+    .22,h,.2,hex,.95);
+  }
+ }
+ /* cornice pips show the direction of travel */
+ for(let i=0;i<5;i++){
+  const l=-1.6+i*.8;
+  sph(alongZ?l:shelf.pos,2.85,
+   alongZ?shelf.pos:l,.1,
+   gold?0xffd166:0xd8b36a,1,.9);
+ }
+}
+function bookcaseDraw(){
+ if(room!==bookcaseRoom||!bookcasePair)return;
+ const p=bookcasePair;
+ const gold=bookcaseGolden();
+ const alongZ=p.axis==='z';
+ /* floor rails the shelves run on */
+ for(const l of[-2.5,0,2.5])
+  for(let i=0;i<14;i++){
+   const a=-3.9+i*.6;
+   box(alongZ?l:a,.06,alongZ?a:l,
+    alongZ?.3:.5,.08,alongZ?.5:.3,
+    0x4a4458,0,0,.8);
+  }
+ /* the pinch band flashes as the shelves close */
+ const gap=Math.abs(p.shelves[0].pos-
+  p.shelves[1].pos);
+ const closing=p.shelves[0].dir!==p.shelves[1].dir;
+ if(closing&&gap<3.4&&p.haltT<=0){
+  const mid=(p.shelves[0].pos+p.shelves[1].pos)/2;
+  const pulse=.5+.5*Math.sin(p.elapsed*10);
+  const half=bookcaseGolden()
+   ?BOOKCASE_GOLD_PINCH_HALF:BOOKCASE_PINCH_HALF;
+  for(let i=0;i<9;i++){
+   const l=-2.6+i*.65;
+   box(alongZ?l:mid,.13,alongZ?mid:l,
+    alongZ?.4:half*2,.07,alongZ?half*2:.4,
+    0xff5d5d,0,0,.25+pulse*.45);
+  }
+ }
+ if(p.flashT>0){
+  const mid=p.flashPos;
+  sph(alongZ?0:mid,1.3,alongZ?mid:0,1.1,
+   gold?0xffd166:0xffffff,1,.35);
+ }
+ bookcaseDrawShelf(p.shelves[0],0);
+ bookcaseDrawShelf(p.shelves[1],1);
+ /* set progress: four pips along the north edge */
+ for(let i=0;i<BOOKCASE_SET_SIZE;i++)
+  box(-.9+i*.6,.12,-5.15,.34,.14,.2,
+   i<p.setPinches?0x7be4c8:0x3a3348,0,0,.9);
+ /* charge pips along the south floor */
+ for(let i=0;i<10;i++){
+  const filled=p.charge>=(i+1)/10;
+  box(-1.9+i*.42,.08,5.15,.3,.07,.3,
+   filled?(gold?0xffd166:0xd8b36a):0x3a3348,
+   0,0,.75);
+ }
+ /* reading nook: lamp post and ring */
+ box(p.nookX,.55,p.nookZ,.6,1.1,.6,0x3a2a1a,0,0,1);
+ sph(p.nookX,1.3,p.nookZ,.24,
+  gold?0xffd166:0xffb36a,1,.95);
+ const ringHex=gold?0xffd166:0xffb36a;
+ for(let i=0;i<12;i++){
+  const t=i/12*Math.PI*2;
+  box(p.nookX+Math.sin(t)*BOOKCASE_NOOK_R,.07,
+   p.nookZ+Math.cos(t)*BOOKCASE_NOOK_R,
+   .26,.06,.26,ringHex,t,0,.5);
+ }
+ /* crank post */
+ box(p.crankX,.5,p.crankZ,.55,1,.55,0x4a4458,0,0,1);
+ sph(p.crankX,1.15,p.crankZ,.2,
+  p.haltT>0?0xff5d5d:0x9aa3b8,1,.9);
+ /* drainers and foes in the band get tells */
+ const mid=(p.shelves[0].pos+p.shelves[1].pos)/2;
+ for(const e of enemies){
+  if(e.dead)continue;
+  if(Math.hypot(e.x-p.crankX,e.z-p.crankZ)<
+   BOOKCASE_CRANK_R)
+   sph(e.x,1.85,e.z,.13,0xff5d5d,1,.9);
+  else if(closing&&gap<3.4){
+   const c=bookcaseCoords(e.x,e.z);
+   if(Math.abs(c.a-mid)<BOOKCASE_PINCH_HALF&&
+    Math.abs(c.l)<=BOOKCASE_HALF_LEN)
+    sph(e.x,1.85,e.z,.12,0xffd166,1,.85);
+  }
+ }
+}
+function bookcaseHud(){
+ if(!bookcaseBanner)return;
+ x.save();
+ x.textAlign='center';
+ x.font='bold 23px system-ui';
+ x.lineWidth=5;
+ x.strokeStyle='rgba(20,12,30,.86)';
+ x.fillStyle=bookcaseGolden()?'#ffe08a':'#ffeedd';
+ x.strokeText(bookcaseBanner.text,W/2,812);
+ x.fillText(bookcaseBanner.text,W/2,812);
+ x.restore();
+}
+function bookcaseSelftest(ok){
+ const old={room,state,bookcaseRoom,bookcasePair,
+  banner:bookcaseBanner,paid:bookcaseClearPaid,
+  enemies,Px:P.x,Pz:P.z,combo,comboT,essence,life,
+  maxLife,score,save:SAVE.bookcase,V,parts};
+ try{
+  SAVE.bookcase={sweepHits:0,pinches:0,pinchHits:0,
+   shelfKills:0,sets:0,perfectSets:0,kills:0,
+   leverPulls:0,halts:0,drains:0,bestPinchHits:0,
+   clears:0,perfect:0};
+  parts=[];
+  const r={kind:'fight',gx:2,gy:1,cleared:false};
+  room=r;state='play';combo=0;comboT=2;essence=0;
+  life=5;maxLife=10;score=0;enemies=[];
+  P.x=0;P.z=0;
+  bookcaseRoomSetup(r);
+  ok('bookcase-created',!!bookcasePair&& bookcaseRoom===r&& bookcasePair.shelves.length===2);
+  ok('bookcase-banner', bookcaseBanner.text.includes('SAINT BOOKCASES'));
+  ok('bookcase-seeded-axis', bookcasePair.axis==='x');
+  bookcaseRoomSetup({kind:'shop',cleared:false});
+  ok('bookcase-shop-excluded', !bookcasePair&&bookcaseRoom===null);
+  bookcaseRoomSetup({kind:'fight',cleared:true});
+  ok('bookcase-cleared-excluded',!bookcasePair);
+  room=r;bookcaseRoomSetup(r);
+  ok('bookcase-shelves-opposed', bookcasePair.shelves[0].dir===1&& bookcasePair.shelves[1].dir===-1&& bookcasePair.shelves[0].pos< bookcasePair.shelves[1].pos);
+  const charge0=bookcasePair.charge;
+  bookcaseOnKill(null);
+  ok('bookcase-kill-charges', bookcasePair.charge>charge0+.1&& bookcasePair.kills===1&& SAVE.bookcase.kills===1);
+  const slow=bookcaseSpeed();
+  bookcasePair.charge=1;
+  ok('bookcase-charge-speeds', bookcaseSpeed()>slow+.5);
+  combo=8;
+  ok('bookcase-golden-faster', bookcaseGolden()&&bookcaseSpeed()>slow*1.5);
+  combo=0;
+  /* shelves sweep foes they touch, on a cooldown */
+  bookcaseRoomSetup(r);room=r;combo=0;
+  bookcasePair.axis='z';
+  bookcasePair.shelves[0].pos=0;
+  bookcasePair.shelves[0].dir=1;
+  bookcasePair.shelves[1].pos=3.4;
+  bookcasePair.shelves[1].dir=-1;
+  const swept={x:0,z:.2,r:.4,hp:30,maxhp:30,vx:0,
+   vz:0,dead:false,flash:0};
+  const inGap={x:4,z:.2,r:.4,hp:30,maxhp:30,vx:0,
+   vz:0,dead:false,flash:0};
+  enemies=[swept,inGap];P.x=-4.5;P.z=-4.5;
+  bookcaseUpdate(.05);
+  ok('bookcase-sweep-hits',swept.hp<29&& inGap.hp===30&&SAVE.bookcase.sweepHits===1);
+  ok('bookcase-sweep-shoves',swept.vz>0);
+  const hpAfterSweep=swept.hp;
+  bookcaseUpdate(.05);
+  ok('bookcase-sweep-cooldown', swept.hp===hpAfterSweep);
+  /* the saint is pushed by a shelf, never hurt */
+  P.x=0;P.z=bookcasePair.shelves[0].pos+.1;
+  bookcaseUpdate(.05);
+  ok('bookcase-pushes-saint', Math.abs(P.z-bookcasePair.shelves[0].pos)>= BOOKCASE_THICK-.01);
+  /* crossing shelves pinch the band between them */
+  bookcaseRoomSetup(r);room=r;combo=0;
+  bookcasePair.axis='z';
+  bookcasePair.shelves[0].pos=-.2;
+  bookcasePair.shelves[0].dir=1;
+  bookcasePair.shelves[1].pos=.2;
+  bookcasePair.shelves[1].dir=-1;
+  bookcasePair.charge=1;
+  const pinched={x:1,z:0,r:.4,hp:30,maxhp:30,vx:0,
+   vz:0,dead:false,flash:0};
+  const clear={x:1,z:3.5,r:.4,hp:30,maxhp:30,vx:0,
+   vz:0,dead:false,flash:0};
+  enemies=[pinched,clear];P.x=-4.5;P.z=-4.5;
+  bookcaseUpdate(.3);
+  ok('bookcase-crossing-pinches',pinched.hp<28&& clear.hp===30&&SAVE.bookcase.pinches===1&& SAVE.bookcase.pinchHits===1);
+  ok('bookcase-pinch-throws-to-gap', pinched.vx>0);
+  /* the saint in the band is thrown out the gap */
+  bookcasePair.shelves[0].pos=-.2;
+  bookcasePair.shelves[1].pos=.2;
+  enemies=[];P.x=-1;P.z=0;
+  bookcasePinch(0);
+  ok('bookcase-throws-saint-out', P.x<-(BOOKCASE_HALF_LEN));
+  /* golden pinches are wider and harder */
+  bookcaseRoomSetup(r);room=r;combo=8;
+  bookcasePair.axis='z';
+  const main={x:0,z:0,r:.4,hp:40,maxhp:40,vx:0,
+   vz:0,dead:false,flash:0};
+  const wide={x:0,z:1.15,r:.4,hp:40,maxhp:40,vx:0,
+   vz:0,dead:false,flash:0};
+  const outside={x:0,z:2.2,r:.4,hp:40,maxhp:40,
+   vx:0,vz:0,dead:false,flash:0};
+  enemies=[main,wide,outside];P.x=4.5;P.z=4.5;
+  bookcasePinch(0);
+  ok('bookcase-golden-pinch',main.hp<37&& wide.hp<40&&outside.hp===40);
+  combo=0;
+  /* four pinches complete a set, all hitting pays */
+  bookcaseRoomSetup(r);room=r;combo=0;
+  bookcasePair.axis='z';
+  bookcasePair.setPinches=3;
+  bookcasePair.setHitPinches=3;
+  const last={x:0,z:0,r:.4,hp:40,maxhp:40,vx:0,
+   vz:0,dead:false,flash:0};
+  enemies=[last];P.x=4.5;P.z=4.5;
+  const essSet=essence;
+  bookcasePinch(0);
+  ok('bookcase-perfect-set-pays', SAVE.bookcase.sets===1&& SAVE.bookcase.perfectSets===1&& essence>essSet);
+  /* dash reverses both shelves with a burst */
+  const dir0=bookcasePair.shelves[0].dir;
+  const dir1=bookcasePair.shelves[1].dir;
+  bookcaseOnDash();
+  ok('bookcase-dash-reverses', bookcasePair.shelves[0].dir===-dir0&& bookcasePair.shelves[1].dir===-dir1&& bookcasePair.burstT>0&& SAVE.bookcase.leverPulls===1);
+  /* shelves bounce off the far rails */
+  bookcasePair.axis='z';
+  bookcasePair.shelves[0].pos=BOOKCASE_BOUND-.01;
+  bookcasePair.shelves[0].dir=1;
+  bookcasePair.shelves[1].pos=-3;
+  bookcasePair.shelves[1].dir=1;
+  enemies=[];P.x=-4.5;P.z=-4.5;
+  bookcaseUpdate(.2);
+  ok('bookcase-bounces', bookcasePair.shelves[0].pos<=BOOKCASE_BOUND&& bookcasePair.shelves[0].dir===-1);
+  /* hurt spills the books and halts the shelves */
+  bookcasePair.charge=.8;
+  bookcaseOnHurt();
+  ok('bookcase-hurt-halts', bookcasePair.haltT===BOOKCASE_HALT_TIME&& Math.abs(bookcasePair.charge-.4)<1e-9&& !bookcasePair.perfect&& SAVE.bookcase.halts===1);
+  const posBefore=bookcasePair.shelves[0].pos;
+  bookcaseUpdate(.5);
+  ok('bookcase-halted-still', bookcasePair.shelves[0].pos===posBefore);
+  bookcaseOnDash();
+  ok('bookcase-dash-reshelves', bookcasePair.haltT===0);
+  /* the reading nook banks combo time and charge */
+  bookcaseRoomSetup(r);room=r;combo=0;comboT=2;
+  enemies=[];
+  P.x=bookcasePair.nookX;P.z=bookcasePair.nookZ;
+  for(let i=0;i<26;i++)bookcaseUpdate(.1);
+  ok('bookcase-nook-banks',comboT>2&& bookcasePair.charge>.3);
+  /* foes at the crank drain the charge */
+  bookcaseRoomSetup(r);room=r;combo=0;
+  bookcasePair.charge=.9;
+  P.x=-bookcasePair.crankX;P.z=-bookcasePair.crankZ;
+  const drainer={x:bookcasePair.crankX+.4,
+   z:bookcasePair.crankZ,r:.4,hp:30,maxhp:30,vx:0,
+   vz:0,dead:false,flash:0};
+  enemies=[drainer];
+  bookcaseUpdate(1.05);
+  ok('bookcase-drainer-drops-charge', bookcasePair.charge<.65&& !bookcasePair.perfect&& SAVE.bookcase.drains===1);
+  /* a pinch kill is counted */
+  bookcaseRoomSetup(r);room=r;combo=0;
+  room.cleared=true;
+  bookcasePair.axis='z';
+  const frail={x:0,z:0,r:.4,hp:1,maxhp:1,vx:0,
+   vz:0,dead:false,flash:0};
+  const witness={x:-4,z:4,r:.4,hp:30,maxhp:30,vx:0,
+   vz:0,dead:false,flash:0};
+  enemies=[frail,witness];P.x=4.5;P.z=4.5;
+  bookcasePinch(0);
+  ok('bookcase-pinch-kill-counted',frail.dead&& SAVE.bookcase.shelfKills===1);
+  room.cleared=false;
+  /* clear pays once, perfect only when unspoiled */
+  bookcasePair.perfect=true;
+  bookcasePair.pinchHits=6;
+  bookcasePair.sweepHits=9;
+  bookcasePair.sets=1;
+  bookcasePair.shelfKills=2;
+  bookcaseClearPaid=false;
+  const ess0=essence;
+  bookcaseOnRoomClear();
+  ok('bookcase-clear-pays',essence>ess0&& SAVE.bookcase.clears===1&& SAVE.bookcase.perfect===1&& SAVE.bookcase.bestPinchHits===6);
+  const ess1=essence;
+  bookcaseOnRoomClear();
+  ok('bookcase-clear-once',essence===ess1);
+  V=[];bookcaseDraw();
+  ok('bookcase-draw-geometry',V.length>80);
+  bookcaseHud();
+  ok('bookcase-banner-only-hud',true);
+  ok('bookcase-save-sanitized', Object.values(SAVE.bookcase).every( v=>Number.isInteger(v)&&v>=0));
+  bookcaseResetRun();
+  ok('bookcase-reset', bookcasePair===null&&bookcaseRoom===null);
+ }finally{
+  room=old.room;state=old.state;
+  bookcaseRoom=old.bookcaseRoom;
+  bookcasePair=old.bookcasePair;
+  bookcaseBanner=old.banner;
+  bookcaseClearPaid=old.paid;enemies=old.enemies;
+  P.x=old.Px;P.z=old.Pz;combo=old.combo;
+  comboT=old.comboT;essence=old.essence;
+  life=old.life;maxLife=old.maxLife;
+  score=old.score;SAVE.bookcase=old.save;
+  V=old.V;parts=old.parts;
+ }
+}
 /* SAINT VOWS: three visible altars in every uncleared fight, key and
    boss room. Stand in an altar ring to swear that vow: a real gift
    with a real price, kept until death or a new vow replaces it.
@@ -26535,7 +27227,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
-bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);myceliumRoomSetup(r);carillonRoomSetup(r);censerRoomSetup(r);lodestoneRoomSetup(r);glacierRoomSetup(r);abacusRoomSetup(r);windmillRoomSetup(r);dovecoteRoomSetup(r);sundialRoomSetup(r);anvilRoomSetup(r);greenhouseRoomSetup(r);ballistaRoomSetup(r);millstoneRoomSetup(r);derrickRoomSetup(r);portcullisRoomSetup(r);observatoryRoomSetup(r);partitionRoomSetup(r);daisRoomSetup(r);dominoRoomSetup(r);prismRoomSetup(r);pressRoomSetup(r);aqueductRoomSetup(r);billiardRoomSetup(r);knightRoomSetup(r);trebuchetRoomSetup(r);mangonelRoomSetup(r);waterwheelRoomSetup(r);
+bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);myceliumRoomSetup(r);carillonRoomSetup(r);censerRoomSetup(r);lodestoneRoomSetup(r);glacierRoomSetup(r);abacusRoomSetup(r);windmillRoomSetup(r);dovecoteRoomSetup(r);sundialRoomSetup(r);anvilRoomSetup(r);greenhouseRoomSetup(r);ballistaRoomSetup(r);millstoneRoomSetup(r);derrickRoomSetup(r);portcullisRoomSetup(r);observatoryRoomSetup(r);partitionRoomSetup(r);daisRoomSetup(r);dominoRoomSetup(r);prismRoomSetup(r);pressRoomSetup(r);aqueductRoomSetup(r);billiardRoomSetup(r);knightRoomSetup(r);trebuchetRoomSetup(r);mangonelRoomSetup(r);waterwheelRoomSetup(r);bookcaseRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -26760,7 +27452,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();myceliumResetRun();carillonResetRun();censerResetRun();lodestoneResetRun();glacierResetRun();abacusResetRun();windmillResetRun();dovecoteResetRun();sundialResetRun();anvilResetRun();greenhouseResetRun();ballistaResetRun();millstoneResetRun();derrickResetRun();portcullisResetRun();observatoryResetRun();partitionResetRun();daisResetRun();dominoResetRun();prismResetRun();pressResetRun();aqueductResetRun();billiardResetRun();knightResetRun();trebuchetResetRun();mangonelResetRun();waterwheelResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();myceliumResetRun();carillonResetRun();censerResetRun();lodestoneResetRun();glacierResetRun();abacusResetRun();windmillResetRun();dovecoteResetRun();sundialResetRun();anvilResetRun();greenhouseResetRun();ballistaResetRun();millstoneResetRun();derrickResetRun();portcullisResetRun();observatoryResetRun();partitionResetRun();daisResetRun();dominoResetRun();prismResetRun();pressResetRun();aqueductResetRun();billiardResetRun();knightResetRun();trebuchetResetRun();mangonelResetRun();waterwheelResetRun();bookcaseResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -26801,7 +27493,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();greenhouseOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();derrickOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();portcullisOnRoomClear();observatoryOnRoomClear();partitionOnRoomClear();daisOnRoomClear();dominoOnRoomClear();prismOnRoomClear();pressOnRoomClear();aqueductOnRoomClear();billiardOnRoomClear();knightOnRoomClear();trebuchetOnRoomClear();mangonelOnRoomClear();waterwheelOnRoomClear();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();greenhouseOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();derrickOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();portcullisOnRoomClear();observatoryOnRoomClear();partitionOnRoomClear();daisOnRoomClear();dominoOnRoomClear();prismOnRoomClear();pressOnRoomClear();aqueductOnRoomClear();billiardOnRoomClear();knightOnRoomClear();trebuchetOnRoomClear();mangonelOnRoomClear();waterwheelOnRoomClear();bookcaseOnRoomClear();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -26826,7 +27518,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
-if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();derrickOnRoomClear();greenhouseOnRoomClear();portcullisOnRoomClear();observatoryOnRoomClear();partitionOnRoomClear();daisOnRoomClear();dominoOnRoomClear();prismOnRoomClear();pressOnRoomClear();aqueductOnRoomClear();billiardOnRoomClear();knightOnRoomClear();trebuchetOnRoomClear();mangonelOnRoomClear();waterwheelOnRoomClear();
+if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();derrickOnRoomClear();greenhouseOnRoomClear();portcullisOnRoomClear();observatoryOnRoomClear();partitionOnRoomClear();daisOnRoomClear();dominoOnRoomClear();prismOnRoomClear();pressOnRoomClear();aqueductOnRoomClear();billiardOnRoomClear();knightOnRoomClear();trebuchetOnRoomClear();mangonelOnRoomClear();waterwheelOnRoomClear();bookcaseOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -26852,7 +27544,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);myceliumOnKill(e);carillonOnKill(e);censerOnKill(e);lodestoneOnKill(e);glacierOnKill(e);abacusOnKill(e);windmillOnKill(e);dovecoteOnKill(e);sundialOnKill(e);anvilOnKill(e);greenhouseOnKill(e);ballistaOnKill(e);millstoneOnKill(e);derrickOnKill(e);portcullisOnKill(e);observatoryOnKill(e);partitionOnKill(e);daisOnKill(e);dominoOnKill(e);prismOnKill(e);pressOnKill(e);aqueductOnKill(e);billiardOnKill(e);knightOnKill(e);trebuchetOnKill(e);mangonelOnKill(e);waterwheelOnKill(e);
+augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);myceliumOnKill(e);carillonOnKill(e);censerOnKill(e);lodestoneOnKill(e);glacierOnKill(e);abacusOnKill(e);windmillOnKill(e);dovecoteOnKill(e);sundialOnKill(e);anvilOnKill(e);greenhouseOnKill(e);ballistaOnKill(e);millstoneOnKill(e);derrickOnKill(e);portcullisOnKill(e);observatoryOnKill(e);partitionOnKill(e);daisOnKill(e);dominoOnKill(e);prismOnKill(e);pressOnKill(e);aqueductOnKill(e);billiardOnKill(e);knightOnKill(e);trebuchetOnKill(e);mangonelOnKill(e);waterwheelOnKill(e);bookcaseOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -26996,7 +27688,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();myceliumOnDash();carillonOnDash();censerOnDash();lodestoneOnDash();glacierOnDash();abacusOnDash();windmillOnDash();dovecoteOnDash();sundialOnDash();anvilOnDash();greenhouseOnDash();ballistaOnDash();millstoneOnDash();derrickOnDash();portcullisOnDash();observatoryOnDash();partitionOnDash();daisOnDash();dominoOnDash();prismOnDash();pressOnDash();aqueductOnDash();billiardOnDash();knightOnDash();trebuchetOnDash();mangonelOnDash();waterwheelOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();myceliumOnDash();carillonOnDash();censerOnDash();lodestoneOnDash();glacierOnDash();abacusOnDash();windmillOnDash();dovecoteOnDash();sundialOnDash();anvilOnDash();greenhouseOnDash();ballistaOnDash();millstoneOnDash();derrickOnDash();portcullisOnDash();observatoryOnDash();partitionOnDash();daisOnDash();dominoOnDash();prismOnDash();pressOnDash();aqueductOnDash();billiardOnDash();knightOnDash();trebuchetOnDash();mangonelOnDash();waterwheelOnDash();bookcaseOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -27024,7 +27716,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();myceliumOnHurt();carillonOnHurt();censerOnHurt();lodestoneOnHurt();glacierOnHurt();abacusOnHurt();windmillOnHurt();dovecoteOnHurt();sundialOnHurt();anvilOnHurt();greenhouseOnHurt();ballistaOnHurt();millstoneOnHurt();derrickOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;portcullisOnHurt();observatoryOnHurt();partitionOnHurt();daisOnHurt();dominoOnHurt();prismOnHurt();pressOnHurt();aqueductOnHurt();billiardOnHurt();knightOnHurt();trebuchetOnHurt();mangonelOnHurt();waterwheelOnHurt();
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();myceliumOnHurt();carillonOnHurt();censerOnHurt();lodestoneOnHurt();glacierOnHurt();abacusOnHurt();windmillOnHurt();dovecoteOnHurt();sundialOnHurt();anvilOnHurt();greenhouseOnHurt();ballistaOnHurt();millstoneOnHurt();derrickOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;portcullisOnHurt();observatoryOnHurt();partitionOnHurt();daisOnHurt();dominoOnHurt();prismOnHurt();pressOnHurt();aqueductOnHurt();billiardOnHurt();knightOnHurt();trebuchetOnHurt();mangonelOnHurt();waterwheelOnHurt();bookcaseOnHurt();
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -27037,7 +27729,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
-districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);myceliumUpdate(dt);carillonUpdate(dt);censerUpdate(dt);lodestoneUpdate(dt);glacierUpdate(dt);abacusUpdate(dt);windmillUpdate(dt);dovecoteUpdate(dt);sundialUpdate(dt);anvilUpdate(dt);greenhouseUpdate(dt);ballistaUpdate(dt);millstoneUpdate(dt);derrickUpdate(dt);portcullisUpdate(dt);observatoryUpdate(dt);partitionUpdate(dt);daisUpdate(dt);dominoUpdate(dt);prismUpdate(dt);pressUpdate(dt);aqueductUpdate(dt);billiardUpdate(dt);knightUpdate(dt);trebuchetUpdate(dt);mangonelUpdate(dt);waterwheelUpdate(dt);
+districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);myceliumUpdate(dt);carillonUpdate(dt);censerUpdate(dt);lodestoneUpdate(dt);glacierUpdate(dt);abacusUpdate(dt);windmillUpdate(dt);dovecoteUpdate(dt);sundialUpdate(dt);anvilUpdate(dt);greenhouseUpdate(dt);ballistaUpdate(dt);millstoneUpdate(dt);derrickUpdate(dt);portcullisUpdate(dt);observatoryUpdate(dt);partitionUpdate(dt);daisUpdate(dt);dominoUpdate(dt);prismUpdate(dt);pressUpdate(dt);aqueductUpdate(dt);billiardUpdate(dt);knightUpdate(dt);trebuchetUpdate(dt);mangonelUpdate(dt);waterwheelUpdate(dt);bookcaseUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -27973,7 +28665,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
-aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();myceliumDraw();carillonDraw();censerDraw();lodestoneDraw();glacierDraw();abacusDraw();windmillDraw();dovecoteDraw();sundialDraw();anvilDraw();greenhouseDraw();ballistaDraw();millstoneDraw();derrickDraw();portcullisDraw();observatoryDraw();partitionDraw();daisDraw();dominoDraw();prismDraw();pressDraw();aqueductDraw();billiardDraw();knightDraw();trebuchetDraw();mangonelDraw();waterwheelDraw();
+aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();myceliumDraw();carillonDraw();censerDraw();lodestoneDraw();glacierDraw();abacusDraw();windmillDraw();dovecoteDraw();sundialDraw();anvilDraw();greenhouseDraw();ballistaDraw();millstoneDraw();derrickDraw();portcullisDraw();observatoryDraw();partitionDraw();daisDraw();dominoDraw();prismDraw();pressDraw();aqueductDraw();billiardDraw();knightDraw();trebuchetDraw();mangonelDraw();waterwheelDraw();bookcaseDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -28480,7 +29172,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();myceliumHud();carillonHud();censerHud();lodestoneHud();glacierHud();abacusHud();windmillHud();dovecoteHud();sundialHud();anvilHud();greenhouseHud();ballistaHud();millstoneHud();derrickHud();}bloomHud();portcullisHud();observatoryHud();partitionHud();daisHud();dominoHud();prismHud();pressHud();aqueductHud();billiardHud();knightHud();trebuchetHud();mangonelHud();waterwheelHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();myceliumHud();carillonHud();censerHud();lodestoneHud();glacierHud();abacusHud();windmillHud();dovecoteHud();sundialHud();anvilHud();greenhouseHud();ballistaHud();millstoneHud();derrickHud();}bloomHud();portcullisHud();observatoryHud();partitionHud();daisHud();dominoHud();prismHud();pressHud();aqueductHud();billiardHud();knightHud();trebuchetHud();mangonelHud();waterwheelHud();bookcaseHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -29443,7 +30135,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   tideSelftest(ok);
   marionetteSelftest(ok);
   beaconSelftest(ok);myceliumSelftest(ok);
-carillonSelftest(ok);censerSelftest(ok);lodestoneSelftest(ok);glacierSelftest(ok);abacusSelftest(ok);windmillSelftest(ok);dovecoteSelftest(ok);sundialSelftest(ok);anvilSelftest(ok);greenhouseSelftest(ok);ballistaSelftest(ok);millstoneSelftest(ok);derrickSelftest(ok);portcullisSelftest(ok);observatorySelftest(ok);partitionSelftest(ok);daisSelftest(ok);dominoSelftest(ok);prismSelftest(ok);pressSelftest(ok);aqueductSelftest(ok);billiardSelftest(ok);knightSelftest(ok);trebuchetSelftest(ok);mangonelSelftest(ok);waterwheelSelftest(ok);
+carillonSelftest(ok);censerSelftest(ok);lodestoneSelftest(ok);glacierSelftest(ok);abacusSelftest(ok);windmillSelftest(ok);dovecoteSelftest(ok);sundialSelftest(ok);anvilSelftest(ok);greenhouseSelftest(ok);ballistaSelftest(ok);millstoneSelftest(ok);derrickSelftest(ok);portcullisSelftest(ok);observatorySelftest(ok);partitionSelftest(ok);daisSelftest(ok);dominoSelftest(ok);prismSelftest(ok);pressSelftest(ok);aqueductSelftest(ok);billiardSelftest(ok);knightSelftest(ok);trebuchetSelftest(ok);mangonelSelftest(ok);waterwheelSelftest(ok);bookcaseSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
