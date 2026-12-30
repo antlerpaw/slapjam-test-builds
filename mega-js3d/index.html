@@ -956,9 +956,210 @@ const BESTIARY=[
 const FOE_TABLES=[['lancer','bell'],['lancer','bell','moth','mason'],
  ['moth','mason','oracle','hound'],['lancer','bell','moth','mason','oracle','hound']];
 function foeTable(lv){return FOE_TABLES[lv<3?0:lv<6?1:lv<9?2:3]}
+/* PACK FORMATIONS + SUPPORT CAST
+   Support foes make ordinary rooms read like small tactical encounters. Packs
+   use stable room-seeded roles, visible links, and a short counterplay hint.
+   Their skills are interruptible by damage and share existing slash/projectile
+   rules, so every new behavior stays inside the game's established combat loop. */
+const PACK_FORMATIONS=[
+ {id:'wedge',name:'WEDGE',points:[[0,-2.7],[-1.6,-1.3],[1.6,-1.3],[-2.5,.8],[0,.9],[2.5,.8]]},
+ {id:'ring',name:'RING',points:[[0,-2.5],[2,-1.4],[2,1],[-2,1],[-2,-1.4],[0,2.4]]},
+ {id:'column',name:'COLUMN',points:[[0,-3.3],[0,-1.9],[0,-.5],[0,.9],[0,2.3],[0,3.6]]},
+ {id:'cross',name:'CROSS',points:[[0,-3],[0,-1.2],[-2,0],[2,0],[0,1.3],[0,3]]},
+ {id:'flank',name:'FLANK',points:[[-2.8,-2.5],[2.8,-2.5],[-2.8,-.6],[2.8,-.6],[-2.8,1.5],[2.8,1.5]]},
+ {id:'pincer',name:'PINCER',points:[[-2.7,-2.7],[2.7,-2.7],[-1.6,-1.2],[1.6,-1.2],[-.8,.7],[.8,.7]]},
+ {id:'orbit',name:'ORBIT',points:[[0,-3],[2.3,-1.8],[2.8,.8],[0,2.8],[-2.8,.8],[-2.3,-1.8]]},
+ {id:'guard',name:'GUARD',points:[[0,-3.1],[-2,-1.8],[2,-1.8],[-2,1],[2,1],[0,3.2]]}
+];
+const SUPPORT_DEFS={
+ summoner:{id:'summoner',name:'ASH SUMMONER',color:0xc68aff,hp:5,r:.5,
+  hint:'Stop the chant: a hit interrupts it. Then pressure the summoner before another wisp arrives.',
+  counter:'INTERRUPT THE CHANT',range:6.5,period:4.8},
+ healer:{id:'healer',name:'ROSE HEALER',color:0xff8fb9,hp:5,r:.48,
+  hint:'Rush the healer or interrupt its pulse. Wounded allies glow while the heal is charging.',
+  counter:'INTERRUPT THE HEAL',range:6,period:4.4},
+ shielder:{id:'shielder',name:'IRON SHIELDER',color:0x7dd9e8,hp:7,r:.58,
+  hint:'Break the shield bearer first, or attack guarded foes during its recovery window.',
+  counter:'BREAK THE SHIELD',range:5.2,period:5.1}
+};
+function packFor(r){return PACK_FORMATIONS[((r.gx*7+r.gy*11+(r.layout||0)+level*3)%PACK_FORMATIONS.length+PACK_FORMATIONS.length)%PACK_FORMATIONS.length]}
+function supportFor(r,index){
+ const pool=level<3?['summoner','shielder']:level<6?['summoner','healer','shielder']:['summoner','healer','shielder'];
+ return pool[(r.gx*3+r.gy*5+level+index)%pool.length];
+}
+function supportHint(e){const d=SUPPORT_DEFS[e.support];return d?d.counter:''}
+function packAssign(r,foes){
+ const formation=packFor(r);r.packId=formation.id;r.packName=formation.name;
+ const supports=foes.filter(e=>e.support),leader=foes.find(e=>!e.support&&!e.boss)||foes[0];
+ foes.forEach((e,i)=>{e.maxhp=e.maxhp||e.hp;e.packId=formation.id;e.packIndex=i;e.packCount=foes.length;
+  if(leader)e.packLeader=leader;
+  e.supportLink=!!e.support;
+  if(e.support){e.supportClock=e.supportClock||1.1+i*.23;e.supportTell=0;e.supportCooldown=SUPPORT_DEFS[e.support].period;
+   e.supportTarget=supports.length?leader:null;}
+ });
+ return formation;
+}
+function makeSupport(id,x,z,mul){
+ const d=SUPPORT_DEFS[id];return {kind:'support',support:id,x,z,r:d.r,hp:Math.ceil(d.hp*mul),maxhp:Math.ceil(d.hp*mul),
+  vx:0,vz:0,ph:rnd()*6,cd:1.4,flash:0,wind:0,action:0,side:rnd()<.5?-1:1,alive:true,
+  supportClock:1.1+rnd()*.6,supportCooldown:d.period,supportTell:0,shieldT:0};
+}
+function supportGuarded(e){return !e.dead&&e.guardedBy&&e.guardedBy.shieldT>0}
+function packShielded(roomNow){
+ const wards=enemies.filter(e=>e.support==='shielder'&&!e.dead&&e.shieldT>0);
+ if(!wards.length)return;
+ for(const e of enemies)if(e!==wards[0]&&!e.dead&&Math.hypot(e.x-wards[0].x,e.z-wards[0].z)<3.3)e.guardedBy=wards[0];
+}
+function supportInterrupt(e){
+ if(!e||!e.support||e.dead)return false;
+ e.supportTell=0;e.supportClock=Math.max(e.supportClock,.8);e.supportCooldown=Math.max(e.supportCooldown,1.4);
+ burst(e.x,1.25,e.z,SUPPORT_DEFS[e.support].color,14,2.8);
+ toast={kind:'bolt',t:1.1,label:e.support==='summoner'?'CHANT BROKEN':e.support==='healer'?'HEAL BROKEN':'WARD BROKEN'};
+ return true;
+}
+function supportAct(e,dt,dx,dz,d){
+ const def=SUPPORT_DEFS[e.support];if(!def)return;
+ supportRoundState(e,dt);e.supportClock-=dt;e.supportCooldown-=dt;
+ const ux=dx/d,uz=dz/d;
+ /* Keep the support readable: it backs away while allies screen it. */
+ const desired=e.support==='shielder'?2.8:4.1;
+ const forward=d>desired?1:-.65;
+ e.vx=lerp(e.vx,ux*forward*1.15-uz*e.side*.5,Math.min(1,dt*2.6));
+ e.vz=lerp(e.vz,uz*forward*1.15+ux*e.side*.5,Math.min(1,dt*2.6));
+ if(e.supportTell>0){e.supportTell-=dt;e.vx*=.55;e.vz*=.55;
+  if(e.supportTell<=0){
+   if(e.support==='summoner')packSpawnWisp(e);
+   else if(e.support==='healer')packHeal(e);
+   else packWard(e);
+   e.supportCooldown=def.period;beep(e.support==='healer'?880:e.support==='summoner'?330:500,.18,'triangle');
+  }
+ }else if(supportCanCast(e,d)){e.supportTell=supportCastDuration(e);beep(e.support==='summoner'?390:710,.11,'sine')}
+}
+function formationOffset(r,index){const f=packFor(r),p=f.points[index%f.points.length];return p||[0,-2]}
+function packMembers(id){return enemies.filter(e=>!e.dead&&e.packId===id)}
+function packAnchor(e){const m=packMembers(e.packId).filter(a=>!a.support&&!a.boss);if(!m.length)return{x:e.x,z:e.z};return{x:m.reduce((n,a)=>n+a.x,0)/m.length,z:m.reduce((n,a)=>n+a.z,0)/m.length}}
+function packThreat(e){const m=packMembers(e.packId),support=m.find(a=>a.support&&!a.dead);return{members:m,support,alive:m.filter(a=>!a.dead).length,pressure:clamp(m.length/6,0,1)}}
+function packTactics(e,dt){
+ if(!e.packId||e.support||e.boss||e.elite||e.dead)return;
+ const plan=packThreat(e);if(plan.alive<2)return;
+ const anchor=packAnchor(e),dx=anchor.x-e.x,dz=anchor.z-e.z,dist=Math.hypot(dx,dz)||1;
+ const rear=(e.packIndex||0)%3===0,desired=rear?2.25:3.45;
+ if(dist>desired){const pull=clamp((dist-desired)*.22,0,.5);e.vx+=dx/dist*pull*dt*8;e.vz+=dz/dist*pull*dt*8}
+ if(plan.support&&Math.hypot(e.x-plan.support.x,e.z-plan.support.z)>5.4){const sx=plan.support.x-e.x,sz=plan.support.z-e.z,sl=Math.hypot(sx,sz)||1;e.vx+=sx/sl*.3*dt;e.vz+=sz/sl*.3*dt}
+}
+function packMarker(e){
+ if(!e.packId||e.support||e.boss)return;const s=packThreat(e).support;if(!s||Math.hypot(e.x-s.x,e.z-s.z)>3.8)return;
+ tube([e.x,.16,e.z],[s.x,.16,s.z],.018,.018,s.support==='shielder'?0x7dd9e8:s.support==='healer'?0xff8fb9:0xc68aff,s.shieldT>0?.68:.32,5);
+}
+function supportHud(){
+ const e=enemies.find(a=>a.support&&!a.dead);if(!e)return;const d=SUPPORT_DEFS[e.support],casting=e.supportTell>0;
+ x.fillStyle='rgba(19,9,34,.88)';x.beginPath();x.roundRect(165,292,390,66,14);x.fill();x.strokeStyle=casting?'#ffd166':d.color;x.lineWidth=2;x.stroke();
+ x.textAlign='center';x.fillStyle=d.color;x.font='900 17px system-ui,sans-serif';x.fillText(d.name+' · '+d.counter,360,317);
+ x.fillStyle='#fff';x.font='700 13px system-ui,sans-serif';x.fillText(casting?'HIT NOW · CAST INTERRUPTS':d.hint,360,341,360);
+ if(casting){x.fillStyle='rgba(255,255,255,.22)';x.fillRect(205,348,310,4);x.fillStyle='#ffd166';x.fillRect(205,348,310*clamp(e.supportTell/(e.support==='shielder'?.95:1.05),0,1),4)}
+}
+function supportStateText(e){if(!e.support)return '';if(e.dead)return 'DEFEATED';if(e.supportTell>0)return 'CASTING';if(e.support==='shielder'&&e.shieldT>0)return 'WARD ACTIVE';return 'PRESSURE THE SUPPORT'}
+function supportCounterFor(e){if(!e||!e.support)return '';return e.support==='summoner'?'interrupt the chant; summoned wisps count toward its pack':e.support==='healer'?'interrupt the pulse; wounded allies glow before health returns':'break the bearer first; guarded allies take half damage'}
+function packLayoutValid(f){return !!f&&f.points.length>=4&&new Set(f.points.map(p=>p.join(','))).size===f.points.length&&f.points.every(p=>Number.isFinite(p[0])&&Number.isFinite(p[1])&&Math.abs(p[0])<4&&Math.abs(p[1])<4.5)}
+function supportSpawnCount(r,n){return !r||r.kind!=='fight'||level<2||n<1?0:level>=6&&n>=4?2:1}
+function packReward(e){if(!e.support)return;const bonus=e.support==='healer'?4:3;essence+=bonus;addScore(90+bonus*10);toast={kind:'rose',t:1.55,label:SUPPORT_DEFS[e.support].name+' DOWN +rose'}}
+function packSpawnWisp(e){
+ if(packMembers(e.packId).filter(a=>a.wisp&&!a.dead).length>=2)return null;
+ const a=Math.atan2(P.x-e.x,P.z-e.z),offset=(rnd()-.5)*.9,hp=2+Math.floor(level*.25);
+ const w={x:e.x+Math.sin(a+offset)*.9,z:e.z+Math.cos(a+offset)*.9,r:.34,hp,maxhp:hp,vx:0,vz:0,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0,packId:e.packId,packIndex:packMembers(e.packId).length,summoned:true};enemies.push(w);return w;
+}
+function packHeal(e){const target=packMembers(e.packId).filter(a=>a!==e&&!a.dead&&a.hp<a.maxhp).sort((a,b)=>a.hp/a.maxhp-b.hp/b.maxhp)[0];if(!target)return false;target.hp=Math.min(target.maxhp,target.hp+2);target.healGlow=.8;burst(target.x,1.15,target.z,SUPPORT_DEFS.healer.color,18,2.6);return true}
+function packWard(e){e.shieldT=2.7;for(const a of packMembers(e.packId))if(a!==e&&!a.dead&&Math.hypot(a.x-e.x,a.z-e.z)<3.3){a.guardedBy=e;a.wardGlow=.8}burst(e.x,.4,e.z,SUPPORT_DEFS.shielder.color,20,3.1)}
+function packSpawnHint(r){const e=enemies.find(a=>a.support&&!a.dead);if(!e)return '';const f=PACK_FORMATIONS.find(a=>a.id===r.packId)||packFor(r);return f.name+' PACK · '+SUPPORT_DEFS[e.support].counter}
+function packLeader(e){
+ if(e.packLeader&&!e.packLeader.dead)return e.packLeader;
+ const leader=packMembers(e.packId).filter(a=>!a.support&&!a.boss).sort((a,b)=>a.hp-b.hp)[0]||e;
+ for(const ally of packMembers(e.packId))ally.packLeader=leader;
+ return leader;
+}
+function packRally(e){
+ if(!e.packId)return;
+ const leader=packLeader(e);
+ for(const ally of packMembers(e.packId)){
+  ally.packLeader=leader;
+  if(ally.support&&ally.supportTell>0)ally.supportTell=Math.max(.35,ally.supportTell);
+ }
+}
+function packSlot(e){
+ const def=PACK_FORMATIONS.find(a=>a.id===e.packId)||PACK_FORMATIONS[0];
+ return def.points[(e.packIndex||0)%def.points.length];
+}
+function packBearing(e){return Math.atan2(P.x-e.x,P.z-e.z)}
+function packFormationWorld(e){
+ const slot=packSlot(e),a=packBearing(e),c=Math.cos(a),s=Math.sin(a);
+ return {x:e.packLeader.x+slot[0]*c+slot[1]*s,z:e.packLeader.z-slot[0]*s+slot[1]*c};
+}
+function packSpacing(e){
+ const members=packMembers(e.packId).filter(a=>a!==e&&!a.support);
+ let x=0,z=0,n=0;
+ for(const a of members){const d=Math.hypot(a.x-e.x,a.z-e.z);if(d<3.4&&d>.01){x+=(e.x-a.x)/d;z+=(e.z-a.z)/d;n++}}
+ return n?{x:x/n,z:z/n}:null;
+}
+function packOrder(e){
+ if(e.support)return 'SUPPORT';
+ const i=(e.packIndex||0)%4;
+ return i===0?'POINT':i===1?'LEFT FLANK':i===2?'RIGHT FLANK':'REAR GUARD';
+}
+function packStatus(e){
+ const plan=packThreat(e);
+ return {id:e.packId,order:packOrder(e),count:plan.alive,
+  support:plan.support?plan.support.support:null,guarded:supportGuarded(e),pressure:plan.pressure};
+}
+function packHudLine(e){
+ const p=packStatus(e),s=p.support;
+ return p.id.toUpperCase()+' · '+p.order+(s?' · '+SUPPORT_DEFS[s].counter:'');
+}
+function supportRange(e){const d=SUPPORT_DEFS[e.support];return d?d.range:0}
+function supportCastDuration(e){return e.support==='shielder'?.95:1.05}
+function supportVulnerable(e){return !!e.support&&(e.recoveryT||0)>0||!!e.support&&e.supportTell>0}
+function supportThreatScore(e){
+ if(!e.support)return 0;
+ return e.support==='summoner'?3.2:e.support==='healer'?2.7:2.3;
+}
+function nearestSupport(x,z){
+ return enemies.filter(e=>e.support&&!e.dead).sort((a,b)=>
+  Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z))[0]||null;
+}
+function focusSupportTarget(e){
+ const s=nearestSupport(e.x,e.z);
+ return s&&Math.hypot(s.x-e.x,s.z-e.z)<supportRange(s)?s:null;
+}
+function packCombatReadout(){
+ const s=enemies.find(e=>e.support&&!e.dead);
+ if(!s)return null;
+ return {formation:room.packName||packFor(room).name,support:s.support,
+  hint:SUPPORT_DEFS[s.support].hint,counter:SUPPORT_DEFS[s.support].counter,
+  casting:s.supportTell>0,guarded:enemies.filter(e=>supportGuarded(e)).length};
+}
+function supportCue(e){
+ const name=SUPPORT_DEFS[e.support].name;
+ return e.supportTell>0?name+' · INTERRUPT NOW':e.support==='shielder'&&e.shieldT>0?name+' · WARD ACTIVE':name+' · OPEN';
+}
+function supportRoundState(e,dt){
+ e.shieldT=Math.max(0,(e.shieldT||0)-dt);
+ if(e._hadShield&&!e.shieldT)e.recoveryT=.9;
+ e._hadShield=e.shieldT>0;
+ e.recoveryT=Math.max(0,(e.recoveryT||0)-dt);
+}
+function supportRewardType(e){return e.support==='healer'?'heart':e.support==='summoner'?'essence':'shield'}
+function packCanSummon(e){return packMembers(e.packId).filter(a=>a.wisp&&!a.dead).length<2}
+function packCanHeal(e){return packMembers(e.packId).some(a=>a!==e&&!a.dead&&a.hp<a.maxhp&&Math.hypot(a.x-e.x,a.z-e.z)<6)}
+function packCanWard(e){return packMembers(e.packId).some(a=>a!==e&&!a.dead&&Math.hypot(a.x-e.x,a.z-e.z)<3.3)}
+function supportActionReady(e){return e.supportCooldown<=.85&&!e.supportTell&&(e.recoveryT||0)<=0}
+function supportCanCast(e,d){return d<supportRange(e)&&supportActionReady(e)}
+function packDescription(id){
+ const f=PACK_FORMATIONS.find(a=>a.id===id);if(!f)return 'A loose hostile pack.';
+ const descriptions={wedge:'A pointed front pressures the centre while rear roles screen support.',ring:'A broad orbit leaves lanes between its rotating sides.',column:'A narrow file advances through one lane; sidestep the front.',cross:'Four lanes converge toward the player.',flank:'Split wings approach from both sides.',pincer:'Front pair distracts while inside roles close the gap.',orbit:'A circling group leaves a brief opening as it turns.',guard:'A rear guard protects the centre and support.'};
+ return descriptions[f.id]||'A coordinated hostile pack.';
+}
 function makeFoe(id,x,z,mul){
  const def=BESTIARY.find(a=>a.id===id);
- return {kind:id,x,z,r:def.r,hp:Math.ceil(def.hp*mul),vx:0,vz:0,ph:rnd()*6,
+ return {kind:id,x,z,r:def.r,hp:Math.ceil(def.hp*mul),maxhp:Math.ceil(def.hp*mul),vx:0,vz:0,ph:rnd()*6,
   cd:1.1+rnd()*.8,flash:0,tele:0,wind:0,aimX:0,aimZ:1,action:0,side:rnd()<.5?-1:1};
 }
 function foeShot(e,angle,speed){
@@ -1310,6 +1511,18 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];boss
    charger:!wisp&&!brute&&!splitter&&!orbiter&&rnd()<.28,
    cd:1+rnd(),flash:0,tele:0});
   if(isElite)eliteSetup(enemies[enemies.length-1],r,r.eliteLevel||level,r.eliteSeed||0)}
+ if(r.kind==='fight'&&level>=2&&enemies.length){
+  const supportCount=supportSpawnCount(r,enemies.length);
+  for(let si=0;si<supportCount;si++){
+   const point=formationOffset(r,enemies.length+si),sid=supportFor(r,si);
+   const support=makeSupport(sid,point[0],point[1],hpMul);enemies.push(support);
+  }
+  const formation=packAssign(r,enemies);
+  enemies.forEach((e,i)=>{const p=formation.points[i%formation.points.length];if(p){e.x=p[0];e.z=p[1]}});
+  const firstSupport=enemies.find(e=>e.support);
+  if(firstSupport&&firstVisit){const sd=SUPPORT_DEFS[firstSupport.support];
+   toast={kind:'bolt',t:3.2,label:formation.name+' PACK - '+sd.counter};}
+ }
  if(r.elite&&enemies.some(e=>e.elite)&&state==='play')
   toast={kind:'star',t:2.4,label:eliteName()+' - '+eliteDef(enemies.find(e=>e.elite)).name}}
 function burst(x,y,z,hex,n,sp){for(let i=0;i<n;i++)parts.push({x,y,z,
@@ -1442,7 +1655,9 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
   if(room.kind==='fight'){const sk=!room.smallKeyDropped&&(room.gx+room.gy)%2===0;
    if(sk)room.smallKeyDropped=true;
    pickups.push({x:0,z:0,kind:sk?'smallkey':P.hp<P.maxhp&&rnd()<.4?'heart':rnd()<.3?'clock':'rose',ph:0})}}}
-function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e))n*=.5;e.hp-=n;e.flash=.15;
+function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuarded(e))n*=.5;if(e.support&&e.recoveryT>0)n*=1.35;e.hp-=n;e.flash=.15;
+ if(e.support&&e.supportTell>0)supportInterrupt(e);
+ if(e.support&&e.hp<=0)packRally(e);
  e.vx+=(kx||0);e.vz+=(kz||0);combo++;comboT=comboDuration();
  addScore(40+combo*4);if(combo>=20)unlock('combo20');
  burst(e.x,1,e.z,0xff5d8f,10,3.4);hitstop=Math.max(hitstop,.04);
@@ -1454,6 +1669,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e))n*=.5;e.hp-=
   if(e.elite){elitesDown++;room.eliteDefeated=true;eliteReward(e);addScore(600);
    pickups.push({x:e.x,z:e.z,kind:P.hp<P.maxhp?'heart':'clock',ph:0});
    toast={kind:'star',t:2.2,label:eliteName()+' DOWN +rose'}}life=Math.min(maxLife,life+biome.killT+augRank('harvest')*.06+(relics.includes('sands')?.25:0)); /* kill stretches the clock */
+  if(e.support)packReward(e);
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
@@ -1771,6 +1987,7 @@ function update(dt){t+=dt;
  ghostT+=dt;if(ghostT>.09){ghostT=0;ghostRec.push({gx:room.gx,gy:room.gy,x:P.x,z:P.z,y:P.y,face:P.face});
   if(ghostRec.length>140)ghostRec.shift()}
  /* enemies */
+ packShielded(room);
  for(const e of enemies){e.flash-=dt;e.ph+=dt*3;
   if(!(e.stun>0))eliteTick(e,dt);
   if(e.y>0||e.vy>0){e.y=(e.y||0)+(e.vy||0)*dt;e.vy=(e.vy||0)-13*dt;
@@ -1800,6 +2017,7 @@ function update(dt){t+=dt;
      beep(200,.3,'sawtooth')}}
    const bsp=e.phase===3?2.1:1.5;
    e.vx=lerp(e.vx,ux*(d>2.4?bsp:.2),dt*2);e.vz=lerp(e.vz,uz*(d>2.4?bsp:.2),dt*2)}
+  else if(e.support){supportAct(e,dt,dx,dz,d)}
   else if(e.kind){foeAct(e,dt,dx,dz,d)}
   else if(e.mimic){if(!e.awake&&d<2.3){e.awake=true;beep(180,.25,'sawtooth');
     burst(e.x,1,e.z,0xffd166,18,3)}
@@ -1816,6 +2034,7 @@ function update(dt){t+=dt;
    else if(d<3.4&&Math.hypot(e.vx,e.vz)<2&&rnd()<dt*.9)e.tele=.45;
    else{e.vx=lerp(e.vx,ux*1.7,dt*2);e.vz=lerp(e.vz,uz*1.7,dt*2)}}
   else{e.vx=lerp(e.vx,ux*1.9,dt*2.4);e.vz=lerp(e.vz,uz*1.9,dt*2.4)}
+  packTactics(e,dt);
   for(const o of enemies)if(o!==e){const sx=e.x-o.x,sz=e.z-o.z,sd=Math.hypot(sx,sz);
    if(sd>0&&sd<e.r+o.r+.15){e.x+=sx/sd*dt*1.6;e.z+=sz/sd*dt*1.6}}
   for(const ob of room.props.obstacles){const ox=e.x-ob.x,oz=e.z-ob.z,od=Math.hypot(ox,oz);
@@ -1953,7 +2172,28 @@ function hero(x,y,z,face,alpha,ghostMode){
   ell(bw[0],bw[1],bw[2],.15,.09,.06,bowC,face,sd*.5,A,10,7)}
  const bk=pt(.3,2.08,.16);ell(bk[0],bk[1],bk[2],.07,.07,.07,bowC,face,0,A,10,8)}
 
-function guardian(e){if(e.variant){drawNewBoss(e);return}if(e.kind){drawNewFoe(e);return}
+function drawSupport(e){
+ const def=SUPPORT_DEFS[e.support],c=flashActive(e.flash>0)?0xffffff:def.color;
+ const face=Math.atan2(P.x-e.x,P.z-e.z),bob=Math.abs(Math.sin(e.ph))*0.1+(e.y||0);
+ if(e.support==='summoner'){
+  lathe(e.x,bob,e.z,[[.48,.1],[.4,.65],[.28,1.18]],c,face,1,14);
+  sph(e.x,bob+1.35,e.z,.25,0x39254d);torus(e.x,bob+1.55,e.z,.37,.055,0xd9b7ff,face,.15);
+  for(let i=0;i<3;i++){const a=t+i*2.094; sph(e.x+Math.cos(a)*.62,bob+1.1+Math.sin(a*2)*.13,e.z+Math.sin(a)*.62,.09,0xe7c8ff)}
+ }else if(e.support==='healer'){
+  lathe(e.x,bob,e.z,[[.47,.08],[.42,.55],[.26,1.13]],c,face,1,16);
+  sph(e.x,bob+1.32,e.z,.26,0xffe4ec);torus(e.x,bob+1.45,e.z,.38,.055,0xffd166,face,0);
+  for(const sd of[-1,1]){const a=t*1.7+sd*Math.PI/2;sph(e.x+Math.cos(a)*.72,bob+1.1,e.z+Math.sin(a)*.72,.14,0xffd9e5)}
+ }else{
+  box(e.x,bob+.65,e.z,.98,1.05,.78,c,face);sph(e.x,bob+1.38,e.z,.28,0x34495b);
+  box(e.x+Math.sin(face)*.48,bob+1.04,e.z+Math.cos(face)*.48,.14,.78,.12,0xffe5a3,face);
+  torus(e.x,bob+.18,e.z,.62,.07,0x9cecff,face,0,.9);
+ }
+ const ring=e.supportTell>0?e.r+.48:e.support==='shielder'&&e.shieldT>0?1.05:e.r+.22;
+ torus(e.x,.11+bob,e.z,ring,.065,e.supportTell>0?0xffd166:def.color,0,0,.9,18,6);
+ if(e.supportTell>0){torus(e.x,bob+1.75,e.z,.58,.07,0xffd166,t,0,.95,18,6);}
+ if(e.support==='shielder'&&e.shieldT>0)torus(e.x,bob+.9,e.z,1.35,.055,def.color,t,0,.72,20,6);
+}
+function guardian(e){if(e.variant){drawNewBoss(e);return}if(e.support){drawSupport(e);return}if(e.kind){drawNewFoe(e);return}
  const bob=Math.abs(Math.sin(e.ph))*.12+(e.y||0),fl=flashActive(e.flash>0);
  const body=fl?0xffffff:(e.boss?0xf4ecff:e.wisp?0x2ec4b6:e.brute?0x7a2436:e.splitter?0x3fae6a:e.orbiter?0x9b4dff:e.mimic?0x7c4dff:e.shooter?0x6c3fb5:e.charger?0xa8324a:0x3b2b58);
  const face=Math.atan2(P.x-e.x,P.z-e.z);
@@ -2482,7 +2722,7 @@ function scene(){V=[];
   cone(hook.x,1.05+P.y,hook.z,.2,.5,0xaebfff,Math.atan2(hook.x-P.x,hook.z-P.z),
    Math.PI/2,1,6)}
  for(const pk of pickups)pickup3d(pk);
- for(const e of enemies){guardian(e);if(e.elite)eliteMarker(e);}
+ for(const e of enemies){guardian(e);if(e.elite)eliteMarker(e);packMarker(e);}
  for(const o of orbs){sph(o.x,.75,o.z,.21,o.friendly?0x9be7ff:0xff3bd4);
   sph(o.x,.75,o.z,.12,0xffffff)}
  for(const e of enemies)if(e.stun>0)for(let i=0;i<3;i++){
@@ -2980,7 +3220,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play')eliteHud();
+ if(state==='play'){eliteHud();supportHud();}
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -3956,6 +4196,36 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   {applyReward('mirror',false);ok('gift-mirror-decoy',!!decoy&&fxT.mirror>0);fxT.mirror=0;decoy=null}
   {const sr=rooms.find(r=>r.on&&r.kind==='shop');room=sr;sr.spawned=false;sr.cleared=false;spawnRoom(sr);
    ok('shop-desc',pickups.filter(pk=>pk.kind==='shopitem').every(pk=>shopName(pk)&&shopDesc(pk)))}
+  {const oldLevel=level,oldToast=toast,oldEnemies=enemies,oldV=V,oldP={x:P.x,z:P.z};
+   try{
+    ok('pack-formation-catalogue',PACK_FORMATIONS.length===8&&new Set(PACK_FORMATIONS.map(f=>f.id)).size===8&&PACK_FORMATIONS.every(f=>f.points.length>=6));
+    ok('pack-layout-validation',PACK_FORMATIONS.every(packLayoutValid)&&!packLayoutValid({points:[[0,0],[0,0],[1,1],[2,2]]}));
+    level=2;const countLow=supportSpawnCount({kind:'fight'},3);level=6;const countHigh=supportSpawnCount({kind:'fight'},5);level=1;const countLocked=supportSpawnCount({kind:'fight'},5);ok('pack-support-scaling',countLow===1&&countHigh===2&&countLocked===0);
+    ok('pack-tactical-callouts',PACK_FORMATIONS.every(f=>packDescription(f.id).length>20)&&packOrder({packIndex:1})==='LEFT FLANK');
+    ok('support-catalogue',Object.keys(SUPPORT_DEFS).join(',')==='summoner,healer,shielder'&&Object.values(SUPPORT_DEFS).every(d=>d.hint&&d.counter&&d.hp>0));
+    const pr={gx:2,gy:2,layout:17},crew=[makeFoe('lancer',0,0,1),makeFoe('bell',1,0,1),makeSupport('healer',2,0,1)];
+    const formation=packAssign(pr,crew);
+    ok('pack-assignment',formation===packFor(pr)&&crew.every((e,i)=>e.packId===formation.id&&e.packIndex===i&&e.maxhp>=e.hp));
+    ok('pack-stable-seed',packFor(pr).id===packFor({...pr}).id&&supportFor(pr,0)===supportFor(pr,0));
+    const summon=makeSupport('summoner',0,0,1);summon.packId='test';summon.packLeader=crew[0];summon.supportTell=.01;
+    enemies=[summon,...crew.slice(0,1)];P.x=3;P.z=3;supportAct(summon,.02,1,1,2);
+    ok('summoner-adds-pack-wisp',enemies.length===3&&enemies.some(e=>e.summoned&&e.wisp&&e.packId==='test'));
+    const healer=makeSupport('healer',0,0,1),hurtAlly=makeFoe('mason',1,0,1);hurtAlly.hp=2;healer.supportTell=.01;enemies=[healer,hurtAlly];
+    supportAct(healer,.02,1,1,2);ok('healer-restores-nearby-ally',hurtAlly.hp===4&&hurtAlly.maxhp>=hurtAlly.hp);
+    const ward=makeSupport('shielder',0,0,1),guarded=makeFoe('lancer',1,0,1);ward.supportTell=.01;enemies=[ward,guarded];
+    supportAct(ward,.02,1,1,2);packShielded(room);
+    const hp0=guarded.hp;damageEnemy(guarded,2,0,0);
+    ok('shielder-guard-counterplay',supportGuarded(guarded)&&guarded.hp===hp0-1&&ward.shieldT>0);
+    const interrupt=makeSupport('summoner',0,0,1);interrupt.supportTell=.8;enemies=[interrupt];damageEnemy(interrupt,1,0,0);
+    ok('support-hit-interrupts-cast',interrupt.supportTell===0&&interrupt.hp===interrupt.maxhp-1);
+    V=[];drawSupport(makeSupport('healer',0,0,1));ok('support-local-mesh',V.length>500);
+    ok('support-counterplay-hint',Object.values(SUPPORT_DEFS).every(d=>d.hint&&d.counter));
+    ok('support-action-gates',supportCastDuration({support:'summoner'})===1.05&&supportCastDuration({support:'shielder'})===.95&&(()=>{const q=makeSupport('summoner',0,0,1);q.supportCooldown=0;return supportCanCast(q,4)})());
+    ok('support-recovery-window',supportVulnerable({support:'shielder',recoveryT:.4})&&supportRewardType({support:'healer'})==='heart');
+    level=2;const sr={gx:1,gy:1,kind:'fight',layout:4,seen:true,spawned:true,cleared:false};room=sr;
+    enemies=[makeFoe('lancer',0,0,1),makeFoe('moth',1,0,1)];
+    const assigned=packAssign(sr,enemies);ok('formation-live-room-wiring',assigned.id===sr.packId&&enemies.every(e=>e.packId===assigned.id));
+   }finally{level=oldLevel;toast=oldToast;enemies=oldEnemies;V=oldV;P.x=oldP.x;P.z=oldP.z}}
   {const oldOrbs=orbs,oldV=V,oldState=state,oldMenu=window.__menu;
    try{ok('foe-six-unique',BESTIARY.length===6&&new Set(BESTIARY.map(f=>f.id)).size===6);
     ok('foe-tables',FOE_TABLES.length===4&&BESTIARY.every(f=>FOE_TABLES.some(a=>a.includes(f.id)))&&foeTable(1).length<foeTable(12).length);
