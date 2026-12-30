@@ -591,6 +591,132 @@ function drawBambooChimes(){for(const c of chimes){
    .16,.04,.1,0xffd166,a,0,.35+.55*c.charm/2.2)}
  }}
 
+
+/* PRAYER KITES (pedal): a paper kite on a string spool circles over
+   open/checker/spiral fight rooms, its shadow sweeping the floor.
+   Slash the spool to loose the kite: for a few seconds it swoops in
+   a wide fast circle and its shadow cuts guardians it crosses.
+   Dash past the spool to wind the string and keep a swoop going
+   longer. The shadow, the string and the floor circle are the whole
+   interface, zero HUD. pex i senis */
+let kites=[];
+const KITE_IDLE_R=1.35,KITE_SWOOP_R=2.65,KITE_SWOOP_T=2.6;
+function kitePos(k){
+ k.kx=k.x+Math.cos(k.ang)*k.rad;
+ k.kz=k.z+Math.sin(k.ang)*k.rad;
+ k.ky=(k.swoop>0?1.55:2.35)+Math.sin(t*2.1+k.ph)*.22;
+ return k;
+}
+function kiteNear(pad){
+ return kites.find(k=>Math.hypot(P.x-k.x,P.z-k.z)<(pad||1.6));
+}
+function kiteLaunch(k){
+ if(!k||k.cd>0)return false;
+ k.swoop=KITE_SWOOP_T;k.cd=3.4;k.boost=1;
+ burst(k.x,1.5,k.z,0xff8fab,18,3.2);
+ burst(k.kx||k.x,k.ky||2.2,k.kz||k.z,0xffd166,12,2.6);
+ beep(990,.14,'triangle');beep(1480,.12,'sine');
+ if(combo>=12)addScore(45);
+ return true;
+}
+function kiteSlash(){
+ const k=kiteNear(1.65);
+ return k?kiteLaunch(k):false;
+}
+function kiteDashPass(){
+ const k=kiteNear(1.9);
+ if(!k)return false;
+ /* winding the spool feeds a live swoop, or nudges a lazy kite */
+ if(k.swoop>0){
+  k.swoop=Math.min(KITE_SWOOP_T+1.2,k.swoop+.8);
+  k.boost=Math.min(1.8,(k.boost||1)+.45);
+ }else k.ang+=.9;
+ burst(k.x,1.1,k.z,0xffffff,10,2.2);
+ beep(1240,.09,'sine');
+ return true;
+}
+function kiteUpdate(dt){
+ for(const e of enemies)if(e.kiteCd>0)e.kiteCd-=dt;
+ for(const k of kites){
+  k.ph+=dt*1.7;
+  k.cd=Math.max(0,k.cd-dt);
+  k.swoop=Math.max(0,k.swoop-dt);
+  const targetR=k.swoop>0?KITE_SWOOP_R:KITE_IDLE_R;
+  k.rad+=(targetR-k.rad)*Math.min(1,dt*2.6);
+  const speed=(k.swoop>0?3.1*(k.boost||1):.85)*k.dir;
+  k.ang+=speed*dt;
+  if(k.swoop<=0)k.boost=1;
+  kitePos(k);
+  if(k.swoop>0){
+   if(rnd()<dt*22)burst(k.kx,k.ky-.25,k.kz,0xff8fab,1,1.1);
+   for(const e of[...enemies]){
+    if(e.dead||e.boss||(e.kiteCd||0)>0)continue;
+    const dx=e.x-k.kx,dz=e.z-k.kz;
+    if(Math.hypot(dx,dz)>.9+e.r)continue;
+    e.kiteCd=1.25;
+    const tx=-Math.sin(k.ang)*k.dir,tz=Math.cos(k.ang)*k.dir;
+    damageEnemy(e,1,tx*6.5,tz*6.5);
+    burst(e.x,1,e.z,0xffd166,10,2.8);
+    addScore(25);
+   }
+  }
+ }
+}
+function drawKites(){
+ for(const k of kites){
+  kitePos(k);
+  const swooping=k.swoop>0;
+  /* spool post with wound string and a little crank */
+  cyl(k.x,.08,k.z,.52,.16,0x4a3a5e);
+  box(k.x,.72,k.z,.2,1.44,.2,0x5b3a2e);
+  cyl(k.x,1.28,k.z,.3,.34,0xd93a4e);
+  cyl(k.x,1.28,k.z,.34,.1,0xffd166,0,0,.9);
+  box(k.x+.34,1.05,k.z,.3,.09,.09,0x8a6a4a,0,0,.9);
+  sph(k.x+.5,1.05,k.z,.09,0xff5d8f,.92);
+  sph(k.x,1.62,k.z,.12,0xffd166,.92);
+  /* string from spool to kite, sagging when the kite is lazy */
+  const sag=swooping?.04:.3;
+  for(let i=1;i<10;i++){
+   const f=i/10;
+   const sx=k.x+(k.kx-k.x)*f;
+   const sz=k.z+(k.kz-k.z)*f;
+   const sy=1.45+(k.ky-1.45)*f-Math.sin(f*3.14)*sag;
+   box(sx,sy,sz,.045,.045,.045,0xffffff,0,0,.75);
+  }
+  /* the paper diamond itself, tilted into its circle */
+  const tilt=k.dir*(swooping?.62:.3);
+  box(k.kx,k.ky,k.kz,.78,.98,.07,0xff5d8f,-k.ang,tilt,.96);
+  box(k.kx,k.ky,k.kz,.5,.66,.09,0xffd166,-k.ang,tilt,.96);
+  box(k.kx,k.ky,k.kz,.24,.34,.11,0xffffff,-k.ang,tilt,.96);
+  box(k.kx,k.ky+.56,k.kz,.12,.22,.07,0xd93a4e,-k.ang,tilt,.96);
+  /* tail of paper bows trailing behind the flight */
+  for(let i=1;i<7;i++){
+   const back=i*.17;
+   const tx=k.kx+Math.sin(k.ang)*k.dir*back;
+   const tz=k.kz-Math.cos(k.ang)*k.dir*back;
+   const ty=k.ky-i*.13+Math.sin(t*4+i*1.3+k.ph)*.07;
+   box(tx,ty,tz,.16,.1,.05,i%2?0xff8fab:0x9fe8ff,
+    -k.ang+i*.4,0,.92);
+  }
+  /* shadow on the floor: this is what cuts, read it like a blade */
+  ell(k.kx,.05,k.kz,swooping?.72:.5,.05,swooping?.72:.5,
+   swooping?0xff5d8f:0x2a2038,0,0,swooping?.5:.42,10,8);
+  ell(k.kx,.09,k.kz,.3,.04,.3,0xffd166,0,0,swooping?.8:.3,8,6);
+  /* worn circle marks the swoop reach around the spool */
+  for(let i=0;i<20;i++){
+   const a=i/20*6.283;
+   box(k.x+Math.cos(a)*KITE_SWOOP_R,.04,k.z+Math.sin(a)*KITE_SWOOP_R,
+    .24,.06,.13,swooping?0xff8fab:0x6e5a8a,a,0,swooping?.8:.38);
+  }
+  /* petals spiral up the string while the prayer is loose */
+  if(swooping)for(let i=0;i<6;i++){
+   const f=((t*.7+i/6)%1);
+   ell(k.x+(k.kx-k.x)*f,1.4+(k.ky-1.4)*f+.18*Math.sin(t*5+i),
+    k.z+(k.kz-k.z)*f,.09,.03,.06,0xff8fab,t*2+i,0,.9,7,5);
+  }
+ }
+}
+
 /* Ash drifts and holy fonts are drawn in the arena scene, not as a
    side effect of querying smoke: smokeAt stays a pure lookup. */
 function drawAshFonts(){
@@ -2109,7 +2235,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -2177,6 +2303,11 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
  if((r.kind==='fight'||r.kind==='key')&&[1,10,14].includes(r.layout||0)){
   const side=((r.gx+r.gy)%2)?1:-1;
   chimes.push({x:side*2.75,z:.35,ph:rnd()*6,cd:0,charm:0,energy:0});
+ }
+ if((r.kind==='fight'||r.kind==='key')&&[0,5,9].includes(r.layout||0)){
+  const side=((r.gx+r.gy*2)%2)?1:-1;
+  kites.push({x:side*2.6,z:-.9,ang:rnd()*6,rad:KITE_IDLE_R,
+   dir:side,ph:rnd()*6,cd:0,swoop:0,boost:1,kx:0,kz:0,ky:2.3});
  }
  if((r.kind==='fight'||r.kind==='key')&&[3,8].includes(r.layout||0))
   for(const[sx,sz]of(r.layout===3?[[-3,-1.8],[3,1.8]]:[[-3,1.8],[3,-1.8]]))
@@ -2552,7 +2683,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -2582,7 +2713,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -2635,7 +2766,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -3400,9 +3531,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();
- drawAshFonts();drawMantraDrums();
- drawAshFonts();drawWheels();drawBambooChimes();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -5481,6 +5610,34 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    room=svC.room;enemies=svC.enemies;chimes=svC.chimes;combo=svC.combo;score=svC.score;P.x=svC.x;P.z=svC.z;
    if(cs){cr.spawned=cs.spawned;cr.cleared=cs.cleared;cr.seen=cs.seen;cr.props=cs.props;
     cr.savedPickups=cs.savedPickups;cr.kind=cs.kind;cr.layout=cs.layout}
+  }
+  {const svK={room,enemies,kites,combo,score,x:P.x,z:P.z};
+   const kr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const ks=kr&&{spawned:kr.spawned,cleared:kr.cleared,seen:kr.seen,props:kr.props,
+    savedPickups:kr.savedPickups,kind:kr.kind,layout:kr.layout};
+   if(kr){room=kr;kr.kind='fight';kr.layout=0;kr.spawned=false;kr.cleared=false;spawnRoom(kr)}
+   ok('kite-spawn-layout',kites.length===1&&Math.abs(kites[0].x)>1.5&&kites[0].swoop===0);
+   kites=[{x:0,z:0,ang:0,rad:KITE_IDLE_R,dir:1,ph:0,cd:0,swoop:0,boost:1,kx:0,kz:0,ky:2.3}];
+   P.x=1;P.z=0;combo=15;score=0;enemies=[];
+   ok('kite-slash-looses',kiteSlash()===true&&kites[0].swoop===KITE_SWOOP_T&&score>0);
+   ok('kite-slash-cooldown',kiteSlash()===false&&kites[0].cd>3);
+   const foe={x:KITE_SWOOP_R,z:0,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   const far={x:-3.9,z:4.6,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   enemies=[foe,far];kites[0].ang=0;kites[0].rad=KITE_SWOOP_R;
+   kiteUpdate(.01);
+   ok('kite-shadow-cuts',foe.hp===5&&far.hp===6&&foe.kiteCd>1);
+   const hpAfter=foe.hp;kites[0].ang=0;kites[0].rad=KITE_SWOOP_R;
+   kiteUpdate(.01);
+   ok('kite-hit-cooldown',foe.hp===hpAfter);
+   const swoopBefore=kites[0].swoop;P.x=.5;P.z=0;
+   ok('kite-dash-winds',kiteDashPass()===true&&kites[0].swoop>swoopBefore);
+   kites[0].swoop=.01;kiteUpdate(.05);
+   ok('kite-swoop-ends',kites[0].swoop===0&&kites[0].boost===1);
+   V=[];drawKites();ok('kite-drawn',V.length>500);V=[];
+   room=svK.room;enemies=svK.enemies;kites=svK.kites;combo=svK.combo;score=svK.score;
+   P.x=svK.x;P.z=svK.z;
+   if(ks){kr.spawned=ks.spawned;kr.cleared=ks.cleared;kr.seen=ks.seen;kr.props=ks.props;
+    kr.savedPickups=ks.savedPickups;kr.kind=ks.kind;kr.layout=ks.layout}
   }
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
