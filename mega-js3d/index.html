@@ -717,6 +717,139 @@ function drawKites(){
  }
 }
 
+/* ROSEWATER SLUICE (pedal): a stone channel cuts across the arena
+   between two gate wheels. Slash a gate wheel to open that gate:
+   rosewater rushes the length of the channel for a few seconds,
+   carrying guardians standing in the strip toward the far grate,
+   where the current slams them for damage and a stun. Slash the
+   far gate mid-flow to reverse the current. Dash through flowing
+   water to ride it sideways; standing in it drifts you gently.
+   The water, chevrons and floating petals are the whole interface,
+   zero HUD. pex i senis */
+let sluices=[];
+const SLUICE_GATE_X=3.55,SLUICE_HALF_W=.78,SLUICE_FLOW_T=3.2;
+function sluiceOpen(s,dir){
+ if(!s||!dir)return false;
+ if(s.flow>0&&s.dir===dir)return false;
+ if(s.flow<=0&&s.cd>0)return false;
+ const reversing=s.flow>0;
+ s.dir=dir;s.flow=SLUICE_FLOW_T;s.cd=4.6;
+ burst(-dir*SLUICE_GATE_X,.8,s.z,0x7fd4ff,22,3.4);
+ burst(-dir*SLUICE_GATE_X,.5,s.z,0xff8fab,12,2.4);
+ beep(520,.16,'sine');beep(780,.14,'triangle');
+ if(reversing)addScore(35);
+ else if(combo>=10)addScore(40);
+ return true;
+}
+function sluiceSlash(){
+ let hit=false;
+ for(const s of sluices)for(const gx of[-SLUICE_GATE_X,SLUICE_GATE_X])
+  if(Math.hypot(P.x-gx,P.z-s.z)<1.7)
+   hit=sluiceOpen(s,gx<0?1:-1)||hit;
+ return hit;
+}
+function sluiceIn(s,x,z){
+ return Math.abs(z-s.z)<SLUICE_HALF_W&&Math.abs(x)<SLUICE_GATE_X+.2;
+}
+function sluiceDashPass(){
+ let hit=false;
+ for(const s of sluices){
+  if(s.flow<=0||!sluiceIn(s,P.x,P.z))continue;
+  P.vx+=s.dir*4.6;
+  life=Math.min(maxLife,life+.12);
+  addScore(15);
+  burst(P.x,.5,P.z,0x7fd4ff,14,2.8);
+  burst(P.x,.7,P.z,0xff8fab,8,2);
+  beep(940,.1,'sine');
+  hit=true;
+ }
+ return hit;
+}
+function sluiceUpdate(dt){
+ for(const e of enemies)if(e.sluiceCd>0)e.sluiceCd-=dt;
+ for(const s of sluices){
+  s.cd=Math.max(0,s.cd-dt);
+  s.flow=Math.max(0,s.flow-dt);
+  if(s.flow<=0)continue;
+  if(sluiceIn(s,P.x,P.z)&&P.y<.6)P.x+=s.dir*dt*.55;
+  for(const e of[...enemies]){
+   if(e.dead||e.boss||e.wisp||!sluiceIn(s,e.x,e.z))continue;
+   e.x+=s.dir*dt*2.3;
+   e.vx+=s.dir*dt*7;
+   e.vz*=Math.pow(.25,dt);
+   if(rnd()<dt*9)burst(e.x,.45,e.z,0x7fd4ff,1,1.4);
+   if(e.x*s.dir>3.05&&(e.sluiceCd||0)<=0){
+    e.sluiceCd=2.5;
+    e.stun=Math.max(e.stun||0,.9);
+    damageEnemy(e,1,-s.dir*3.2,0);
+    burst(s.dir*SLUICE_GATE_X,.8,s.z,0xffd166,16,3);
+    addScore(30);
+   }
+  }
+ }
+}
+function drawSluices(){
+ for(const s of sluices){
+  const flowing=s.flow>0;
+  /* recessed stone bed and raised lips along both banks */
+  box(0,.05,s.z,7.9,.1,1.72,0x3d3550);
+  box(0,.09,s.z,7.7,.08,1.5,0x2c2742);
+  for(const bz of[-.86,.86]){
+   box(0,.14,s.z+bz,7.9,.2,.18,0x5b4a72);
+   for(let i=0;i<13;i++)
+    box(-3.6+i*.6,.27,s.z+bz,.34,.12,.24,
+     i%2?0x6e5a8a:0x4a3a5e,(i%3-1)*.14,0,.95);
+  }
+  /* the water itself: still mirror when shut, bright rush when open */
+  box(0,.13,s.z,7.55,.07,1.42,flowing?0x2e9fd8:0x1d5f86,
+   0,0,flowing?.88:.72);
+  box(0,.17,s.z-.34,7.55,.03,.3,0x9fe8ff,0,0,flowing?.5:.22);
+  box(0,.17,s.z+.38,7.55,.03,.24,0x7fd4ff,0,0,flowing?.42:.18);
+  /* chevrons ride the current and point the way it pushes */
+  if(flowing)for(let i=0;i<9;i++){
+   const fx=((i/9+t*.34)%1)*7.2-3.6;
+   const cx=s.dir>0?fx:-fx;
+   box(cx,.22,s.z-.2,.34,.05,.13,0xffffff,s.dir*.65,0,.9);
+   box(cx,.22,s.z+.2,.34,.05,.13,0xffffff,-s.dir*.65,0,.9);
+  }
+  /* rose petals drift on the surface, faster while it rushes */
+  for(let i=0;i<14;i++){
+   const speed=flowing?.16:.018;
+   const fx=((i/14+t*speed*(flowing?s.dir:1))%1+1)%1;
+   const px=fx*7.3-3.65;
+   const pz=s.z+Math.sin(i*2.7+s.ph)*.48;
+   ell(px,.21,pz,.11,.025,.07,i%3?0xff8fab:0xff5d8f,
+    t*(flowing?2.4:.5)+i,0,.92,7,5);
+  }
+  /* gate wheels at both ends; the open gate glows and spins */
+  for(const gx of[-SLUICE_GATE_X,SLUICE_GATE_X]){
+   const isSource=flowing&&gx===-s.dir*SLUICE_GATE_X;
+   const isGrate=flowing&&gx===s.dir*SLUICE_GATE_X;
+   for(const pz of[-.72,.72]){
+    box(gx,.75,s.z+pz,.24,1.5,.24,0x5b3a2e);
+    sph(gx,1.58,s.z+pz,.14,isSource?0xffd166:0x8a6a4a,.9);
+   }
+   box(gx,1.5,s.z,.26,.22,1.68,0x78513a);
+   const spin=isSource?t*5.2:s.ph;
+   cyl(gx,.92,s.z,.42,.14,isSource?0xffd166:0xb5a05d,0,Math.PI/2,.95);
+   for(let i=0;i<4;i++){
+    const a=spin+i*Math.PI/2;
+    box(gx+Math.cos(a)*.3,.92+Math.sin(a)*.3,s.z,.1,.34,.1,
+     0x8a6a4a,0,a,.95);
+    sph(gx+Math.cos(a)*.48,.92+Math.sin(a)*.48,s.z,.075,
+     isSource?0xff5d8f:0xd9c9a8,.92);
+   }
+   /* grate bars: raised at the source, dropped at the slam end */
+   for(let i=0;i<5;i++)
+    box(gx,isGrate?.55:1.02,s.z-.56+i*.28,.09,isGrate?1.1:.55,.09,
+     isGrate?0xffd166:0x9aa3b8,0,0,.95);
+   if(isSource)for(let i=0;i<7;i++)
+    ell(gx+s.dir*(.3+i*.16),.34+Math.sin(t*9+i)*.07,
+     s.z+Math.sin(i*1.9)*.4,.13,.05,.09,0xbfefff,0,0,.85,7,5);
+  }
+ }
+}
+
 /* pex i senis: petals mark the trellis wake. */
 const TRELLIS_RADIUS=1.6;
 function trellisShake(a,bloom=false){if(a.cd>0)return false;a.cd=1.1;a.petals=.55;
@@ -2317,7 +2450,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -2393,6 +2526,8 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
  }
  if((r.kind==='fight'||r.kind==='key')&&[6,37].includes(r.layout||0))
   for(const sx of[-2.75,2.75])trellises.push({x:sx,z:.15,ph:rnd()*6,cd:0,petals:0});
+ if((r.kind==='fight'||r.kind==='key')&&[12,39].includes(r.layout||0))
+  sluices.push({z:.95,dir:0,flow:0,cd:0,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[3,8].includes(r.layout||0))
   for(const[sx,sz]of(r.layout===3?[[-3,-1.8],[3,1.8]]:[[-3,1.8],[3,-1.8]]))
    ash.push({x:sx,z:sz,r:1.05,ph:rnd()*6,burst:0});
@@ -2767,7 +2902,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -2797,7 +2932,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -2850,7 +2985,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -3671,7 +3806,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -5852,6 +5987,38 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    room=svT.room;enemies=svT.enemies;trellises=svT.trellises;combo=svT.combo;score=svT.score;life=svT.life;P.x=svT.x;P.z=svT.z;
    if(ts){tr.spawned=ts.spawned;tr.cleared=ts.cleared;tr.seen=ts.seen;tr.props=ts.props;
     tr.savedPickups=ts.savedPickups;tr.kind=ts.kind;tr.layout=ts.layout}
+  }
+  {const svS={room,enemies,sluices,combo,score,life,x:P.x,z:P.z,vx:P.vx};
+   const sr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const ss=sr&&{spawned:sr.spawned,cleared:sr.cleared,seen:sr.seen,props:sr.props,
+    savedPickups:sr.savedPickups,kind:sr.kind,layout:sr.layout};
+   if(sr){room=sr;sr.kind='fight';sr.layout=12;sr.spawned=false;sr.cleared=false;spawnRoom(sr)}
+   ok('sluice-spawn-layout',sluices.length===1&&sluices[0].flow===0);
+   sluices=[{z:.95,dir:0,flow:0,cd:0,ph:0}];
+   P.x=-3.2;P.z=.95;combo=0;
+   ok('sluice-slash-opens',sluiceSlash()===true&&sluices[0].dir===1&&
+    sluices[0].flow===SLUICE_FLOW_T);
+   ok('sluice-same-gate-noop',sluiceSlash()===false);
+   const swimmer={x:0,z:.95,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   const dry={x:0,z:-2.5,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   enemies=[swimmer,dry];P.x=0;P.z=-3.5;
+   sluiceUpdate(.5);
+   ok('sluice-current-carries',swimmer.x>1&&dry.x===0&&swimmer.hp===6);
+   swimmer.x=3.2;sluiceUpdate(.05);
+   ok('sluice-grate-slams',swimmer.hp===5&&swimmer.stun>0&&swimmer.sluiceCd>2);
+   const hpAfterSlam=swimmer.hp;swimmer.x=3.2;sluiceUpdate(.05);
+   ok('sluice-grate-cooldown',swimmer.hp===hpAfterSlam);
+   P.x=3.3;P.z=.95;score=0;
+   ok('sluice-reverse',sluiceSlash()===true&&sluices[0].dir===-1&&score>0);
+   P.x=0;P.z=.95;P.vx=0;life=4;
+   ok('sluice-dash-rides',sluiceDashPass()===true&&P.vx<-4&&life>4);
+   sluices[0].flow=.01;sluiceUpdate(.05);
+   ok('sluice-flow-ends',sluices[0].flow===0);
+   V=[];drawSluices();ok('sluice-drawn',V.length>800);V=[];
+   room=svS.room;enemies=svS.enemies;sluices=svS.sluices;combo=svS.combo;
+   score=svS.score;life=svS.life;P.x=svS.x;P.z=svS.z;P.vx=svS.vx;
+   if(ss){sr.spawned=ss.spawned;sr.cleared=ss.cleared;sr.seen=ss.seen;sr.props=ss.props;
+    sr.savedPickups=ss.savedPickups;sr.kind=ss.kind;sr.layout=ss.layout}
   }
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
