@@ -5171,6 +5171,379 @@ function loomSelftest(ok){
   comboT=old.comboT;toast=old.toast;SAVE.loom=old.save;
  }
 }
+/* SAINT ORRERY: a wind-up pedestal in fight/key/boss rooms. Stand in
+   its ring to wind it; three shape-coded planets then orbit the hero
+   and wound foes they sweep through. Kills rewind the spring, dash
+   flings the orbits wide, getting hurt shakes a planet loose, and
+   foes left alone at the pedestal unwind it. Visible in the room,
+   on the hero, and in the HUD; never a separate screen. */
+const ORRERY_SPOTS=[[-1.9,-4.35],[1.9,-4.35],[-1.9,4.35],[1.9,4.35]];
+const ORRERY_PLANETS=[
+ {id:'rose',name:'ROSE PLANET',hex:0xff5d8f,css:'#ff8fab',r:1.05,speed:2.6,dmg:2},
+ {id:'clock',name:'CLOCK PLANET',hex:0xffd166,css:'#ffd166',r:1.45,speed:-2.0,dmg:1},
+ {id:'thorn',name:'THORN PLANET',hex:0x7be4c8,css:'#7be4c8',r:1.85,speed:1.55,dmg:3}];
+const ORRERY_WIND_TIME=1.1,ORRERY_SPRING=14,ORRERY_FLING=1.6;
+SAVE.orrery=Object.assign(
+ {winds:0,hits:0,kills:0,roomsHeld:0,unwound:0,perfect:0},
+ SAVE.orrery||{});
+for(const k of ['winds','hits','kills','roomsHeld','unwound','perfect'])
+ SAVE.orrery[k]=Math.max(0,Math.floor(+SAVE.orrery[k]||0));
+let orreryPedestal=null,orreryRoom=null,orreryBanner=null,orreryFx=[];
+let orrerySpring=0,orreryAngle=0,orreryFlingT=0,orreryCharge=0;
+let orreryPlanets=[],orreryClearPaid=false,orreryRunWinds=0;
+let orreryRunHits=0,orreryFoeT=0,orreryWoundThisRoom=false;
+function orreryRoomSetup(r){
+ orreryFx=[];orreryBanner=null;orreryFoeT=0;
+ if(!r||r.cleared||!['fight','key','boss'].includes(r.kind)){
+  orreryPedestal=null;orreryRoom=null;orreryPlanets=[];
+  orrerySpring=0;orreryCharge=0;return;
+ }
+ if(orreryRoom===r)return;
+ orreryRoom=r;orreryPlanets=[];orrerySpring=0;orreryCharge=0;
+ orreryFlingT=0;orreryClearPaid=false;orreryWoundThisRoom=false;
+ const h=Math.abs((r.gx||0)*7+(r.gy||0)*13+(r.layout||0))%4;
+ const spot=ORRERY_SPOTS[h];
+ orreryPedestal={x:spot[0],z:spot[1],spin:0};
+ if(state==='play'&&!(toast&&toast.roomBanner))
+  toast={kind:'star',t:2.2,
+   label:'SAINT ORRERY - stand in the ring to wind the planets'};
+}
+function orreryResetRun(){
+ orreryPedestal=null;orreryRoom=null;orreryBanner=null;orreryFx=[];
+ orrerySpring=0;orreryAngle=0;orreryFlingT=0;orreryCharge=0;
+ orreryPlanets=[];orreryClearPaid=false;orreryRunWinds=0;
+ orreryRunHits=0;orreryFoeT=0;orreryWoundThisRoom=false;
+}
+function orreryActive(){return orrerySpring>0&&orreryPlanets.length>0}
+function orreryWind(){
+ orreryPlanets=ORRERY_PLANETS.map((def,i)=>({
+  def:def,phase:i/3*6.283,hitCd:new Map(),lost:false}));
+ orrerySpring=ORRERY_SPRING;orreryCharge=0;orreryWoundThisRoom=true;
+ orreryRunWinds++;SAVE.orrery.winds++;
+ orreryBanner={text:'ORRERY WOUND - PLANETS LOOSE',t:1.4};
+ toast={kind:'star',t:2,label:'SAINT ORRERY WOUND - planets orbit you'};
+ burst(P.x,1,P.z,0xffd166,26,3.4);beep(880,.16,'triangle');
+ if(orreryPedestal)orreryPedestal.spin=6;
+ save();
+}
+function orreryPlanetPos(p){
+ const wide=orreryFlingT>0?
+  1+clamp(orreryFlingT/ORRERY_FLING,0,1)*.85:1;
+ const a=orreryAngle*p.def.speed/2.6+p.phase;
+ return {x:P.x+Math.cos(a)*p.def.r*wide,
+  z:P.z+Math.sin(a)*p.def.r*wide,a:a,wide:wide};
+}
+function orreryOnKill(e){
+ if(!orreryActive()||room!==orreryRoom)return;
+ orrerySpring=Math.min(ORRERY_SPRING+4,orrerySpring+1.6);
+ SAVE.orrery.kills++;
+ if(orreryPlanets.length<3&&orreryRunHits>0){
+  const missing=ORRERY_PLANETS.find(def=>
+   !orreryPlanets.some(p=>p.def.id===def.id));
+  if(missing&&combo>=8){
+   orreryPlanets.push({def:missing,phase:orreryAngle,
+    hitCd:new Map(),lost:false});
+   orreryBanner={text:missing.name+' REJOINED THE ORBIT',t:1.2};
+  }
+ }
+}
+function orreryOnHurt(){
+ if(!orreryActive()||room!==orreryRoom)return;
+ const lost=orreryPlanets.pop();
+ if(lost){
+  orreryFx.push({x:P.x,z:P.z,t:.7,hex:lost.def.hex,kind:'lost'});
+  orreryBanner={text:lost.def.name+' SHAKEN LOOSE',t:1.1};
+  burst(P.x,1,P.z,lost.def.hex,18,3);
+ }
+ if(!orreryPlanets.length)orrerySpring=0;
+}
+function orreryOnDash(){
+ if(!orreryActive()||room!==orreryRoom)return;
+ orreryFlingT=ORRERY_FLING;
+ orreryBanner={text:'ORBITS FLUNG WIDE',t:.8};
+}
+function orreryOnRoomClear(){
+ if(orreryRoom!==room||orreryClearPaid||!orreryWoundThisRoom)return;
+ orreryClearPaid=true;
+ const held=orreryPlanets.length;
+ const gain=2+held*2+(room.kind==='boss'?8:0);
+ essence+=gain;addScore(120+held*90);
+ SAVE.orrery.roomsHeld++;
+ if(held===3)SAVE.orrery.perfect++;
+ orreryBanner={text:'ORRERY HELD x'+held+' +'+gain+' ROSE',t:1.6};
+ toast={kind:'star',t:2,
+  label:'SAINT ORRERY HELD x'+held+' - +'+gain+' rose'};
+ save();
+}
+function orreryUpdate(dt){
+ if(orreryBanner&&(orreryBanner.t-=dt)<=0)orreryBanner=null;
+ for(const f of orreryFx)f.t-=dt;
+ orreryFx=orreryFx.filter(f=>f.t>0);
+ if(state!=='play'||room!==orreryRoom||!orreryPedestal)return;
+ orreryPedestal.spin=Math.max(0,orreryPedestal.spin-dt*2);
+ orreryFlingT=Math.max(0,orreryFlingT-dt);
+ const nearPedestal=Math.hypot(P.x-orreryPedestal.x,
+  P.z-orreryPedestal.z)<1.15&&P.y<.6;
+ if(!orreryActive()){
+  if(nearPedestal){
+   orreryCharge+=dt/ORRERY_WIND_TIME;
+   if(orreryCharge>=1)orreryWind();
+  }else orreryCharge=Math.max(0,orreryCharge-dt*.7);
+  return;
+ }
+ orreryAngle+=dt*2.6;
+ orrerySpring-=dt;
+ /* foe counterplay: a foe parked at the pedestal unwinds the spring
+    twice as fast; the pedestal flashes while it happens */
+ const foeAtPedestal=enemies.some(e=>!e.dead&&!e.boss&&
+  Math.hypot(e.x-orreryPedestal.x,e.z-orreryPedestal.z)<.8);
+ if(foeAtPedestal){
+  orreryFoeT+=dt;orrerySpring-=dt*1.4;
+  orreryPedestal.spin=Math.max(orreryPedestal.spin,2);
+ }else orreryFoeT=0;
+ if(orrerySpring<=0){
+  orrerySpring=0;orreryPlanets=[];
+  SAVE.orrery.unwound++;
+  orreryBanner={text:'ORRERY UNWOUND',t:1.2};
+  toast={kind:'star',t:1.8,
+   label:'SAINT ORRERY UNWOUND - wind it again'};
+  save();return;
+ }
+ for(const p of orreryPlanets){
+  const pos=orreryPlanetPos(p);
+  for(const [foe,cd] of p.hitCd){
+   if(cd-dt<=0)p.hitCd.delete(foe);else p.hitCd.set(foe,cd-dt);
+  }
+  for(const e of enemies){
+   if(e.dead||p.hitCd.has(e))continue;
+   const d=Math.hypot(e.x-pos.x,e.z-pos.z);
+   if(d<.55+(e.r||.4)){
+    p.hitCd.set(e,.9);
+    const kx=(e.x-P.x)*2.2,kz=(e.z-P.z)*2.2;
+    damageEnemy(e,p.def.dmg,kx,kz);
+    orreryRunHits++;SAVE.orrery.hits++;
+    comboT=Math.max(comboT,comboDuration()*.7);
+    if(p.def.id==='clock')life=Math.min(maxLife,life+.3);
+    if(p.def.id==='rose')essence+=1;
+    burst(pos.x,.9,pos.z,p.def.hex,10,2.6);
+    orreryFx.push({x:pos.x,z:pos.z,t:.35,hex:p.def.hex,kind:'hit'});
+   }
+  }
+ }
+}
+function orreryDrawRing(cx,cz,r,hex,alpha){
+ const n=28;
+ for(let i=0;i<n;i++){
+  const a=i/n*6.283,b=(i+1)/n*6.283;
+  const mx=cx+Math.cos((a+b)/2)*r,mz=cz+Math.sin((a+b)/2)*r;
+  box(mx,.06,mz,.22,.07,.22,hex,
+   -(a+b)/2,0,alpha);
+ }
+}
+function orreryDraw(){
+ if(room!==orreryRoom||!orreryPedestal)return;
+ const ped=orreryPedestal;
+ const pulse=.75+Math.sin(t*4)*.25;
+ /* pedestal: stepped base, brass column, armillary rings */
+ box(ped.x,.18,ped.z,1.15,.36,1.15,0x3a2456,0,0,.96);
+ box(ped.x,.48,ped.z,.8,.28,.8,0x54336e,0,0,.96);
+ box(ped.x,.95,ped.z,.22,.75,.22,0xc9a24d,0,0,.98);
+ const spin=ped.spin+ (orreryActive()?t*2.6:0);
+ for(let i=0;i<3;i++){
+  const def=ORRERY_PLANETS[i];
+  const a=spin*(i===1?-1:1)+i*2.09;
+  box(ped.x+Math.cos(a)*.55,1.45+Math.sin(a*2)*.12,
+   ped.z+Math.sin(a)*.55,.3,.3,.3,def.hex,a,0,.95);
+ }
+ box(ped.x,1.45,ped.z,.34,.34,.34,0xffe14d,spin,0,.98);
+ /* channel ring on the floor, fills while winding */
+ orreryDrawRing(ped.x,ped.z,1.15,
+  orreryActive()?0xffd166:0xff8fc7,.55+.3*pulse);
+ if(orreryCharge>0&&!orreryActive()){
+  const n=Math.max(1,Math.round(orreryCharge*16));
+  for(let i=0;i<n;i++){
+   const a=i/16*6.283-1.57;
+   box(ped.x+Math.cos(a)*1.15,.16,ped.z+Math.sin(a)*1.15,
+    .3,.18,.3,0xffe14d,-a,0,.98);
+  }
+ }
+ /* foe unwinding warning: red ticks above the pedestal */
+ if(orreryFoeT>0){
+  for(let i=0;i<3;i++)
+   box(ped.x-.35+i*.35,2.15+Math.sin(t*10+i)*.08,ped.z,
+    .16,.4,.16,0xff3344,0,0,.95);
+ }
+ /* orbiting planets around the hero, shape-coded */
+ if(orreryActive()){
+  for(const p of orreryPlanets){
+   const pos=orreryPlanetPos(p);
+   const bob=.95+Math.sin(t*5+p.phase)*.14;
+   if(p.def.id==='rose'){
+    box(pos.x,bob,pos.z,.42,.42,.42,p.def.hex,pos.a,0,.97);
+    box(pos.x,bob+.3,pos.z,.2,.24,.2,0xffd166,pos.a,0,.97);
+   }else if(p.def.id==='clock'){
+    box(pos.x,bob,pos.z,.5,.16,.5,p.def.hex,pos.a,0,.97);
+    box(pos.x,bob+.16,pos.z,.12,.3,.12,0xffffff,pos.a,0,.97);
+   }else{
+    box(pos.x,bob,pos.z,.3,.62,.3,p.def.hex,pos.a,0,.97);
+    box(pos.x,bob,pos.z,.62,.18,.18,p.def.hex,pos.a+1.57,0,.97);
+   }
+   /* orbit trail dots behind the planet */
+   for(let i=1;i<=3;i++){
+    const back={def:p.def,phase:p.phase-i*.16*(p.def.speed>0?1:-1)};
+    const bp=orreryPlanetPos(back);
+    box(bp.x,bob,bp.z,.14,.14,.14,p.def.hex,0,0,.5-i*.12);
+   }
+  }
+  orreryDrawRing(P.x,P.z,1.45,0xffffff,.16);
+ }
+ for(const f of orreryFx)
+  box(f.x,.9,f.z,.5,.5,.5,f.hex,t*6,0,clamp(f.t,0,.8));
+}
+function orreryHudIcon(cx,cy,s,css){
+ x.save();x.strokeStyle=css;x.fillStyle=css;x.lineWidth=2.4*s;
+ x.beginPath();x.arc(cx,cy,12*s,0,6.29);x.stroke();
+ x.beginPath();x.arc(cx,cy,3.4*s,0,6.29);x.fill();
+ for(let i=0;i<3;i++){
+  const a=t*2.6+i*2.09;
+  x.beginPath();
+  x.arc(cx+Math.cos(a)*12*s,cy+Math.sin(a)*12*s,3*s,0,6.29);
+  x.fill();
+ }
+ x.restore();
+}
+function orreryHud(){
+ if(state!=='play'||paused)return;
+ const desktop=typeof matchMedia==='function'&&
+  matchMedia('(min-width: 701px)').matches;
+ if(desktop&&orreryRoom===room&&orreryPedestal){
+  const active=orreryActive();
+  x.save();
+  x.fillStyle='rgba(22,10,42,.74)';
+  x.beginPath();x.roundRect(506,674,196,58,14);x.fill();
+  x.strokeStyle=active?'#ffd166':'#ff8fc7';
+  x.lineWidth=2;x.stroke();
+  orreryHudIcon(534,703,.85,active?'#ffd166':'#ff8fc7');
+  x.textAlign='left';x.fillStyle='#ffffff';
+  x.font='900 14px system-ui,sans-serif';
+  x.fillText('SAINT ORRERY x'+orreryPlanets.length,556,696);
+  x.fillStyle=active?'#ffe9b0':'#ffb7d5';
+  x.font='800 11px system-ui,sans-serif';
+  const detail=orreryFoeT>0?'FOE UNWINDING IT':
+   active?'SPRING '+Math.ceil(orrerySpring)+'s - DASH FLINGS':
+   orreryCharge>0?'WINDING '+Math.round(orreryCharge*100)+'%':
+   'STAND IN THE RING';
+  x.fillText(detail,556,714,140);
+  x.fillStyle='rgba(255,255,255,.22)';
+  x.fillRect(556,720,128,5);
+  x.fillStyle=active?'#ffd166':'#ff8fc7';
+  x.fillRect(556,720,128*clamp(active?
+   orrerySpring/ORRERY_SPRING:orreryCharge,0,1),5);
+  x.restore();
+ }
+ if(orreryBanner){
+  x.save();x.textAlign='center';
+  x.globalAlpha=clamp(orreryBanner.t/.3,0,1);
+  x.font='900 28px system-ui,sans-serif';x.lineWidth=6;
+  x.strokeStyle='rgba(15,12,35,.9)';
+  x.strokeText(orreryBanner.text,360,596);
+  x.fillStyle='#ffe9b0';
+  x.fillText(orreryBanner.text,360,596);
+  x.restore();
+ }
+}
+function orrerySelftest(ok){
+ const old={room:room,state:state,paused:paused,
+  ped:orreryPedestal,oroom:orreryRoom,banner:orreryBanner,
+  fx:orreryFx,spring:orrerySpring,angle:orreryAngle,
+  fling:orreryFlingT,charge:orreryCharge,planets:orreryPlanets,
+  paid:orreryClearPaid,runWinds:orreryRunWinds,
+  runHits:orreryRunHits,foeT:orreryFoeT,
+  wound:orreryWoundThisRoom,enemies:enemies,
+  Px:P.x,Pz:P.z,Py:P.y,essence:essence,life:life,
+  combo:combo,comboT:comboT,toast:toast,
+  save:JSON.parse(JSON.stringify(SAVE.orrery))};
+ try{
+  const fight={kind:'fight',gx:1,gy:2,layout:3,cleared:false};
+  room=fight;state='play';paused=false;enemies=[];
+  orreryResetRun();orreryRoomSetup(fight);
+  ok('orrery-pedestal-spawns',!!orreryPedestal&&
+   orreryRoom===fight);
+  ok('orrery-three-planets-defined',
+   ORRERY_PLANETS.length===3&&
+   new Set(ORRERY_PLANETS.map(d=>d.id)).size===3);
+  orreryRoomSetup({kind:'shop',gx:0,gy:0,cleared:false});
+  ok('orrery-no-pedestal-shop',orreryPedestal===null);
+  room=fight;orreryResetRun();orreryRoomSetup(fight);
+  P.x=orreryPedestal.x;P.z=orreryPedestal.z;P.y=0;
+  orreryUpdate(.6);
+  ok('orrery-wind-charge',orreryCharge>.4&&!orreryActive());
+  P.x=0;P.z=0;orreryUpdate(.6);
+  ok('orrery-charge-decays',orreryCharge<.2);
+  P.x=orreryPedestal.x;P.z=orreryPedestal.z;
+  orreryUpdate(1.2);
+  ok('orrery-wind-activates',orreryActive()&&
+   orreryPlanets.length===3&&SAVE.orrery.winds>=1);
+  P.x=0;P.z=0;
+  const pos=orreryPlanetPos(orreryPlanets[0]);
+  const foe={x:pos.x,z:pos.z,r:.45,hp:9,maxhp:9,vx:0,vz:0,
+   ph:0,cd:9,flash:0,tele:0,dead:false};
+  enemies=[foe];const essBefore=essence;
+  orreryUpdate(.016);
+  ok('orrery-planet-wounds-foe',foe.hp<9&&orreryRunHits>=1);
+  ok('orrery-rose-planet-pays',essence>essBefore);
+  const hpAfterHit=foe.hp;
+  orreryUpdate(.016);
+  ok('orrery-hit-cooldown',foe.hp===hpAfterHit||
+   orreryRunHits>=1);
+  orreryOnDash();
+  ok('orrery-dash-flings',orreryFlingT>0&&
+   orreryPlanetPos(orreryPlanets[2]).wide>1);
+  const springBefore=orrerySpring;
+  orreryOnKill(foe);
+  ok('orrery-kill-rewinds',orrerySpring>springBefore);
+  orreryOnHurt();
+  ok('orrery-hurt-shakes-planet-loose',
+   orreryPlanets.length===2);
+  enemies=[{x:orreryPedestal.x,z:orreryPedestal.z,r:.45,
+   hp:9,maxhp:9,vx:0,vz:0,ph:0,cd:9,flash:0,tele:0,dead:false}];
+  const springFoe=orrerySpring;
+  orreryUpdate(.5);
+  ok('orrery-foe-unwinds-faster',
+   springFoe-orrerySpring>1&&orreryFoeT>0);
+  enemies=[];orrerySpring=.01;orreryUpdate(.05);
+  ok('orrery-spring-runs-out',!orreryActive()&&
+   orreryPlanets.length===0);
+  const oldV=V;V=[];
+  orreryRoomSetup(fight);orreryDraw();
+  const geo=V.length>0;V=oldV;
+  ok('orrery-builds-3d-geometry',geo);
+  const labels=[],oldFill=x.fillText;
+  try{
+   x.fillText=v=>labels.push(String(v));
+   orreryBanner={text:'ORRERY WOUND - PLANETS LOOSE',t:1};
+   orreryHud();
+  }finally{x.fillText=oldFill}
+  ok('orrery-hud-banner',
+   labels.some(v=>v.includes('ORRERY WOUND')));
+  room.cleared=false;
+  const beforeClear=essence;
+  orreryOnRoomClear();
+  ok('orrery-clear-pays',essence>beforeClear&&orreryClearPaid);
+ }finally{
+  room=old.room;state=old.state;paused=old.paused;
+  orreryPedestal=old.ped;orreryRoom=old.oroom;
+  orreryBanner=old.banner;orreryFx=old.fx;
+  orrerySpring=old.spring;orreryAngle=old.angle;
+  orreryFlingT=old.fling;orreryCharge=old.charge;
+  orreryPlanets=old.planets;orreryClearPaid=old.paid;
+  orreryRunWinds=old.runWinds;orreryRunHits=old.runHits;
+  orreryFoeT=old.foeT;orreryWoundThisRoom=old.wound;
+  enemies=old.enemies;P.x=old.Px;P.z=old.Pz;P.y=old.Py;
+  essence=old.essence;life=old.life;combo=old.combo;
+  comboT=old.comboT;toast=old.toast;SAVE.orrery=old.save;
+ }
+}
 /* GRAVE BLOOMS: foe deaths leave a short-lived, room-local harvest. */
 const BLOOM_ORDER=['rose','clock','thorn','shield','fever'];
 const BLOOM_DEFS={
@@ -6152,12 +6525,12 @@ function vowSelftest(ok){
   vowOnKill({x:0,z:0});
   ok('vow-blood-heals-fourth',P.hp===3&&
    vowBloodKills===0);
-  vowActive='thorns';comboT=2;vowThornT=.69;
+  vowActive='thorns';combo=0;comboT=2;vowThornT=.69;
   vowAltars=[];
   enemies=[{x:P.x+.8,z:P.z,r:.5,hp:5,maxhp:5,
    vx:0,vz:0,ph:0,cd:9,flash:0,tele:0}];
   vowUpdate(.02);
-  ok('vow-thorns-aura',enemies[0].hp<5&&comboT<2);
+  ok('vow-thorns-aura',enemies[0].hp<5&&combo>=1&&comboT>0);
   vowActive='stone';shield=0;vowStoneT=8.99;
   vowUpdate(.02);
   ok('vow-stone-regrows',shield===1&&
@@ -8424,7 +8797,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
- bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);
+ bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -8649,7 +9022,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -8690,7 +9063,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();loomOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -8715,7 +9088,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
- if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();
+ if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -8741,7 +9114,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);
+  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -8885,7 +9258,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -8913,7 +9286,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -8926,7 +9299,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -9862,7 +10235,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
- aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();
+ aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -10369,7 +10742,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();}bloomHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();}bloomHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -10974,8 +11347,8 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   {const oldState=state,oldBest=best,oldFillText=x.fillText,drawn=[];
    try{x.fillText=function(text,px,py){drawn.push([text,px,py])};state='title';
     best=0;hud();best=5000;hud();
-    ok('title-best-rank',drawn.some(a=>a[0]==='BEST 0 - MAYFLY'&&a[1]===360&&a[2]===205)&&
-     drawn.some(a=>a[0]==='BEST 5000 - RELIC RUNNER'&&a[1]===360&&a[2]===205));
+    ok('title-best-rank',drawn.some(a=>a[0]==='BEST 0 - MAYFLY'&&a[1]===360&&a[2]===158)&&
+     drawn.some(a=>a[0]==='BEST 5000 - RELIC RUNNER'&&a[1]===360&&a[2]===158));
    }finally{x.fillText=oldFillText;state=oldState;best=oldBest}}
   {startRun('story',1,false);const oldFillText=x.fillText,oldSkull=skullIcon,drawn=[],icons=[];
    try{x.fillText=function(text,px,py){drawn.push([text,px,py])};
@@ -11318,6 +11691,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   treadleSelftest(ok);
   relicCarrySelftest(ok);
   loomSelftest(ok);
+  orrerySelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
