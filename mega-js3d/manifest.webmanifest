@@ -1,0 +1,13 @@
+{
+  "name": "DIE AGAIN, SAINT",
+  "short_name": "SAINT",
+  "description": "10 seconds of life. Kills feed the clock. A Slapjam game by Antler & Paw Labs.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#160a2a",
+  "theme_color": "#160a2a",
+  "categories": ["games"],
+  "icons": []
+}
