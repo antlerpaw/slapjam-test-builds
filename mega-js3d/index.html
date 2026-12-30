@@ -14557,7 +14557,7 @@ function greenhouseSelftest(ok){
   greenhouse.plants.forEach(p=>{p.phase=.7;p.cd=0});P.x=greenhouse.x;P.z=greenhouse.z;greenhouseOnDash();
   ok('greenhouse-dash-burst',SAVE.greenhouse.dashes===1&&greenhouse.plants.some(p=>p.bloom>0));
   enemies=[];comboT=2;greenhouseUpdate(2.1);ok('greenhouse-ring-tends-combo',comboT>2&&SAVE.greenhouse.water>0);
-  foe.x=greenhouse.x;foe.z=greenhouse.z;greenhouse.plants.forEach(p=>p.phase=.8);const phase=greenhouse.plants[0].phase;
+  foe.x=greenhouse.x;foe.z=greenhouse.z;enemies=[foe];greenhouse.plants.forEach(p=>p.phase=.8);const phase=greenhouse.plants[0].phase;
   greenhouse.clock=0;greenhouseUpdate(.2);ok('greenhouse-crowd-wilts',greenhouse.plants[0].phase<phase&&SAVE.greenhouse.wilt>0);
   enemies=[];greenhouse.plants[0].phase=.8;greenhouseOnHurt();ok('greenhouse-hurt-wilts',greenhouse.plants[0].phase<.8&&SAVE.greenhouse.hurt===1);
   greenhouseOnKill({});ok('greenhouse-kill-counter',SAVE.greenhouse.kills===1);
