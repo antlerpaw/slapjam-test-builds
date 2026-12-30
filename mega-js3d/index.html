@@ -283,7 +283,7 @@ let state='title',t=0,life=10,lives=1,keys=0,essence=0,combo=0,comboT=0,score=0,
 let room=at(2,4),enemies=[],pickups=[],parts=[],orbs=[],ghost=[],ghostRec=[],ghostT=0;
 let slashFx=0,slashDir=0,dashCd=0,slashCd=0,invuln=0,boss=null;
 let up={speed:0,slash:0,heart:0,shield:0,magnet:0,clock:0,combo:0,essence:0,dash:0,mochi:0,ghost:0,luck:0,armor:0,thorns:0};
-let shield=0,magnetT=0,slowT=0,hitstop=0,toast=null,levelMsg='',spikes=[],briars=[],dashReward=false,spikeCd=0;
+let shield=0,magnetT=0,slowT=0,hitstop=0,toast=null,levelMsg='',spikes=[],briars=[],ash=[],dashReward=false,spikeCd=0;
 /* CENSER ACOLYTE (pedał): ash-hooded cat that swings a smoking censer.
    It keeps its distance, telegraphs a ring on the saint's feet, then
    drops a lingering smoke cloud there. Smoke hurts whoever stands in
@@ -293,6 +293,14 @@ let smoke=[];
 const SMOKE_R=1.25,SMOKE_LIFE=3.4,SMOKE_WARN=.5,SMOKE_TICK=.8;
 const CENSER_CD=3.1,CENSER_SWING=.55,CENSER_RANGE=6.5;
 function smokeAt(x,z){
+ for(const a of ash){
+  sph(a.x,.12,a.z,.77,0xd8d6d4,.9);sph(a.x-.28,.16,a.z+.12,.49,0xe7e5e2,.9);
+  sph(a.x+.25,.14,a.z-.16,.43,0xc9c7c5,.9);
+  for(let i=0;i<5;i++){const ang=a.ph+i*1.257,rad=.38+.12*Math.sin(a.ph+i);
+   box(a.x+Math.cos(ang)*rad,.28+.09*Math.sin(a.ph*1.7+i),a.z+Math.sin(ang)*rad,.065,.065,.065,0xf6f3ed,ang,0,.75)}
+  if(a.burst>0)for(let i=0;i<8;i++){const ang=i*.785+a.ph*2;
+   box(a.x+Math.cos(ang)*(.65+(1-a.burst/.24)*.8),.35+(i%3)*.08,a.z+Math.sin(ang)*(.65+(1-a.burst/.24)*.8),.09,.08,.08,0xf6f3ed,ang,0,.8)}
+ }
  for(const f of fonts){
   const full=f.charge>=1,wob=Math.sin(t*2.4+f.ph)*.03;
   /* stone basin: foot, stem, wide bowl, rim stones */
@@ -394,6 +402,19 @@ function briarUpdate(dt){
  }
  briars=briars.filter(c=>c.hp>0);
 }
+/* ASH DRIFTS (Codex cheap): pale ash piles slow whoever wades in;
+   dashing through kicks up a blinding burst. pex i senis */
+function ashAt(x,z){return ash.find(a=>Math.hypot(x-a.x,z-a.z)<a.r)||null}
+function ashDashPass(){
+ for(const a of ash)if(Math.hypot(P.x-a.x,P.z-a.z)<a.r+.8){
+  a.burst=.24;burst(a.x,.22,a.z,0xe8e4df,18,3.1);
+  for(const e of enemies)if(!e.dead&&!e.boss&&Math.hypot(e.x-a.x,e.z-a.z)<a.r+1.65)
+   e.ashBlind=Math.max(e.ashBlind||0,1);
+ }
+}
+function ashUpdate(dt){for(const e of enemies)if(e.ashBlind>0){
+ e.ashBlind=Math.max(0,e.ashBlind-dt);if(e.ashBlind>0){e.vx*=Math.pow(.04,dt);e.vz*=Math.pow(.04,dt)}
+ }for(const a of ash){a.ph+=dt*1.4;a.burst=Math.max(0,(a.burst||0)-dt)}}
 /* HOLY FONT (pedal): a stone font of blessed water stands in some
    fight rooms. Slash beside a full font and the blade throws a ring
    of holy water: guardians in the splash take damage and stagger
@@ -769,7 +790,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -829,6 +850,9 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
   const side=((r.gx+r.gy)%2)?1:-1;
   fonts.push({x:side*2.55,z:-.4,charge:1,ph:rnd()*6,splashT:0});
  }
+ if((r.kind==='fight'||r.kind==='key')&&[3,8].includes(r.layout||0))
+  for(const[sx,sz]of(r.layout===3?[[-3,-1.8],[3,1.8]]:[[-3,1.8],[3,-1.8]]))
+   ash.push({x:sx,z:sz,r:1.05,ph:rnd()*6,burst:0});
  let n=['start','shrine','gift','shop','secret'].includes(r.kind)?0:
   2+((rnd()*3)|0)+Math.min(3,((level-1)/3)|0)+(ng?1:0);
  if(r.kind==='gift'&&level>=3&&rnd()<.55)enemies.push({x:2.4,z:-3.2,r:.55,hp:6,
@@ -1167,7 +1191,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  for(const p of room.props.pots){const dx=p.x-P.x,dz=p.z-P.z,d=Math.hypot(dx,dz);
   if(d<2.2&&(dx*fx+dz*fz)/(d||1)>0.2)breakPot(p)}
  checkClear()}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1));
+function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1));
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34);
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -1241,9 +1265,10 @@ function update(dt){t+=dt;
  const ml=Math.hypot(mx,my);if(ml>1){mx/=ml;my/=ml}
  const sp=(4.7+up.speed*.55+(relics.includes('paw')?.7:0)+(fxT.boots>0?1.5:0))*biome.pspd*(feverT>0?1.22:1)*(blocking?.42:1)*(hook&&hook.phase==='pull'?0:1);
  P.vx=lerp(P.vx,mx*sp,1-Math.pow(.0001,dt));P.vz=lerp(P.vz,my*sp,1-Math.pow(.0001,dt));
+ if(P.y<.9&&ashAt(P.x,P.z)){P.vx*=Math.pow(.7,dt);P.vz*=Math.pow(.7,dt)}
  P.moving=clamp(Math.hypot(P.vx,P.vz)/sp,0,1.4);
  if(ml>.18&&!blocking&&!(hook&&hook.phase==='pull'))P.face=Math.atan2(mx,my);
- P.x+=P.vx*dt;P.z+=P.vz*dt;
+ P.x+=P.vx*dt;P.z+=P.vz*dt;ashUpdate(dt);
  if(P.y>0||P.vy>0){P.y+=P.vy*dt;P.vy-=15*dt;if(P.y<0){P.y=0;P.vy=0;burst(P.x,.15,P.z,0xcfc4ff,8,1.6)}}
  /* push blocks, floor switch, barred alcove gate, solid props */
  for(const bl of room.props.blocks){const dx=bl.x-P.x,dz=bl.z-P.z,d=Math.hypot(dx,dz);
@@ -1352,6 +1377,7 @@ function update(dt){t+=dt;
   if(ghostRec.length>140)ghostRec.shift()}
  /* enemies */
  for(const e of enemies){e.flash-=dt;e.ph+=dt*3;
+  if(e.ashBlind>0){e.vx*=Math.pow(.04,dt);e.vz*=Math.pow(.04,dt);continue}
   if(e.y>0||e.vy>0){e.y=(e.y||0)+(e.vy||0)*dt;e.vy=(e.vy||0)-13*dt;
    if(e.y<=0){e.y=0;e.vy=0;burst(e.x,.25,e.z,0xff8fab,10,2.2)}}
   if(e.stun>0){e.stun-=dt;e.vx*=.86;e.vz*=.86;
@@ -1412,7 +1438,8 @@ function update(dt){t+=dt;
   for(const ob of room.props.obstacles){const ox=e.x-ob.x,oz=e.z-ob.z,od=Math.hypot(ox,oz);
    if(od>0&&od<ob.r+e.r){e.x=ob.x+ox/od*(ob.r+e.r);e.z=ob.z+oz/od*(ob.r+e.r)}}
   const spd=(e.wisp?1.45:e.brute?.62:1)*biome.es*(fxT.greed>0?1.3:1);
-  e.x=clamp(e.x+e.vx*spd*dt,-RX+.6,RX-.6);e.z=clamp(e.z+e.vz*spd*dt,-RZ+.6,RZ-.6);
+  const ashSlow=(!e.wisp&&ashAt(e.x,e.z))?.7:1;
+  e.x=clamp(e.x+e.vx*spd*ashSlow*dt,-RX+.6,RX-.6);e.z=clamp(e.z+e.vz*spd*ashSlow*dt,-RZ+.6,RZ-.6);
   const pd=Math.hypot(P.x-e.x,P.z-e.z);if(pd<e.r+.45){P.x=clamp(P.x+(P.x-e.x)/(pd||1)*dt*3.2,-RX+.4,RX-.4);P.z=clamp(P.z+(P.z-e.z)/(pd||1)*dt*3.2,-RZ+.4,RZ-.4)}
   if(pd<e.r+.42&&!(e.y>.3))hurt(1,e.x,e.z)}
  for(const o of orbs){o.x+=o.vx*dt;o.z+=o.vz*dt;o.life-=dt;
@@ -3586,6 +3613,23 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    if(brState){br.spawned=brState.spawned;br.cleared=brState.cleared;br.seen=brState.seen;
     br.props=brState.props;br.savedPickups=brState.savedPickups;
     br.kind=brState.kind;br.layout=brState.layout}
+  }
+  {const svA={room,enemies,ash,x:P.x,z:P.z,y:P.y,vx:P.vx,vz:P.vz};
+   const ar=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const as=ar&&{kind:ar.kind,layout:ar.layout,spawned:ar.spawned,cleared:ar.cleared,seen:ar.seen,props:ar.props,savedPickups:ar.savedPickups};
+   if(ar){room=ar;ar.kind='fight';ar.layout=3;ar.spawned=false;ar.cleared=false;spawnRoom(ar)}
+   ok('ash-layout3-spawn',!!ar&&ash.length===2&&ash.every(a=>Math.hypot(a.x,a.z)>2));
+   if(ar){ar.layout=8;ar.spawned=false;ar.cleared=false;spawnRoom(ar)}
+   ok('ash-layout8-spawn',!!ar&&ash.length===2&&ash.every(a=>Math.hypot(a.x,a.z)>2));
+   ash=[{x:0,z:0,r:1.05,ph:0,burst:0}];P.x=0;P.z=0;P.y=0;P.vx=4;P.vz=0;
+   P.vx*=Math.pow(.7,.1);P.vz*=Math.pow(.7,.1);
+   ok('ash-saint-drag',P.vx<4&&ashAt(0,0)===ash[0]);
+   const af={x:.4,z:0,r:.4,hp:5,vx:2,vz:0,ph:0};enemies=[af];P.x=0;P.z=0;
+   ashDashPass();ok('ash-dash-blinds-foe',af.ashBlind===1&&ash[0].burst===.24);
+   ashUpdate(.4);ok('ash-blind-pauses-chase',af.ashBlind>0&&af.vx<2);
+   ashUpdate(.7);ok('ash-blind-expires',af.ashBlind===0);
+   room=svA.room;enemies=svA.enemies;ash=svA.ash;P.x=svA.x;P.z=svA.z;P.y=svA.y;P.vx=svA.vx;P.vz=svA.vz;
+   if(as){ar.kind=as.kind;ar.layout=as.layout;ar.spawned=as.spawned;ar.cleared=as.cleared;ar.seen=as.seen;ar.props=as.props;ar.savedPickups=as.savedPickups}
   }
   {const svF={room,enemies,fonts,combo,x:P.x,z:P.z};
    const fr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
