@@ -6860,6 +6860,600 @@ function kiteSelftest(ok){
   SAVE.kite=old.save;
  }
 }
+/* SAINT FOUNTAIN: a stone fountain stands in a corner of
+   every uncleared fight, key and boss room. Stand in its
+   ring to fill the chalice charge by charge; dashing sprays
+   a cone of holy water in the direction you face, wounding,
+   stunning and shoving foes and leaving burning puddles
+   where the spray lands. Kills anywhere gather droplets,
+   three droplets topping the chalice up on their own, so
+   aggression refills what defence spends. Foes who reach
+   the fountain drink from it: they drain stored charges,
+   and once the chalice is empty they foul the water, which
+   slows every later fill and weakens the spray until a kill
+   near the fountain purifies it again. Getting hurt spills
+   two charges on the floor. At combo x8 the water turns
+   golden: wider cone, deeper wounds. Clearing the room pays
+   rose, time and score scaled by the water still held, and
+   a room finished with clean water and no spill is perfect.
+   Everything is room-local, drawn in 3D and the HUD. */
+const FOUNTAIN_ROOMS=['fight','key','boss'];
+const FOUNTAIN_MAX=5;
+const FOUNTAIN_RING_R=1.55;
+const FOUNTAIN_FILL_EVERY=.85;
+const FOUNTAIN_SPRAY_R=3.3;
+const FOUNTAIN_SPRAY_COS=.45;
+const FOUNTAIN_GOLD_COS=.2;
+const FOUNTAIN_PUDDLE_R=.95;
+const FOUNTAIN_PUDDLE_LIFE=3.2;
+const FOUNTAIN_DRINK_EVERY=1.15;
+const FOUNTAIN_DROPS_PER=3;
+SAVE.fountain=Object.assign(
+ {fills:0,sprays:0,golden:0,drunk:0,fouled:0,purified:0,
+  spills:0,held:0,perfect:0,best:0},
+ SAVE.fountain||{});
+for(const k of ['fills','sprays','golden','drunk','fouled',
+ 'purified','spills','held','perfect','best']){
+ const v=+SAVE.fountain[k];
+ SAVE.fountain[k]=Number.isFinite(v)&&v>0?Math.floor(v):0;
+}
+let fountainRoom=null;
+let fountain=null;
+let fountainFx=[];
+let fountainPuddles=[];
+let fountainBanner=null;
+let fountainFillT=0;
+let fountainDrinkT=0;
+let fountainDrops=0;
+let fountainRoomSprayed=0;
+let fountainRoomFouled=false;
+let fountainRoomSpilled=false;
+let fountainClearPaid=false;
+let fountainRunHeld=0;
+function fountainEligible(r){
+ return !!r&&FOUNTAIN_ROOMS.includes(r.kind)&&!r.cleared;
+}
+function fountainResetRun(){
+ fountainRoom=null;
+ fountain=null;
+ fountainFx=[];
+ fountainPuddles=[];
+ fountainBanner=null;
+ fountainFillT=0;
+ fountainDrinkT=0;
+ fountainDrops=0;
+ fountainRoomSprayed=0;
+ fountainRoomFouled=false;
+ fountainRoomSpilled=false;
+ fountainClearPaid=false;
+ fountainRunHeld=0;
+}
+function fountainSpot(r){
+ const sx=((r.gx||0)+(r.gy||0))%2?1:-1;
+ const sz=((r.gx||0)*2+(r.gy||0))%2?1:-1;
+ return {x:sx*3.15,z:sz*4.35};
+}
+function fountainRoomSetup(r){
+ fountainFx=[];
+ fountainPuddles=[];
+ fountainBanner=null;
+ fountainFillT=0;
+ fountainDrinkT=FOUNTAIN_DRINK_EVERY;
+ fountainDrops=0;
+ fountainRoomSprayed=0;
+ fountainRoomFouled=false;
+ fountainRoomSpilled=false;
+ fountainClearPaid=false;
+ fountainRoom=fountainEligible(r)?r:null;
+ if(fountainRoom){
+  const spot=fountainSpot(r);
+  fountain={x:spot.x,z:spot.z,charges:2,foul:0,
+   ph:Math.random()*6.283};
+  fountainBanner={
+   text:'SAINT FOUNTAIN - FILL, THEN DASH TO SPRAY',
+   t:1.7
+  };
+ }else{
+  fountain=null;
+ }
+}
+function fountainGolden(){
+ return combo>=8;
+}
+function fountainFillRate(){
+ return FOUNTAIN_FILL_EVERY*(1+(fountain?fountain.foul:0)*.45);
+}
+function fountainNearHero(){
+ if(!fountain)return false;
+ return Math.hypot(P.x-fountain.x,P.z-fountain.z)<=
+  FOUNTAIN_RING_R;
+}
+function fountainAddCharge(n,why){
+ if(!fountain)return 0;
+ const before=fountain.charges;
+ fountain.charges=clamp(fountain.charges+n,0,FOUNTAIN_MAX);
+ const gained=fountain.charges-before;
+ if(gained>0){
+  SAVE.fountain.fills+=gained;
+  if(fountain.charges>SAVE.fountain.best){
+   SAVE.fountain.best=fountain.charges;
+  }
+  if(why==='ring'){
+   fountainBanner={
+    text:'CHALICE '+fountain.charges+'/'+FOUNTAIN_MAX+
+     ' - DASH TO SPRAY',
+    t:.9
+   };
+   beep(880+fountain.charges*90,.1,'sine');
+  }
+ }
+ return gained;
+}
+function fountainPurify(){
+ if(!fountain||fountain.foul<=0)return false;
+ fountain.foul=0;
+ SAVE.fountain.purified++;
+ fountainBanner={text:'FOUNTAIN PURIFIED',t:1.1};
+ burst(fountain.x,1.2,fountain.z,0x9be7ff,26,3);
+ beep(1174,.16,'triangle');
+ return true;
+}
+function fountainOnKill(e){
+ if(!fountainRoom||room!==fountainRoom||!fountain)return;
+ if(Math.hypot(e.x-fountain.x,e.z-fountain.z)<2.1){
+  fountainPurify();
+ }
+ fountainDrops++;
+ if(fountainDrops>=FOUNTAIN_DROPS_PER){
+  fountainDrops=0;
+  if(fountainAddCharge(1,'drops')>0){
+   fountainBanner={
+    text:'DROPLETS TOP THE CHALICE '+
+     fountain.charges+'/'+FOUNTAIN_MAX,
+    t:1
+   };
+   burst(P.x,1.5,P.z,0x9be7ff,14,2.4);
+  }
+ }
+}
+function fountainSprayHits(golden){
+ const fx=Math.sin(P.face),fz=Math.cos(P.face);
+ const cosAt=golden?FOUNTAIN_GOLD_COS:FOUNTAIN_SPRAY_COS;
+ const hits=[];
+ for(const e of enemies){
+  if(e.dead)continue;
+  const dx=e.x-P.x,dz=e.z-P.z;
+  const dist=Math.hypot(dx,dz);
+  if(dist>FOUNTAIN_SPRAY_R||dist<.001)continue;
+  if((dx*fx+dz*fz)/dist<cosAt)continue;
+  hits.push(e);
+ }
+ return hits;
+}
+function fountainLayPuddle(x,z,golden){
+ fountainPuddles.push({
+  x:clamp(x,-RX+.5,RX-.5),
+  z:clamp(z,-RZ+.5,RZ-.5),
+  life:FOUNTAIN_PUDDLE_LIFE,
+  tick:0,golden:!!golden
+ });
+ if(fountainPuddles.length>9)fountainPuddles.shift();
+}
+function fountainOnDash(){
+ if(!fountainRoom||room!==fountainRoom||!fountain)return;
+ if(fountain.charges<=0){
+  if(fountainNearHero()){
+   fountainBanner={
+    text:'CHALICE EMPTY - STAND IN THE RING',
+    t:.9
+   };
+  }
+  return;
+ }
+ fountain.charges--;
+ const golden=fountainGolden();
+ const weak=fountain.foul>0;
+ SAVE.fountain.sprays++;
+ if(golden)SAVE.fountain.golden++;
+ fountainRoomSprayed++;
+ const dmg=golden?3:weak?1:2;
+ const hits=fountainSprayHits(golden);
+ for(const e of hits){
+  e.stun=Math.max(e.stun||0,golden?.9:.55);
+  damageEnemy(e,dmg,(e.x-P.x)*1.9,(e.z-P.z)*1.9);
+  burst(e.x,.9,e.z,golden?0xffd166:0x9be7ff,12,3);
+ }
+ const fx=Math.sin(P.face),fz=Math.cos(P.face);
+ for(let i=1;i<=3;i++){
+  fountainLayPuddle(P.x+fx*i*1.05,P.z+fz*i*1.05,golden);
+ }
+ for(let i=0;i<16;i++){
+  const u=i/15;
+  fountainFx.push({
+   x:P.x+fx*(0.4+u*2.7)+(Math.random()-.5)*.7*u,
+   z:P.z+fz*(0.4+u*2.7)+(Math.random()-.5)*.7*u,
+   y:1.15-Math.abs(u-.45)*1.1,
+   t:.45,hex:golden?0xffd166:0x9be7ff
+  });
+ }
+ fountainBanner={
+  text:(golden?'GOLDEN SPRAY':'HOLY SPRAY')+
+   (hits.length?' - '+hits.length+' SOAKED':'')+
+   ' - '+fountain.charges+' LEFT',
+  t:1
+ };
+ beep(golden?1568:1046,.14,'triangle');
+}
+function fountainOnHurt(){
+ if(!fountainRoom||room!==fountainRoom||!fountain)return;
+ if(fountain.charges<=0)return;
+ const spilled=Math.min(2,fountain.charges);
+ fountain.charges-=spilled;
+ fountainRoomSpilled=true;
+ SAVE.fountain.spills++;
+ fountainLayPuddle(P.x,P.z,false);
+ fountainBanner={
+  text:'CHALICE SPILLED - '+spilled+' LOST',
+  t:1.1
+ };
+ burst(P.x,1.1,P.z,0x9be7ff,18,2.8);
+}
+function fountainDrink(){
+ if(!fountain)return false;
+ if(fountain.charges>0){
+  fountain.charges--;
+  SAVE.fountain.drunk++;
+  fountainBanner={
+   text:'A FOE DRINKS - '+fountain.charges+' LEFT',
+   t:1
+  };
+  burst(fountain.x,1,fountain.z,0xff8fa3,12,2.2);
+  beep(392,.12,'square');
+  return true;
+ }
+ if(fountain.foul<3){
+  fountain.foul++;
+  fountainRoomFouled=true;
+  SAVE.fountain.fouled++;
+  fountainBanner={
+   text:'WATER FOULED - KILL NEAR THE FOUNTAIN',
+   t:1.2
+  };
+  burst(fountain.x,1,fountain.z,0x9a93a8,14,2.2);
+  beep(311,.14,'square');
+  return true;
+ }
+ return false;
+}
+function fountainUpdate(dt){
+ if(fountainBanner){
+  fountainBanner.t-=dt;
+  if(fountainBanner.t<=0)fountainBanner=null;
+ }
+ for(const fx of fountainFx)fx.t-=dt;
+ fountainFx=fountainFx.filter(fx=>fx.t>0);
+ for(const p of fountainPuddles){
+  p.life-=dt;
+  p.tick-=dt;
+ }
+ fountainPuddles=fountainPuddles.filter(p=>p.life>0);
+ if(!fountainRoom||room!==fountainRoom||!fountain)return;
+ if(state!=='play')return;
+ /* puddles burn where the spray landed, so aiming the cone
+    also paints the floor the pack must cross */
+ for(const p of fountainPuddles){
+  if(p.tick>0)continue;
+  p.tick=.8;
+  for(const e of enemies){
+   if(e.dead)continue;
+   if(Math.hypot(e.x-p.x,e.z-p.z)>FOUNTAIN_PUDDLE_R)continue;
+   e.stun=Math.max(e.stun||0,.25);
+   damageEnemy(e,p.golden?2:1,(e.x-p.x)*.8,(e.z-p.z)*.8);
+   burst(e.x,.5,e.z,p.golden?0xffd166:0x9be7ff,7,2);
+  }
+ }
+ /* filling is a channel: the ring is safe from nothing,
+    so every charge is bought with exposure */
+ if(fountainNearHero()&&fountain.charges<FOUNTAIN_MAX){
+  fountainFillT+=dt;
+  if(fountainFillT>=fountainFillRate()){
+   fountainFillT=0;
+   fountainAddCharge(1,'ring');
+   burst(fountain.x,1.3,fountain.z,0x9be7ff,16,2.6);
+  }
+ }else{
+  fountainFillT=Math.max(0,fountainFillT-dt*1.5);
+ }
+ /* foes at the basin drink on a timer; guarding the corner
+    is part of holding the water */
+ const drinker=enemies.some(e=>!e.dead&&
+  Math.hypot(e.x-fountain.x,e.z-fountain.z)<1.25);
+ if(drinker){
+  fountainDrinkT-=dt;
+  if(fountainDrinkT<=0){
+   fountainDrinkT=FOUNTAIN_DRINK_EVERY;
+   fountainDrink();
+  }
+ }else{
+  fountainDrinkT=FOUNTAIN_DRINK_EVERY;
+ }
+}
+function fountainOnRoomClear(){
+ if(!fountainRoom||room!==fountainRoom||!fountain)return;
+ if(fountainClearPaid)return;
+ fountainClearPaid=true;
+ const held=fountain.charges;
+ const perfect=!fountainRoomFouled&&!fountainRoomSpilled&&
+  held>=3;
+ const rose=2+held+(perfect?2:0);
+ const time=.5+held*.15+(perfect?.4:0);
+ essence+=rose;
+ life=Math.min(maxLife,life+time);
+ addScore(perfect?460:240+held*40);
+ SAVE.fountain.held++;
+ fountainRunHeld++;
+ if(perfect)SAVE.fountain.perfect++;
+ fountainBanner={
+  text:(perfect?'PERFECT WATER':'FOUNTAIN HELD')+
+   ' '+held+' CHARGES +'+rose+' ROSE',
+  t:2
+ };
+ burst(fountain.x,1.6,fountain.z,0x9be7ff,38,4.2);
+ beep(1318,.22,'triangle');
+ save();
+}
+function fountainDrawBasin(){
+ const f=fountain;
+ const waterHex=f.foul>0?0x7a7f8a:
+  fountainGolden()?0xffd166:0x4fc3e8;
+ /* floor ring the hero must stand in */
+ for(let i=0;i<14;i++){
+  const a=i/14*6.283+t*.35;
+  box(f.x+Math.cos(a)*FOUNTAIN_RING_R,.05,
+   f.z+Math.sin(a)*FOUNTAIN_RING_R,
+   .22,.08,.22,waterHex,a,0,.85);
+ }
+ /* basin: octagonal suggestion from rotated slabs */
+ box(f.x,.28,f.z,1.7,.56,1.7,0x8a93b8,0,0,.98);
+ box(f.x,.28,f.z,1.7,.56,1.7,0x79839f,.785,0,.98);
+ box(f.x,.58,f.z,1.45,.14,1.45,0xaab4d4,0,0,.98);
+ const depth=.12+f.charges*.07;
+ box(f.x,.62+depth/2,f.z,1.25,depth,1.25,waterHex,
+  0,0,.88);
+ /* pillar and spout */
+ box(f.x,1.05,f.z,.34,.95,.34,0x8a93b8,0,0,.98);
+ box(f.x,1.58,f.z,.85,.18,.85,0xaab4d4,.785,0,.98);
+ box(f.x,1.78,f.z,.3,.3,.3,waterHex,t*1.4,0,.95);
+ /* falling arcs from the spout to the basin */
+ for(let i=0;i<4;i++){
+  const a=i*1.571+f.ph;
+  for(let j=1;j<=3;j++){
+   const u=j/3;
+   box(f.x+Math.cos(a)*(.18+u*.42),
+    1.66-u*u*.95,
+    f.z+Math.sin(a)*(.18+u*.42),
+    .09,.14,.09,waterHex,0,0,.8);
+  }
+ }
+ /* charge pips orbit the spout, shape-coded with the HUD */
+ for(let i=0;i<FOUNTAIN_MAX;i++){
+  const a=t*2.2+i*1.257;
+  const on=i<f.charges;
+  box(f.x+Math.cos(a)*.72,2.05+Math.sin(t*4+i)*.06,
+   f.z+Math.sin(a)*.72,.17,.17,.17,
+   on?waterHex:0x3a4060,a,0,on?.98:.6);
+ }
+ if(f.foul>0){
+  for(let i=0;i<f.foul;i++){
+   box(f.x+(i-1)*.4,.95,f.z+.55,.16,.3,.16,
+    0x9a93a8,t*3+i,0,.85);
+  }
+ }
+}
+function fountainDraw(){
+ if(room!==fountainRoom||!fountain)return;
+ fountainDrawBasin();
+ for(const p of fountainPuddles){
+  const hex=p.golden?0xffd166:0x4fc3e8;
+  const fade=clamp(p.life/.7,0,1);
+  box(p.x,.045,p.z,FOUNTAIN_PUDDLE_R*1.5,.05,
+   FOUNTAIN_PUDDLE_R*1.5,hex,.4,0,.45*fade);
+  box(p.x,.07,p.z,FOUNTAIN_PUDDLE_R,.05,
+   FOUNTAIN_PUDDLE_R,hex,1.1,0,.6*fade);
+ }
+ for(const fx of fountainFx){
+  box(fx.x,fx.y,fx.z,.11,.16,.11,fx.hex,0,0,
+   clamp(fx.t/.45,0,1)*.95);
+ }
+}
+function fountainHud(){
+ if(state!=='play'||paused)return;
+ if(fountainRoom===room&&fountain){
+  const golden=fountainGolden();
+  x.save();
+  x.fillStyle='rgba(10,24,42,.72)';
+  x.beginPath();
+  x.roundRect(18,604,214,58,14);
+  x.fill();
+  x.strokeStyle=fountain.foul>0?'#9a93a8':
+   golden?'#ffd166':'#9be7ff';
+  x.lineWidth=2;
+  x.stroke();
+  x.textAlign='left';
+  x.fillStyle='#ffffff';
+  x.font='900 13px system-ui,sans-serif';
+  x.fillText('SAINT FOUNTAIN',34,626);
+  x.fillStyle=fountain.foul>0?'#c9c2d8':'#cfeaff';
+  x.font='800 11px system-ui,sans-serif';
+  const detail=fountain.foul>0?'FOULED - KILL NEAR IT':
+   golden?'GOLDEN WATER - DASH':
+   fountain.charges>=FOUNTAIN_MAX?'FULL - DASH TO SPRAY':
+   fountainNearHero()?'FILLING THE CHALICE':
+   fountain.charges>0?'DASH SPRAYS THE CONE':
+   'STAND IN THE RING';
+  x.fillText(detail,34,644,150);
+  for(let i=0;i<FOUNTAIN_MAX;i++){
+   x.fillStyle=i<fountain.charges?
+    (golden?'#ffd166':'#4fc3e8'):
+    'rgba(255,255,255,.22)';
+   x.beginPath();
+   x.arc(158+i*16,620,5.5,0,6.29);
+   x.fill();
+  }
+  for(let i=0;i<FOUNTAIN_DROPS_PER;i++){
+   x.fillStyle=i<fountainDrops?'#9be7ff':
+    'rgba(255,255,255,.22)';
+   x.beginPath();
+   x.arc(166+i*16,644,4,0,6.29);
+   x.fill();
+  }
+  x.restore();
+ }
+ if(fountainBanner){
+  x.save();
+  x.textAlign='center';
+  x.globalAlpha=clamp(fountainBanner.t/.3,0,1);
+  x.font='900 26px system-ui,sans-serif';
+  x.lineWidth=6;
+  x.strokeStyle='rgba(15,12,35,.9)';
+  x.strokeText(fountainBanner.text,360,916);
+  x.fillStyle='#cfeaff';
+  x.fillText(fountainBanner.text,360,916);
+  x.restore();
+ }
+}
+function fountainSelftest(ok){
+ const old={
+  room:room,state:state,paused:paused,
+  froom:fountainRoom,fountain:fountain,fx:fountainFx,
+  puddles:fountainPuddles,banner:fountainBanner,
+  fillT:fountainFillT,drinkT:fountainDrinkT,
+  drops:fountainDrops,sprayed:fountainRoomSprayed,
+  fouled:fountainRoomFouled,spilled:fountainRoomSpilled,
+  paid:fountainClearPaid,runHeld:fountainRunHeld,
+  enemies:enemies,Px:P.x,Pz:P.z,Py:P.y,face:P.face,
+  essence:essence,life:life,combo:combo,comboT:comboT,
+  score:score,toast:toast,
+  save:JSON.parse(JSON.stringify(SAVE.fountain))
+ };
+ try{
+  const fight={kind:'fight',gx:2,gy:3,layout:3};
+  const shop={kind:'shop',gx:0,gy:0,layout:0};
+  ok('fountain-eligible-fight',fountainEligible(fight));
+  ok('fountain-ineligible-shop',!fountainEligible(shop));
+  room=fight;state='play';paused=false;
+  enemies=[];P.x=0;P.z=0;P.face=0;combo=0;
+  fountainRoomSetup(fight);
+  ok('fountain-spawns-with-water',
+   fountainRoom===fight&&fountain&&fountain.charges===2);
+  const spot=fountainSpot(fight);
+  ok('fountain-spot-deterministic',
+   fountain.x===spot.x&&fountain.z===spot.z);
+  P.x=fountain.x;P.z=fountain.z;
+  ok('fountain-ring-detects-hero',fountainNearHero());
+  fountainFillT=0;
+  fountainUpdate(FOUNTAIN_FILL_EVERY+.01);
+  ok('fountain-ring-fills',fountain.charges===3);
+  P.x=0;P.z=0;
+  fountainFillT=.5;
+  fountainUpdate(.1);
+  ok('fountain-fill-decays-outside',fountainFillT<.5);
+  ok('fountain-add-charge-caps',
+   fountainAddCharge(99,'test')===2&&
+   fountain.charges===FOUNTAIN_MAX);
+  const foe={x:P.x,z:P.z+2,r:.35,hp:40,maxhp:40,vx:0,vz:0,
+   flash:0,dead:false};
+  const behind={x:P.x,z:P.z-2,r:.35,hp:40,maxhp:40,vx:0,
+   vz:0,flash:0,dead:false};
+  enemies=[foe,behind];
+  P.face=0;
+  const hits=fountainSprayHits(false);
+  ok('fountain-cone-faces-forward',
+   hits.includes(foe)&&!hits.includes(behind));
+  const hpBefore=foe.hp;
+  fountainOnDash();
+  ok('fountain-dash-sprays-and-spends',
+   foe.hp<hpBefore&&behind.hp===40&&
+   fountain.charges===FOUNTAIN_MAX-1&&
+   fountainPuddles.length===3);
+  ok('fountain-spray-stuns',foe.stun>0);
+  combo=8;
+  ok('fountain-golden-at-combo-8',fountainGolden());
+  const hpGold=foe.hp;
+  fountainOnDash();
+  ok('fountain-golden-hits-harder',hpGold-foe.hp>=3);
+  combo=0;
+  fountain.charges=0;
+  const puddleCount=fountainPuddles.length;
+  fountainOnDash();
+  ok('fountain-empty-dash-no-spray',
+   fountainPuddles.length===puddleCount);
+  fountain.charges=4;
+  fountainOnHurt();
+  ok('fountain-hurt-spills-two',
+   fountain.charges===2&&fountainRoomSpilled);
+  fountainDrops=0;
+  fountain.charges=1;
+  const far={x:0,z:0,dead:true};
+  fountainOnKill(far);
+  fountainOnKill(far);
+  ok('fountain-drops-gather',fountainDrops===2);
+  fountainOnKill(far);
+  ok('fountain-third-drop-tops-up',
+   fountain.charges===2&&fountainDrops===0);
+  ok('fountain-drink-drains',fountainDrink()&&
+   fountain.charges===1);
+  fountain.charges=0;
+  ok('fountain-drink-fouls-empty',fountainDrink()&&
+   fountain.foul===1&&fountainRoomFouled);
+  ok('fountain-foul-slows-fill',
+   fountainFillRate()>FOUNTAIN_FILL_EVERY);
+  fountainOnKill({x:fountain.x,z:fountain.z,dead:true});
+  ok('fountain-kill-near-purifies',fountain.foul===0);
+  fountainPuddles=[{x:foe.x,z:foe.z,life:2,tick:0,
+   golden:false}];
+  const hpPuddle=foe.hp;
+  fountainUpdate(.01);
+  ok('fountain-puddle-burns',foe.hp<hpPuddle);
+  fountain.charges=5;
+  fountainRoomFouled=false;
+  fountainRoomSpilled=false;
+  fountainClearPaid=false;
+  const essBefore=essence;
+  fountainOnRoomClear();
+  ok('fountain-clear-pays-held-water',
+   essence>essBefore&&fountainClearPaid);
+  const essPaid=essence;
+  fountainOnRoomClear();
+  ok('fountain-clear-pays-once',essence===essPaid);
+  ok('fountain-save-shape',
+   ['fills','sprays','golden','drunk','fouled','purified',
+    'spills','held','perfect','best'].every(k=>
+    Number.isFinite(SAVE.fountain[k])&&
+    SAVE.fountain[k]>=0));
+  fountainRoomSetup(shop);
+  ok('fountain-shop-room-empty',
+   fountainRoom===null&&fountain===null);
+ }finally{
+  room=old.room;state=old.state;paused=old.paused;
+  fountainRoom=old.froom;fountain=old.fountain;
+  fountainFx=old.fx;fountainPuddles=old.puddles;
+  fountainBanner=old.banner;
+  fountainFillT=old.fillT;fountainDrinkT=old.drinkT;
+  fountainDrops=old.drops;
+  fountainRoomSprayed=old.sprayed;
+  fountainRoomFouled=old.fouled;
+  fountainRoomSpilled=old.spilled;
+  fountainClearPaid=old.paid;
+  fountainRunHeld=old.runHeld;
+  enemies=old.enemies;
+  P.x=old.Px;P.z=old.Pz;P.y=old.Py;P.face=old.face;
+  essence=old.essence;life=old.life;
+  combo=old.combo;comboT=old.comboT;
+  score=old.score;toast=old.toast;
+  SAVE.fountain=old.save;
+ }
+}
 /* GRAVE BLOOMS: foe deaths leave a short-lived, room-local harvest. */
 const BLOOM_ORDER=['rose','clock','thorn','shield','fever'];
 const BLOOM_DEFS={
@@ -10115,7 +10709,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
- bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);
+ bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -10340,7 +10934,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -10381,7 +10975,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -10406,7 +11000,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
- if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();
+ if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -10432,7 +11026,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);
+  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -10576,7 +11170,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -10604,7 +11198,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -10617,7 +11211,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -11553,7 +12147,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
- aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();
+ aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -12060,7 +12654,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();}bloomHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();}bloomHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -13012,6 +13606,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   orrerySelftest(ok);
   processionSelftest(ok);
   kiteSelftest(ok);
+  fountainSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
