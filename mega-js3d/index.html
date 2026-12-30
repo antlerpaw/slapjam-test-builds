@@ -283,7 +283,7 @@ let state='title',t=0,life=10,lives=1,keys=0,essence=0,combo=0,comboT=0,score=0,
 let room=at(2,4),enemies=[],pickups=[],parts=[],orbs=[],ghost=[],ghostRec=[],ghostT=0;
 let slashFx=0,slashDir=0,dashCd=0,slashCd=0,invuln=0,boss=null;
 let up={speed:0,slash:0,heart:0,shield:0,magnet:0,clock:0,combo:0,essence:0,dash:0,mochi:0,ghost:0,luck:0,armor:0,thorns:0};
-let shield=0,magnetT=0,slowT=0,hitstop=0,toast=null,levelMsg='',spikes=[],briars=[],ash=[],chimes=[],dashReward=false,spikeCd=0;
+let shield=0,magnetT=0,slowT=0,hitstop=0,toast=null,levelMsg='',spikes=[],briars=[],ash=[],chimes=[],trellises=[],dashReward=false,spikeCd=0;
 /* CENSER ACOLYTE (pedał): ash-hooded cat that swings a smoking censer.
    It keeps its distance, telegraphs a ring on the saint's feet, then
    drops a lingering smoke cloud there. Smoke hurts whoever stands in
@@ -716,6 +716,31 @@ function drawKites(){
   }
  }
 }
+
+/* pex i senis: petals mark the trellis wake. */
+const TRELLIS_RADIUS=1.6;
+function trellisShake(a,bloom=false){if(a.cd>0)return false;a.cd=1.1;a.petals=.55;
+ if(bloom&&combo>=8){addScore(80);life=Math.min(maxLife,life+.35);}
+ if(!bloom)for(const e of enemies){const dx=e.x-a.x,dz=e.z-a.z,d=Math.hypot(dx,dz);
+  if(d<TRELLIS_RADIUS&&d>.01&&!e.dead&&!e.wisp){e.stun=Math.max(e.stun||0,.8);
+   damageEnemy(e,1,dx/d*5,dz/d*5)}}
+ burst(a.x,.55,a.z,0xff9bb7,12,2.2);return true}
+function trellisSlash(){let hit=false;for(const a of trellises)
+ if(Math.hypot(P.x-a.x,P.z-a.z)<1.65)hit=trellisShake(a,true)||hit;return hit}
+function trellisDashPass(){let hit=false;for(const a of trellises)
+ if(Math.hypot(P.x-a.x,P.z-a.z)<2.25)hit=trellisShake(a)||hit;return hit}
+function trellisUpdate(dt){for(const a of trellises){a.cd=Math.max(0,a.cd-dt);a.petals=Math.max(0,a.petals-dt)}}
+function drawRoseTrellis(){for(const a of trellises){
+ for(const s of[-.78,.78]){box(a.x+s,1.05,a.z,.18,2.1,.2,0x624737);box(a.x+s,.16,a.z,.34,.22,.38,0x8b6848)}
+ box(a.x,2.12,a.z,1.82,.2,.24,0x624737);
+ for(let i=0;i<7;i++){const x=a.x-.78+i*.26,y=.45+(i%3)*.48;
+  box(x,y,a.z-.13,.09,.64,.08,0x397447,(i%2?-.3:.3));
+  if(i%2===0)sph(x,y+.17,a.z-.2,.13,i%4?0xd83b68:0xff7898,.95)}
+ for(let i=0;i<14;i++){const ang=i/14*6.283;
+  box(a.x+Math.cos(ang)*TRELLIS_RADIUS,.055,a.z+Math.sin(ang)*TRELLIS_RADIUS,.13,.035,.09,0xf18aa6,ang,0,.42)}
+ if(a.petals>0)for(let i=0;i<12;i++){const ang=i*2.4+a.ph;
+  box(a.x+Math.cos(ang)*(.3+(1-a.petals/.55)*1.2),.3+(i%4)*.13,a.z+Math.sin(ang)*(.3+(1-a.petals/.55)*1.2),.1,.045,.08,0xff8eae,ang,0,.9*a.petals/.55)}
+ }}
 
 /* Ash drifts and holy fonts are drawn in the arena scene, not as a
    side effect of querying smoke: smokeAt stays a pure lookup. */
@@ -2235,7 +2260,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -2309,6 +2334,8 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
   kites.push({x:side*2.6,z:-.9,ang:rnd()*6,rad:KITE_IDLE_R,
    dir:side,ph:rnd()*6,cd:0,swoop:0,boost:1,kx:0,kz:0,ky:2.3});
  }
+ if((r.kind==='fight'||r.kind==='key')&&[6,37].includes(r.layout||0))
+  for(const sx of[-2.75,2.75])trellises.push({x:sx,z:.15,ph:rnd()*6,cd:0,petals:0});
  if((r.kind==='fight'||r.kind==='key')&&[3,8].includes(r.layout||0))
   for(const[sx,sz]of(r.layout===3?[[-3,-1.8],[3,1.8]]:[[-3,1.8],[3,-1.8]]))
    ash.push({x:sx,z:sz,r:1.05,ph:rnd()*6,burst:0});
@@ -2683,7 +2710,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -2713,7 +2740,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -2766,7 +2793,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -3531,7 +3558,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -5638,6 +5665,23 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    P.x=svK.x;P.z=svK.z;
    if(ks){kr.spawned=ks.spawned;kr.cleared=ks.cleared;kr.seen=ks.seen;kr.props=ks.props;
     kr.savedPickups=ks.savedPickups;kr.kind=ks.kind;kr.layout=ks.layout}
+  }
+  {const svT={room,enemies,trellises,combo,score,life,x:P.x,z:P.z};
+   const tr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const ts=tr&&{spawned:tr.spawned,cleared:tr.cleared,seen:tr.seen,props:tr.props,
+    savedPickups:tr.savedPickups,kind:tr.kind,layout:tr.layout};
+   if(tr){room=tr;tr.kind='fight';tr.layout=37;tr.spawned=false;tr.cleared=false;spawnRoom(tr)}
+   ok('trellis-spawn-layout',trellises.length===2&&trellises.every(a=>a.cd===0));
+   trellises=[{x:0,z:0,ph:0,cd:0,petals:0}];P.x=.4;P.z=0;combo=0;
+   const guardian={x:1,z:0,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1};enemies=[guardian];
+   ok('trellis-dash-damages',trellisDashPass()&&guardian.hp===5&&guardian.vx>0);
+   ok('trellis-cooldown-blocks',!trellisDashPass()&&guardian.hp===5);
+   trellises[0].cd=0;combo=8;score=0;life=4;P.x=0;P.z=0;
+   ok('trellis-slash-pays',trellisSlash()&&score>0&&life>4);
+   V=[];drawRoseTrellis();ok('trellis-draw-vertices',V.length>150);V=[];
+   room=svT.room;enemies=svT.enemies;trellises=svT.trellises;combo=svT.combo;score=svT.score;life=svT.life;P.x=svT.x;P.z=svT.z;
+   if(ts){tr.spawned=ts.spawned;tr.cleared=ts.cleared;tr.seen=ts.seen;tr.props=ts.props;
+    tr.savedPickups=ts.savedPickups;tr.kind=ts.kind;tr.layout=ts.layout}
   }
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
