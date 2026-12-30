@@ -1254,6 +1254,84 @@ function drawWheels(){
   }
  }
 }
+
+/* SENTINEL STATUES (debil): a stone cat on a plinth in throne
+   layouts sweeps a gaze cone around the room. Guardians caught in
+   the gaze are petrified to a crawl, but the saint caught in it
+   feels her 10s life drain faster. Slash the statue to knock its
+   head a quarter turn and point the gaze somewhere useful. No
+   HUD: the pale cone on the floor is the whole interface. */
+let sentinels=[];
+const GAZE_R=4.6,GAZE_HALF=.42,GAZE_TURN=.32;
+function gazeAngle(s){return s.base+t*GAZE_TURN*s.dir}
+function inGaze(s,x,z){
+ const dx=x-s.x,dz=z-s.z,d=Math.hypot(dx,dz);
+ if(d>GAZE_R||d<.4)return false;
+ const a=Math.atan2(dx,dz);
+ let diff=Math.abs(a-gazeAngle(s))%(Math.PI*2);
+ if(diff>Math.PI)diff=Math.PI*2-diff;
+ return diff<GAZE_HALF;
+}
+function sentinelUpdate(dt){
+ for(const s of sentinels){
+  s.ph+=dt*2;
+  if(P.y<.9&&inGaze(s,P.x,P.z)){
+   life=Math.max(.01,life-dt*.8);
+   if(rnd()<dt*12)burst(P.x,1.2,P.z,0xcfc4ff,2,1.8);
+  }
+  for(const e of enemies){
+   if(e.dead||e.boss)continue;
+   if(inGaze(s,e.x,e.z)){
+    e.vx*=Math.pow(.02,dt);e.vz*=Math.pow(.02,dt);
+    e.stun=Math.max(e.stun||0,.12);
+    if(rnd()<dt*7)burst(e.x,.9,e.z,0x8a8a9a,2,1.4);
+   }
+  }
+ }
+}
+function sentinelSlash(){
+ let turned=false;
+ for(const s of sentinels){
+  if(Math.hypot(P.x-s.x,P.z-s.z)<2.5){
+   s.base+=Math.PI/2;turned=true;
+   burst(s.x,2,s.z,0xcfc4ff,24,3.6);
+   beep(440,.2,'triangle');addScore(45);
+  }
+ }
+ return turned;
+}
+function drawSentinels(){
+ for(const s of sentinels){
+  const a=gazeAngle(s);
+  /* gaze cone on the floor */
+  for(let ring=1;ring<=4;ring++){
+   const rr=ring/4*GAZE_R;
+   const n=3+ring*3;
+   for(let i=0;i<n;i++){
+    const aa=a-GAZE_HALF+2*GAZE_HALF*(n===1?.5:i/(n-1));
+    box(s.x+Math.sin(aa)*rr,.06,s.z+Math.cos(aa)*rr,
+     .3,.06,.3,0xcfc4ff,aa,0,.34-ring*.05);
+   }
+  }
+  box(s.x,.3,s.z,1.3,.6,1.3,0x4a3a5e);
+  box(s.x,.72,s.z,1,.24,1,0x6e5a8a);
+  ell(s.x,1.35,s.z,.52,.55,.48,0x8a8a9a,a,0,1,12,9);
+  ell(s.x+Math.sin(a)*.3,1.25,s.z+Math.cos(a)*.3,.34,.38,.18,0xd9d9e2,a,0,1,11,8);
+  const hx=s.x+Math.sin(a)*.12,hz=s.z+Math.cos(a)*.12;
+  ell(hx,2.05,hz,.42,.4,.38,0x9a9aa8,a,0,1,12,9);
+  for(const sd of[-1,1]){
+   const ex=hx+Math.cos(a)*sd*.26,ez=hz-Math.sin(a)*sd*.26;
+   cone(ex,2.52,ez,.14,.42,0x8a8a9a,a,sd*.2,1,6);
+   const eyx=hx+Math.sin(a)*.36+Math.cos(a)*sd*.16;
+   const eyz=hz+Math.cos(a)*.36-Math.sin(a)*sd*.16;
+   ell(eyx,2.12,eyz,.07,.1,.05,0xff3344,a,0,1,8,6);
+  }
+  ell(hx+Math.sin(a)*.4,1.92,hz+Math.cos(a)*.4,.09,.06,.06,0xff5d8f,a,0,1,8,6);
+  torus(s.x,1.78,s.z,.4,.05,0xffd166,a,0,1,20,6);
+  curveTube([[s.x,1,s.z-.4],[s.x+.7,.8,s.z-.8],[s.x+.85,1.4,s.z-.9]],
+   .1,.04,0x8a8a9a,1);
+ }
+}
 /* pex i senis */
 function censerDown(e){
  /* killing the acolyte starves its clouds: they thin out fast */
@@ -1577,7 +1655,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -1680,6 +1758,9 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
 
  if((r.kind==='fight'||r.kind==='key')&&[31,39].includes(r.layout||0))
   wheels.push({x:0,z:-1,ang:rnd()*6,dir:(r.gx+r.gy)%2?1:-1});
+
+ if((r.kind==='fight'||r.kind==='key')&&[19,34].includes(r.layout||0))
+  sentinels.push({x:0,z:-3.6,base:rnd()*6.283,dir:(r.gx+r.gy)%2?1:-1,ph:rnd()*6});
  let n=['start','shrine','gift','shop','secret'].includes(r.kind)?0:
   2+((rnd()*3)|0)+Math.min(3,((level-1)/3)|0)+(ng?1:0);
  if(r.kind==='gift'&&level>=3&&rnd()<.55)enemies.push({x:2.4,z:-3.2,r:.55,hp:6,
@@ -1993,7 +2074,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -2076,7 +2157,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -2836,6 +2917,7 @@ function scene(){V=[];
  drawMoonPools();
  drawCandles();
  drawWheels();
+ drawSentinels();
  drawAshFonts();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
@@ -4755,6 +4837,29 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    room=sv.room;enemies=sv.enemies;wheels=sv.wheels;pickups=sv.pickups;
    P.x=sv.x;P.z=sv.z;P.y=sv.y;
    if(ws){wr.kind=ws.kind;wr.layout=ws.layout;wr.spawned=ws.spawned;wr.cleared=ws.cleared;wr.seen=ws.seen;wr.props=ws.props;wr.savedPickups=ws.savedPickups}
+  }
+
+  {const sv={room,enemies,sentinels,life,t,x:P.x,z:P.z,y:P.y};
+   const sr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const ss=sr&&{kind:sr.kind,layout:sr.layout,spawned:sr.spawned,cleared:sr.cleared,seen:sr.seen,props:sr.props,savedPickups:sr.savedPickups};
+   if(sr){room=sr;sr.kind='fight';sr.layout=19;sr.spawned=false;sr.cleared=false;spawnRoom(sr)}
+   ok('sentinel-spawn-layout',!!sr&&sentinels.length===1);
+   sentinels=[{x:0,z:-3,base:0,dir:1,ph:0}];t=0;
+   ok('sentinel-gaze-cone',inGaze(sentinels[0],0,0)&&!inGaze(sentinels[0],3.5,2));
+   const foe={x:0,z:0,r:.5,hp:6,vx:5,vz:0,ph:0,cd:1,flash:0,tele:0};
+   enemies=[foe];P.x=3.8;P.z=4.5;P.y=0;life=5;
+   sentinelUpdate(.3);
+   ok('sentinel-petrifies-foe',foe.vx<2&&foe.stun>0);
+   P.x=0;P.z=.5;enemies=[];
+   sentinelUpdate(.5);
+   ok('sentinel-gaze-drains-saint',life<4.7);
+   P.x=0;P.z=-1.4;
+   const before=gazeAngle(sentinels[0]);
+   ok('sentinel-slash-turns-head',sentinelSlash()&&Math.abs(gazeAngle(sentinels[0])-before-Math.PI/2)<.01);
+   V=[];drawSentinels();ok('sentinel-drawn',V.length>900);V=[];
+   room=sv.room;enemies=sv.enemies;sentinels=sv.sentinels;life=sv.life;t=sv.t;
+   P.x=sv.x;P.z=sv.z;P.y=sv.y;
+   if(ss){sr.kind=ss.kind;sr.layout=ss.layout;sr.spawned=ss.spawned;sr.cleared=ss.cleared;sr.seen=ss.seen;sr.props=ss.props;sr.savedPickups=ss.savedPickups}
   }
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
