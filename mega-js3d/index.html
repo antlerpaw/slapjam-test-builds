@@ -3609,6 +3609,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilJournalInit',typeof debilJournalInit==='function');
   ok('debil-debilPresetsInit',typeof debilPresetsInit==='function');
   ok('debil-debilInputDisplayInit',typeof debilInputDisplayInit==='function');
   ok('debil-debilPwaInit',typeof debilPwaInit==='function');
@@ -7102,6 +7103,164 @@ function debilPresetsPanel(){
  document.body.appendChild(panel);
 }
 debilPresetsInit();
+
+
+/* ===== debil: saint journal (Shift+J) =====
+   A writable run journal: timestamped notes with run context
+   auto-attached (floor, score, combo, life), stored locally,
+   exportable as markdown. For players who think in sentences
+   and boards that read them. */
+const DEBIL_JOURNAL_KEY='mega-debil-journal';
+function debilJournalLoad(){
+ try{
+  const raw=localStorage.getItem(DEBIL_JOURNAL_KEY);
+  if(raw){
+   const data=JSON.parse(raw);
+   if(Array.isArray(data))return data;
+  }
+ }catch(e){}
+ return[];
+}
+function debilJournalSave(entries){
+ try{localStorage.setItem(DEBIL_JOURNAL_KEY,
+  JSON.stringify(entries.slice(0,200)))}catch(e){}
+}
+function debilJournalInit(){
+ addEventListener('keydown',e=>{
+  if(e.shiftKey&&e.key.toLowerCase()==='j'){
+   e.preventDefault();
+   debilJournalPanel();
+  }
+ });
+ window.__DEBIL_JOURNAL__={
+  get count(){return debilJournalLoad().length},
+  add(text){
+   const entries=debilJournalLoad();
+   entries.unshift(debilJournalEntry(text));
+   debilJournalSave(entries);
+   return entries.length;
+  },
+ };
+}
+function debilJournalEntry(text){
+ return{
+  at:new Date().toISOString(),
+  text:String(text||'').slice(0,500),
+  state:state,floor:floorN,level:level,
+  score:Math.round(score),combo:combo,kills:kills,
+  life:Math.round(life*10)/10,essence:essence,
+  room:room.kind+' '+room.gx+','+room.gy,
+ };
+}
+function debilJournalPanel(){
+ let panel=document.getElementById('debilJournal');
+ if(panel){panel.remove();return}
+ const entries=debilJournalLoad();
+ panel=document.createElement('div');
+ panel.id='debilJournal';
+ panel.style.cssText=[
+  'position:fixed','inset:7% 6%','z-index:125','overflow:auto',
+  'background:rgba(10,9,8,.97)','border:2px solid #ece3d0',
+  'color:#ece3d0','font-family:monospace','padding:18px 20px',
+ ].join(';');
+ const title=document.createElement('div');
+ title.textContent='SAINT JOURNAL · '+entries.length+
+  ' entries · SHIFT+J closes';
+ title.style.cssText='font-size:15px;letter-spacing:.14em;color:#c9a227;margin-bottom:10px';
+ panel.appendChild(title);
+ const input=document.createElement('textarea');
+ input.placeholder='Write it down, saint. Context attaches itself…';
+ input.style.cssText=[
+  'width:100%','min-height:74px','padding:10px','box-sizing:border-box',
+  'background:rgba(236,227,208,.07)',
+  'border:1px solid rgba(236,227,208,.45)','color:#ece3d0',
+  'font-family:monospace','font-size:13px','line-height:1.6',
+ ].join(';');
+ panel.appendChild(input);
+ const row=document.createElement('div');
+ row.style.cssText='display:flex;gap:8px;margin:10px 0;flex-wrap:wrap';
+ const mkBtn=(label,fn,primary)=>{
+  const b=document.createElement('button');
+  b.type='button';b.textContent=label;
+  b.style.cssText=[
+   'padding:9px 13px','font-family:monospace','font-size:12px',
+   'cursor:pointer',
+   'background:'+(primary?'#c9a227':'rgba(236,227,208,.08)'),
+   'color:'+(primary?'#14100a':'#ece3d0'),
+   'border:1px solid rgba(236,227,208,.5)',
+  ].join(';');
+  b.onclick=fn;row.appendChild(b);return b;
+ };
+ mkBtn('ADD ENTRY',()=>{
+  const text=input.value.trim();
+  if(!text){debilToast('JOURNAL · WRITE SOMETHING FIRST');return}
+  entries.unshift(debilJournalEntry(text));
+  debilJournalSave(entries);
+  panel.remove();debilJournalPanel();
+ },true);
+ mkBtn('EXPORT .MD',()=>{
+  const lines=['# DIE AGAIN SAINT — journal',''];
+  entries.forEach(en=>{
+   lines.push('## '+en.at.slice(0,19).replace('T',' '));
+   lines.push('');
+   lines.push(en.text);
+   lines.push('');
+   lines.push('- context: '+en.state+' · floor '+en.floor+
+    ' · score '+en.score+' · combo x'+en.combo+
+    ' · kills '+en.kills+' · life '+en.life+'s · room '+en.room);
+   lines.push('');
+  });
+  const blob=new Blob([lines.join('\n')],
+   {type:'text/markdown'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='die-again-saint-journal.md';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+ });
+ panel.appendChild(row);
+ if(!entries.length){
+  const empty=document.createElement('div');
+  empty.textContent='No entries yet. First death, first lesson, first grudge — write it.';
+  empty.style.cssText='font-size:13px;line-height:1.7;opacity:.85';
+  panel.appendChild(empty);
+ }
+ entries.forEach((en,i)=>{
+  const el=document.createElement('div');
+  el.style.cssText=[
+   'padding:10px 12px','margin:7px 0','line-height:1.65',
+   'font-size:13px','background:rgba(236,227,208,.05)',
+   'border-left:3px solid rgba(201,162,39,.7)',
+  ].join(';');
+  const head=document.createElement('div');
+  head.textContent=en.at.slice(0,19).replace('T',' ')+
+   ' · floor '+en.floor+' · score '+en.score+
+   ' · combo x'+en.combo+' · '+en.room;
+  head.style.cssText='font-size:11px;opacity:.75;margin-bottom:4px';
+  el.appendChild(head);
+  const body=document.createElement('div');
+  body.textContent=en.text;
+  el.appendChild(body);
+  const del=document.createElement('button');
+  del.type='button';del.textContent='delete';
+  del.style.cssText=[
+   'margin-top:7px','padding:5px 9px','font-size:11px',
+   'background:transparent','color:#d8cbb0',
+   'border:1px solid rgba(236,227,208,.4)',
+   'font-family:monospace','cursor:pointer',
+  ].join(';');
+  del.onclick=()=>{
+   entries.splice(i,1);
+   debilJournalSave(entries);
+   panel.remove();debilJournalPanel();
+  };
+  el.appendChild(del);
+  panel.appendChild(el);
+ });
+ document.body.appendChild(panel);
+ setTimeout(()=>input.focus(),30);
+}
+debilJournalInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
