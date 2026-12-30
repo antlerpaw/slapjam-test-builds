@@ -3826,6 +3826,420 @@ function mirrorSelftest(ok){const old={room,state,paused,mirrors:saintMirrors,fx
   const oldV=V;V=[];mirrorDraw();const geo=V.length>0;V=oldV;ok('mirror-builds-3d-geometry',geo);const labels=[],oldFill=x.fillText;try{x.fillText=v=>labels.push(String(v));mirrorBanner={text:'MIRROR STEP',t:1};mirrorHud()}finally{x.fillText=oldFill}ok('mirror-hud-and-banner',labels.some(v=>v.includes('MIRROR STEP')));
   room.cleared=false;const before=essence;mirrorOnRoomClear();ok('mirror-clear-pays-essence',essence>before&&SAVE.mirrors.roomsCleared===old.save.roomsCleared+1);
  }finally{room=old.room;state=old.state;paused=old.paused;saintMirrors=old.mirrors;mirrorFx=old.fx;mirrorBanner=old.banner;mirrorRoom=old.mroom;enemies=old.enemies;P.x=old.Px;P.z=old.Pz;comboT=old.comboT;essence=old.essence;SAVE.mirrors=old.save}}
+/* SAINT TREADLES: a sequence puzzle under the fight.
+   Every fight, key and boss room holds four shape-coded treadle
+   plates (rose, bell, clock, thorn). The HUD strip shows the order
+   to tread them in, with numbers as well as shapes so the puzzle
+   never reads by colour alone. Stepping on the next plate lights
+   it and feeds the combo; stepping on a wrong plate puts every
+   lit plate out and jams that plate briefly. The sequence window
+   starts on the first correct step, so the saint chooses when to
+   commit, but dawdling mid-sequence lets the lit plates cool.
+   Foes counterplay by standing on a plate: a guarded plate will
+   not take the saint's weight, so the guard must be knocked off
+   or killed first. Finishing a sequence rings every plate at
+   once: a nova wounds and stuns the room, pays rose and time,
+   and rolls a longer sequence. Clearing a room where at least
+   one sequence rang pays again, more if it rang without a
+   single wrong step. */
+const TREADLE_ORDER=['rose','bell','clock','thorn'];
+const TREADLE_DEFS={
+ rose:{name:'ROSE',hex:0xff5d8f,css:'#ff5d8f',note:523},
+ bell:{name:'BELL',hex:0xffd166,css:'#ffd166',note:659},
+ clock:{name:'CLOCK',hex:0x9be7ff,css:'#9be7ff',note:784},
+ thorn:{name:'THORN',hex:0x7be4c8,css:'#7be4c8',note:988}
+};
+const TREADLE_SPOTS=[[-3.2,-3.6],[3.2,-3.6],[-3.2,2.8],[3.2,2.8]];
+const TREADLE_WINDOW=14;
+SAVE.treadles=Object.assign(
+ {sequences:0,perfect:0,steps:0,wrong:0,guardsBroken:0,roomsRung:0},
+ SAVE.treadles||{});
+for(const k of ['sequences','perfect','steps','wrong','guardsBroken','roomsRung'])
+ SAVE.treadles[k]=Math.max(0,Math.floor(+SAVE.treadles[k]||0));
+let treadlePlates=[],treadleSeq=[],treadleStep=0,treadleRoom=null;
+let treadleWindowT=0,treadleCooldown=0,treadleRound=1,treadleMistakes=0;
+let treadleBanner=null,treadleFx=[],treadleRoomRung=0,treadleClearPaid=false;
+let treadleRunSeq=0,treadleRunPerfect=0;
+function treadleHash(r,round){
+ let h=((r.gx||0)*73856093)^((r.gy||0)*19349663)^
+  ((r.layout||0)*83492791)^(level*2971215073)^(round*2654435761);
+ h=Math.abs(h|0)||1;
+ return()=>{h=(h*1103515245+12345)&0x7fffffff;return h/0x7fffffff};
+}
+function treadleRollSequence(r,round){
+ const rnd2=treadleHash(r,round);
+ const len=Math.min(4+Math.floor((round-1)/2),6);
+ const seq=[];
+ while(seq.length<len){
+  const pick=TREADLE_ORDER[Math.floor(rnd2()*4)];
+  if(seq.length&&seq[seq.length-1]===pick)continue;
+  seq.push(pick);
+ }
+ return seq;
+}
+function treadleRoomSetup(r){
+ treadleFx=[];treadleBanner=null;
+ if(!r||r.cleared||!['fight','key','boss'].includes(r.kind)){
+  treadlePlates=[];treadleSeq=[];treadleRoom=null;return;
+ }
+ if(treadleRoom===r&&treadlePlates.length===4)return;
+ treadleRoom=r;
+ treadleRound=1;treadleStep=0;treadleWindowT=0;treadleCooldown=0;
+ treadleMistakes=0;treadleRoomRung=0;treadleClearPaid=false;
+ const rot=Math.abs(((r.gx||0)*3+(r.gy||0)*5+(r.layout||0)+level)%4);
+ treadlePlates=TREADLE_ORDER.map((id,i)=>{
+  const spot=TREADLE_SPOTS[(i+rot)%4];
+  return{id,x:spot[0],z:spot[1],lit:0,jam:0,guard:0,inside:false,press:0};
+ });
+ treadleSeq=treadleRollSequence(r,1);
+ if(state==='play'&&!(toast&&toast.roomBanner))
+  toast={kind:'star',t:2.2,
+   label:'SAINT TREADLES - tread the plates in HUD order'};
+}
+function treadleResetRun(){
+ treadlePlates=[];treadleSeq=[];treadleStep=0;treadleRoom=null;
+ treadleWindowT=0;treadleCooldown=0;treadleRound=1;treadleMistakes=0;
+ treadleBanner=null;treadleFx=[];treadleRoomRung=0;
+ treadleClearPaid=false;treadleRunSeq=0;treadleRunPerfect=0;
+}
+function treadleNextId(){
+ return treadleStep<treadleSeq.length?treadleSeq[treadleStep]:null;
+}
+function treadlePlate(id){
+ return treadlePlates.find(p=>p.id===id)||null;
+}
+function treadleRingFx(x,z,hex){
+ treadleFx.push({x,z,hex,t:.6});
+ if(treadleFx.length>20)treadleFx.shift();
+}
+function treadleGuarded(plate){
+ return enemies.some(e=>!e.dead&&!e.boss&&
+  Math.hypot(e.x-plate.x,e.z-plate.z)<.78);
+}
+function treadleStepOn(plate){
+ if(!plate||treadleCooldown>0||plate.jam>0)return false;
+ if(treadleGuarded(plate)){
+  plate.guard=.5;
+  treadleBanner={text:TREADLE_DEFS[plate.id].name+' PLATE GUARDED',t:.9};
+  beep(220,.1,'square');
+  return false;
+ }
+ const want=treadleNextId();
+ if(plate.id!==want){
+  treadleMistakes++;SAVE.treadles.wrong++;
+  for(const p of treadlePlates)p.lit=0;
+  treadleStep=0;treadleWindowT=0;plate.jam=1.6;plate.press=1;
+  treadleBanner={text:'WRONG PLATE - SEQUENCE OUT',t:1.2};
+  treadleRingFx(plate.x,plate.z,0xff704f);
+  burst(plate.x,.5,plate.z,0xff704f,reducedFlashes?6:16,2.6);
+  beep(165,.22,'sawtooth');
+  save();
+  return false;
+ }
+ plate.lit=1;plate.press=1;treadleStep++;
+ SAVE.treadles.steps++;
+ if(treadleStep===1)treadleWindowT=TREADLE_WINDOW;
+ comboT=Math.max(comboT,comboDuration()*.7);
+ addScore(25*treadleStep);
+ treadleRingFx(plate.x,plate.z,TREADLE_DEFS[plate.id].hex);
+ burst(plate.x,.6,plate.z,TREADLE_DEFS[plate.id].hex,
+  reducedFlashes?6:18,3);
+ beep(TREADLE_DEFS[plate.id].note,.16,'triangle');
+ if(treadleStep>=treadleSeq.length)treadleComplete();
+ else treadleBanner={
+  text:TREADLE_DEFS[plate.id].name+' '+treadleStep+'/'+treadleSeq.length,
+  t:.8};
+ return true;
+}
+function treadleComplete(){
+ const perfect=treadleMistakes===0;
+ const gain=4+treadleRound+(perfect?3:0)+
+  (treadleRoom&&treadleRoom.kind==='boss'?6:0);
+ essence+=gain;
+ life=Math.min(maxLife,life+1.2+(perfect?.8:0));
+ addScore(220*treadleRound+(perfect?300:0));
+ combo+=3;comboT=comboDuration();
+ treadleRoomRung++;treadleRunSeq++;
+ SAVE.treadles.sequences++;
+ if(perfect){treadleRunPerfect++;SAVE.treadles.perfect++}
+ treadleBanner={
+  text:(perfect?'PERFECT SEQUENCE':'SEQUENCE RUNG')+' +'+gain+' ROSE',
+  t:1.7};
+ toast={kind:'star',t:2,
+  label:'TREADLES RUNG - nova, +'+gain+' rose'};
+ const dmg=Math.min(2+treadleRound*.7,5);
+ for(const e of[...enemies]){
+  if(e.dead)continue;
+  const d=Math.hypot(e.x-P.x,e.z-P.z)||1;
+  e.stun=Math.max(e.stun||0,e.boss?.5:1.1);
+  damageEnemy(e,e.boss?dmg*.6:dmg,(e.x-P.x)/d*3.4,(e.z-P.z)/d*3.4);
+ }
+ for(const p of treadlePlates){
+  treadleRingFx(p.x,p.z,TREADLE_DEFS[p.id].hex);
+  burst(p.x,.8,p.z,TREADLE_DEFS[p.id].hex,reducedFlashes?8:22,3.8);
+ }
+ beep(1046,.3,'triangle');
+ treadleRound++;treadleStep=0;treadleWindowT=0;
+ treadleMistakes=0;treadleCooldown=1.4;
+ if(treadleRoom)treadleSeq=treadleRollSequence(treadleRoom,treadleRound);
+ save();
+}
+function treadleOnKill(e){
+ if(!e||!treadlePlates.length)return;
+ for(const p of treadlePlates){
+  if(Math.hypot(e.x-p.x,e.z-p.z)<.9){
+   SAVE.treadles.guardsBroken++;
+   comboT=Math.max(comboT,comboDuration()*.8);
+   life=Math.min(maxLife,life+.3);
+   treadleBanner={text:'GUARD BROKEN - '+TREADLE_DEFS[p.id].name+' FREE',t:1};
+   treadleRingFx(p.x,p.z,TREADLE_DEFS[p.id].hex);
+   save();
+   break;
+  }
+ }
+}
+function treadleOnRoomClear(){
+ if(treadleRoom!==room||treadleClearPaid||!treadleRoomRung)return;
+ treadleClearPaid=true;
+ const gain=3+treadleRoomRung*2+(room.kind==='boss'?8:0);
+ essence+=gain;addScore(160*treadleRoomRung);
+ SAVE.treadles.roomsRung++;
+ treadleBanner={text:'TREADLE ROOM +'+gain+' ROSE',t:1.6};
+ toast={kind:'star',t:2,
+  label:'TREADLES HELD x'+treadleRoomRung+' - +'+gain+' rose'};
+ save();
+}
+function treadleUpdate(dt){
+ if(treadleBanner&&(treadleBanner.t-=dt)<=0)treadleBanner=null;
+ for(const f of treadleFx)f.t-=dt;
+ treadleFx=treadleFx.filter(f=>f.t>0);
+ if(!treadlePlates.length||state!=='play'||room!==treadleRoom)return;
+ treadleCooldown=Math.max(0,treadleCooldown-dt);
+ for(const p of treadlePlates){
+  p.jam=Math.max(0,p.jam-dt);
+  p.guard=Math.max(0,p.guard-dt);
+  p.press=Math.max(0,p.press-dt*3);
+ }
+ if(treadleCooldown>0){
+  for(const p of treadlePlates)p.lit=Math.max(0,p.lit-dt*.8);
+  return;
+ }
+ if(treadleStep>0&&treadleWindowT>0){
+  treadleWindowT-=dt;
+  if(treadleWindowT<=0){
+   for(const p of treadlePlates)p.lit=0;
+   treadleStep=0;
+   treadleBanner={text:'TREADLES COOLED - START AGAIN',t:1.2};
+   beep(294,.18,'sine');
+  }
+ }
+ for(const p of treadlePlates){
+  const on=P.y<.35&&Math.hypot(P.x-p.x,P.z-p.z)<.72;
+  if(on&&!p.inside&&p.guard<=0)treadleStepOn(p);
+  /* a guarded refusal does not latch: once the guard is knocked
+     off or killed, the plate takes the saint's weight at once */
+  p.inside=on&&!(p.guard>0&&treadleGuarded(p));
+ }
+}
+function treadleDrawShape(id,px,py,pz,hex,alpha,spin){
+ if(id==='rose'){
+  torus(px,py,pz,.3,.07,hex,spin,0,alpha,20,6);
+  for(let i=0;i<5;i++){
+   const a=spin+i/5*6.283;
+   sph(px+Math.cos(a)*.3,py,pz+Math.sin(a)*.3,.13,hex,.7,alpha);
+  }
+  sph(px,py+.05,pz,.14,0xffe14d,1,alpha);
+ }else if(id==='bell'){
+  box(px,py+.22,pz,.34,.16,.34,hex,spin,0,alpha);
+  box(px,py,pz,.52,.3,.52,hex,spin,0,alpha);
+  box(px,py-.24,pz,.66,.14,.66,hex,spin,0,alpha);
+  sph(px,py-.42,pz,.12,0xfff3c4,1,alpha);
+ }else if(id==='clock'){
+  torus(px,py,pz,.36,.06,hex,0,0,alpha,24,6);
+  box(px,py,pz+.02,.07,.07,.34,0xffffff,spin,0,alpha);
+  box(px,py,pz+.02,.3,.07,.07,0xffffff,spin+1.1,0,alpha);
+  sph(px,py,pz,.09,hex,1,alpha);
+ }else{
+  for(let i=0;i<4;i++){
+   const a=i/4*6.283+.4;
+   box(px+Math.cos(a)*.24,py,pz+Math.sin(a)*.24,
+    .13,.62,.13,hex,a,.5,alpha);
+  }
+  sph(px,py-.18,pz,.17,hex,.8,alpha);
+ }
+}
+function treadleDraw(){
+ if(state!=='play')return;
+ for(const f of treadleFx)
+  torus(f.x,.12,f.z,.4+(1-f.t/.6)*1.1,.05,f.hex,0,0,
+   clamp(f.t/.6,0,1)*.85,26,5);
+ const want=treadleNextId();
+ for(const p of treadlePlates){
+  const def=TREADLE_DEFS[p.id];
+  const guarded=treadleGuarded(p);
+  const isNext=p.id===want&&treadleCooldown<=0;
+  const sink=p.press*.09;
+  box(p.x,.1-sink,p.z,1.34,.2,1.34,0x33244d,0,0,.96);
+  box(p.x,.22-sink,p.z,1.16,.08,1.16,
+   p.jam>0?0x6b3a3a:def.hex,0,0,p.lit>0?.95:isNext?.75:.42);
+  torus(p.x,.3-sink,p.z,.62,.045,
+   guarded?0xff704f:def.hex,0,0,isNext?.95:.45,28,5);
+  if(isNext&&!reducedFlashes)
+   torus(p.x,.34,p.z,.78+.08*Math.sin(t*6),.04,0xffffff,0,0,.8,28,5);
+  treadleDrawShape(p.id,p.x,.78+Math.sin(t*2.4+p.x)*.05,p.z,
+   p.jam>0?0x8a5a5a:def.hex,p.lit>0?1:isNext?.95:.55,t*.7);
+  if(guarded){
+   box(p.x,.5,p.z,.9,.09,.12,0xff704f,.7,0,.95);
+   box(p.x,.5,p.z,.9,.09,.12,0xff704f,-.7,0,.95);
+  }
+  if(p.jam>0)
+   for(let i=0;i<3;i++)
+    box(p.x+(i-1)*.3,.42,p.z+(i%2)*.2,.07,.4,.07,0xffb18c,(i-1)*.4,0,.9);
+ }
+}
+function treadleHudIcon(id,cx,cy,s,css){
+ x.save();x.strokeStyle=css;x.fillStyle=css;x.lineWidth=3*s;
+ if(id==='rose'){
+  x.beginPath();x.arc(cx,cy,10*s,0,6.29);x.stroke();
+  x.beginPath();x.arc(cx,cy,4*s,0,6.29);x.fill();
+ }else if(id==='bell'){
+  x.beginPath();
+  x.moveTo(cx-11*s,cy+9*s);x.lineTo(cx-6*s,cy-8*s);
+  x.lineTo(cx+6*s,cy-8*s);x.lineTo(cx+11*s,cy+9*s);
+  x.closePath();x.stroke();
+  x.beginPath();x.arc(cx,cy+13*s,3*s,0,6.29);x.fill();
+ }else if(id==='clock'){
+  x.strokeRect(cx-10*s,cy-10*s,20*s,20*s);
+  x.beginPath();x.moveTo(cx,cy);x.lineTo(cx,cy-8*s);
+  x.moveTo(cx,cy);x.lineTo(cx+6*s,cy+3*s);x.stroke();
+ }else{
+  x.beginPath();
+  x.moveTo(cx,cy-13*s);x.lineTo(cx+11*s,cy+10*s);
+  x.lineTo(cx-11*s,cy+10*s);x.closePath();x.stroke();
+ }
+ x.restore();
+}
+function treadleHud(){
+ if(state!=='play'||paused)return;
+ if(treadlePlates.length){
+  x.save();
+  x.fillStyle='rgba(22,10,42,.74)';
+  x.beginPath();x.roundRect(18,600,214,58,14);x.fill();
+  x.strokeStyle=treadleCooldown>0?'#ffe14d':'#ffb7d5';
+  x.lineWidth=2;x.stroke();
+  x.textAlign='left';x.fillStyle='#ffffff';
+  x.font='900 12px system-ui,sans-serif';
+  x.fillText('TREADLES R'+treadleRound,28,618);
+  x.fillStyle='#ffb7d5';x.font='800 11px system-ui,sans-serif';
+  x.fillText(treadleCooldown>0?'RUNG!':
+   treadleStep>0?Math.ceil(treadleWindowT)+'s WINDOW':'TREAD IN ORDER',
+   150,618);
+  treadleSeq.forEach((id,i)=>{
+   const cx=44+i*34,cy=640,def=TREADLE_DEFS[id];
+   const done=i<treadleStep,next=i===treadleStep;
+   x.globalAlpha=done||next?1:.45;
+   if(next&&treadleCooldown<=0){
+    x.strokeStyle='#ffffff';x.lineWidth=2;
+    x.beginPath();x.arc(cx,cy,16,0,6.29);x.stroke();
+   }
+   treadleHudIcon(id,cx,cy-3,.85,def.css);
+   x.globalAlpha=1;x.fillStyle=done?'#7be4c8':'#ffffff';
+   x.font='900 11px system-ui,sans-serif';x.textAlign='center';
+   x.fillText(String(i+1),cx,cy+17);
+   const plate=treadlePlate(id);
+   if(next&&plate&&treadleGuarded(plate)){
+    x.fillStyle='#ff704f';x.font='900 15px system-ui,sans-serif';
+    x.fillText('X',cx+13,cy-10);
+   }
+  });
+  x.restore();
+ }
+ if(treadleBanner){
+  x.save();x.textAlign='center';
+  x.globalAlpha=clamp(treadleBanner.t/.3,0,1);
+  x.font='900 28px system-ui,sans-serif';x.lineWidth=6;
+  x.strokeStyle='rgba(15,12,35,.9)';
+  x.strokeText(treadleBanner.text,360,700);
+  x.fillStyle='#ffffff';x.fillText(treadleBanner.text,360,700);
+  x.restore();
+ }
+}
+function treadleSelftest(ok){
+ const old={room,state,paused,plates:treadlePlates,seq:treadleSeq,
+  step:treadleStep,troom:treadleRoom,windowT:treadleWindowT,
+  cooldown:treadleCooldown,round:treadleRound,mistakes:treadleMistakes,
+  banner:treadleBanner,fx:treadleFx,rung:treadleRoomRung,
+  paid:treadleClearPaid,enemies,Px:P.x,Pz:P.z,Py:P.y,
+  essence,life,combo,comboT,toast,
+  save:JSON.parse(JSON.stringify(SAVE.treadles))};
+ try{
+  room={kind:'fight',gx:1,gy:2,layout:3,cleared:false};
+  state='play';paused=false;enemies=[];treadleRoom=null;
+  treadleRoomSetup(room);
+  ok('treadle-plates-created',
+   treadlePlates.length===4&&
+   new Set(treadlePlates.map(p=>p.id)).size===4&&
+   treadleSeq.length===4);
+  ok('treadle-sequence-no-repeats',
+   treadleSeq.every((id,i)=>i===0||id!==treadleSeq[i-1]));
+  const wrong=treadlePlates.find(p=>p.id!==treadleNextId());
+  P.x=wrong.x;P.z=wrong.z;P.y=0;
+  treadleUpdate(.016);
+  ok('treadle-wrong-step-jams',
+   treadleStep===0&&wrong.jam>0&&treadleMistakes===1);
+  wrong.jam=0;treadleMistakes=0;
+  const first=treadlePlate(treadleNextId());
+  const guard={x:first.x,z:first.z,r:.4,hp:9,maxhp:9,
+   vx:0,vz:0,dead:false};
+  enemies=[guard];P.x=first.x;P.z=first.z;first.inside=false;
+  treadleUpdate(.016);
+  ok('treadle-guarded-plate-refuses',treadleStep===0);
+  guard.x+=3;first.inside=false;first.guard=0;
+  treadleUpdate(.016);
+  ok('treadle-correct-step-lights',
+   treadleStep===1&&first.lit>0&&treadleWindowT>0);
+  treadleWindowT=.01;P.x=0;P.z=0;
+  treadleUpdate(.02);
+  ok('treadle-window-cools',treadleStep===0);
+  const foe={x:1,z:0,r:.4,hp:20,maxhp:20,vx:0,vz:0,dead:false};
+  enemies=[foe];P.x=0;P.z=0;
+  const beforeEss=essence,beforeSeq=SAVE.treadles.sequences;
+  for(const id of[...treadleSeq]){
+   const p=treadlePlate(id);p.inside=false;p.jam=0;p.guard=0;
+   P.x=p.x;P.z=p.z;treadleUpdate(.016);P.x=0;P.z=0;
+   treadleUpdate(.016);
+  }
+  ok('treadle-sequence-rings-nova',
+   SAVE.treadles.sequences===beforeSeq+1&&essence>beforeEss&&
+   foe.hp<20&&treadleCooldown>0);
+  const oldV=V;V=[];treadleDraw();
+  const geo=V.length>0;V=oldV;
+  ok('treadle-builds-3d-geometry',geo);
+  const labels=[],oldFill=x.fillText;
+  try{
+   x.fillText=v=>labels.push(String(v));
+   treadleBanner={text:'SEQUENCE RUNG',t:1};treadleHud();
+  }finally{x.fillText=oldFill}
+  ok('treadle-hud-and-banner',
+   labels.some(v=>v.includes('TREADLES'))&&
+   labels.some(v=>v.includes('SEQUENCE RUNG')));
+  room.cleared=false;
+  const beforeClear=essence;
+  treadleOnRoomClear();
+  ok('treadle-clear-pays',essence>beforeClear&&treadleClearPaid);
+ }finally{
+  room=old.room;state=old.state;paused=old.paused;
+  treadlePlates=old.plates;treadleSeq=old.seq;treadleStep=old.step;
+  treadleRoom=old.troom;treadleWindowT=old.windowT;
+  treadleCooldown=old.cooldown;treadleRound=old.round;
+  treadleMistakes=old.mistakes;treadleBanner=old.banner;
+  treadleFx=old.fx;treadleRoomRung=old.rung;
+  treadleClearPaid=old.paid;enemies=old.enemies;
+  P.x=old.Px;P.z=old.Pz;P.y=old.Py;
+  essence=old.essence;life=old.life;combo=old.combo;
+  comboT=old.comboT;toast=old.toast;SAVE.treadles=old.save;
+ }
+}
 /* GRAVE BLOOMS: foe deaths leave a short-lived, room-local harvest. */
 const BLOOM_ORDER=['rose','clock','thorn','shield','fever'];
 const BLOOM_DEFS={
@@ -7079,7 +7493,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
- bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);
+ bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -7304,7 +7718,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -7345,7 +7759,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -7370,7 +7784,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
- if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();
+ if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -7396,7 +7810,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);
+  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -7581,7 +7995,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -8517,7 +8931,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
- aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();
+ aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -9020,7 +9434,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();}bloomHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();}bloomHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -9956,6 +10370,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   lanternSelftest(ok);
   choirSelftest(ok);
   mirrorSelftest(ok);
+  treadleSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
