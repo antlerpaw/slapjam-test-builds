@@ -10816,6 +10816,817 @@ function censerSelftest(ok){
   censerResetRun();ok('censer-reset',censer===null&&censerRoom===null);
  }finally{room=old.room;state=old.state;paused=old.paused;censerRoom=old.censerRoom;censer=old.censer;censerBanner=old.banner;censerClearPaid=old.paid;enemies=old.enemies;P.x=old.Px;P.z=old.Pz;combo=old.combo;comboT=old.comboT;essence=old.essence;life=old.life;maxLife=old.maxLife;score=old.score;SAVE.censer=old.save;V=old.V}
 }
+/* SAINT MYCELIUM: a pale fungal network colonizes the
+   fight. Foes near the saint, or near an already colonized
+   foe, are taken one at a time and grow a little mushroom
+   cap; colonized foes within reach of each other are joined
+   by glowing threads under the floor, so the room becomes a
+   graph you can read at a glance. Nutrient pulses travel the
+   threads from node to node: each arrival bites the host and
+   charges it, and a node charged three times blooms,
+   bursting around its host and paying rose and time before
+   it must charge again. Where you stand matters, because
+   pulses start at the node nearest the saint. Dashing sends
+   a shock through the whole web, strongest near you and
+   fading with every hop; dashing with no web yet seeds the
+   nearest foe. A colonized kill fruits: its neighbours gain
+   charge and the spores jump to the next foe, inheriting
+   half the growth. Hurt severs the youngest node and pauses
+   colonization. Colonized foes drag as the threads hold
+   them; bosses shrug most of it off. At combo x8 the web
+   turns golden: two more nodes, faster pulses, harder
+   shocks. Clearing pays for pulses, blooms and fruiting,
+   more if the web was never severed. */
+const MYCELIUM_ROOMS=['fight','key','boss'];
+const MYCELIUM_MAX_NODES=5;
+const MYCELIUM_GOLD_NODES=7;
+const MYCELIUM_COLONIZE_R=4.6;
+const MYCELIUM_COLONIZE_EVERY=.55;
+const MYCELIUM_LINK_R=4.4;
+const MYCELIUM_HERO_LINK_R=5.2;
+const MYCELIUM_GROW_RATE=.14;
+const MYCELIUM_PULSE_EVERY=1.5;
+const MYCELIUM_GOLD_PULSE_EVERY=.95;
+const MYCELIUM_PULSE_SPEED=7.5;
+const MYCELIUM_PULSE_DMG=1.1;
+const MYCELIUM_BLOOM_AT=3;
+const MYCELIUM_BLOOM_R=2.3;
+const MYCELIUM_BLOOM_DMG=2.6;
+const MYCELIUM_SHOCK_CD=1.2;
+const MYCELIUM_SHOCK_DMG=2.2;
+const MYCELIUM_SPORE_R=5.6;
+const MYCELIUM_SEVER_PAUSE=2.2;
+SAVE.mycelium=Object.assign(
+ {colonized:0,pulses:0,blooms:0,fruiting:0,shocks:0,
+  severed:0,clears:0,perfect:0,best:0},
+ SAVE.mycelium||{});
+for(const k of ['colonized','pulses','blooms','fruiting',
+ 'shocks','severed','clears','perfect','best']){
+ const v=+SAVE.mycelium[k];
+ SAVE.mycelium[k]=Number.isFinite(v)&&v>0?Math.floor(v):0;
+}
+let myceliumRoom=null;
+let myceliumNodes=[];
+let myceliumPulses=[];
+let myceliumFx=[];
+let myceliumBanner=null;
+let myceliumColonizeT=0;
+let myceliumPulseT=0;
+let myceliumShockT=0;
+let myceliumSeverPause=0;
+let myceliumRoomPulses=0;
+let myceliumRoomBlooms=0;
+let myceliumRoomFruiting=0;
+let myceliumRoomSevered=false;
+let myceliumClearPaid=false;
+let myceliumRunBlooms=0;
+let myceliumRunFruiting=0;
+let myceliumBirthSeq=0;
+function myceliumEligible(r){
+ return !!r&&MYCELIUM_ROOMS.includes(r.kind)&&!r.cleared;
+}
+function myceliumGolden(){
+ return combo>=8;
+}
+function myceliumCapacity(){
+ return myceliumGolden()?
+  MYCELIUM_GOLD_NODES:MYCELIUM_MAX_NODES;
+}
+function myceliumPulseEvery(){
+ return myceliumGolden()?
+  MYCELIUM_GOLD_PULSE_EVERY:MYCELIUM_PULSE_EVERY;
+}
+function myceliumResetRun(){
+ myceliumRoom=null;
+ myceliumNodes=[];
+ myceliumPulses=[];
+ myceliumFx=[];
+ myceliumBanner=null;
+ myceliumColonizeT=0;
+ myceliumPulseT=0;
+ myceliumShockT=0;
+ myceliumSeverPause=0;
+ myceliumRoomPulses=0;
+ myceliumRoomBlooms=0;
+ myceliumRoomFruiting=0;
+ myceliumRoomSevered=false;
+ myceliumClearPaid=false;
+ myceliumRunBlooms=0;
+ myceliumRunFruiting=0;
+ myceliumBirthSeq=0;
+}
+function myceliumRoomSetup(r){
+ myceliumNodes=[];
+ myceliumPulses=[];
+ myceliumFx=[];
+ myceliumBanner=null;
+ myceliumColonizeT=0;
+ myceliumPulseT=MYCELIUM_PULSE_EVERY*.6;
+ myceliumShockT=0;
+ myceliumSeverPause=0;
+ myceliumRoomPulses=0;
+ myceliumRoomBlooms=0;
+ myceliumRoomFruiting=0;
+ myceliumRoomSevered=false;
+ myceliumClearPaid=false;
+ myceliumRoom=myceliumEligible(r)?r:null;
+ if(myceliumRoom){
+  myceliumBanner={
+   text:'SAINT MYCELIUM - THE WEB TAKES HOLD',t:1.7};
+ }
+}
+function myceliumNodeFor(e){
+ return myceliumNodes.find(n=>n.foe===e)||null;
+}
+function myceliumResist(e){
+ /* how much of the web a foe feels: a boss is mostly
+    stone to it, a wisp is all thread */
+ if(!e)return 1;
+ if(e.boss)return .3;
+ if(e.elite)return .55;
+ if(e.wisp)return 1.35;
+ return 1;
+}
+function myceliumDist(a,b){
+ return Math.hypot(a.x-b.x,a.z-b.z);
+}
+function myceliumCandidate(){
+ /* nearest uncolonized foe the web can reach: close to
+    the saint, or close to a node grown enough to spread */
+ let best=null,bestScore=1e9;
+ for(const e of enemies){
+  if(!e||e.dead||myceliumNodeFor(e))continue;
+  if((e.myceCd||0)>0)continue;
+  let reach=myceliumDist(e,P);
+  for(const n of myceliumNodes){
+   if(n.growth<.25)continue;
+   reach=Math.min(reach,myceliumDist(e,n.foe));
+  }
+  if(reach>MYCELIUM_COLONIZE_R)continue;
+  const score=reach-(e.boss?.6:0);
+  if(score<bestScore){bestScore=score;best=e}
+ }
+ return best;
+}
+function myceliumColonize(e,growth){
+ if(!e||e.dead||myceliumNodeFor(e))return null;
+ if(myceliumNodes.length>=myceliumCapacity())return null;
+ const node={
+  foe:e,
+  growth:clamp(growth===undefined?.12:growth,.05,1),
+  charge:0,
+  age:0,
+  birth:++myceliumBirthSeq,
+  bloomT:0
+ };
+ myceliumNodes.push(node);
+ SAVE.mycelium.colonized++;
+ myceliumFx.push({x:e.x,z:e.z,t:.55,hex:0x9be7c8,kind:'sprout'});
+ burst(e.x,.5,e.z,0x9be7c8,10,2.2);
+ return node;
+}
+function myceliumEdges(){
+ /* the graph itself: every pair of nodes close enough to
+    thread, with a strength the draw and pulses can read */
+ const edges=[];
+ for(let i=0;i<myceliumNodes.length;i++){
+  for(let j=i+1;j<myceliumNodes.length;j++){
+   const a=myceliumNodes[i],b=myceliumNodes[j];
+   const d=myceliumDist(a.foe,b.foe);
+   if(d>MYCELIUM_LINK_R)continue;
+   edges.push({
+    a:a,b:b,d:d,
+    strength:Math.min(a.growth,b.growth)*
+     (1-d/MYCELIUM_LINK_R*.5)
+   });
+  }
+ }
+ return edges;
+}
+function myceliumNeighbors(node){
+ const out=[];
+ for(const edge of myceliumEdges()){
+  if(edge.a===node)out.push(edge.b);
+  else if(edge.b===node)out.push(edge.a);
+ }
+ return out;
+}
+function myceliumHops(){
+ /* breadth-first distance from the saint through the web:
+    nodes near her are hop 1, their neighbours hop 2, and
+    cut-off nodes stay Infinity and feel no shock */
+ const hops=new Map();
+ const queue=[];
+ for(const n of myceliumNodes){
+  if(myceliumDist(n.foe,P)<=MYCELIUM_HERO_LINK_R){
+   hops.set(n,1);
+   queue.push(n);
+  }
+ }
+ while(queue.length){
+  const node=queue.shift();
+  for(const next of myceliumNeighbors(node)){
+   if(hops.has(next))continue;
+   hops.set(next,hops.get(node)+1);
+   queue.push(next);
+  }
+ }
+ return hops;
+}
+function myceliumAverageGrowth(){
+ if(!myceliumNodes.length)return 0;
+ let sum=0;
+ for(const n of myceliumNodes)sum+=n.growth;
+ return sum/myceliumNodes.length;
+}
+function myceliumTier(){
+ if(!myceliumNodes.length)return 'dormant';
+ if(myceliumSeverPause>0)return 'severed';
+ if(myceliumGolden())return 'golden';
+ if(myceliumNodes.length>=myceliumCapacity()&&
+  myceliumAverageGrowth()>.75)return 'fruiting';
+ if(myceliumEdges().length>=myceliumNodes.length)
+  return 'woven';
+ return 'spreading';
+}
+function myceliumSpawnPulse(){
+ /* a pulse starts at the node nearest the saint that has
+    somewhere to go, and heads for its least charged
+    neighbour, so standing in the web steers the feeding */
+ let source=null,sourceD=1e9;
+ for(const n of myceliumNodes){
+  if(!myceliumNeighbors(n).length)continue;
+  const d=myceliumDist(n.foe,P);
+  if(d<sourceD){sourceD=d;source=n}
+ }
+ if(!source)return null;
+ let target=null;
+ for(const n of myceliumNeighbors(source)){
+  if(!target||n.charge<target.charge)target=n;
+ }
+ if(!target)return null;
+ const pulse={from:source,to:target,u:0};
+ myceliumPulses.push(pulse);
+ return pulse;
+}
+function myceliumBloom(node){
+ node.charge=0;
+ node.bloomT=.6;
+ node.growth=Math.max(.3,node.growth-.15);
+ myceliumRoomBlooms++;
+ myceliumRunBlooms++;
+ SAVE.mycelium.blooms++;
+ essence+=1;
+ life=Math.min(maxLife,life+.3);
+ addScore(150);
+ myceliumFx.push({
+  x:node.foe.x,z:node.foe.z,t:.7,
+  hex:myceliumGolden()?0xffd166:0xff8fa3,kind:'bloom'});
+ burst(node.foe.x,.9,node.foe.z,0xff8fa3,26,3.6);
+ beep(880,.16,'triangle');
+ myceliumBanner={text:'THE WEB BLOOMS +1 ROSE',t:1.1};
+ const cx=node.foe.x,cz=node.foe.z;
+ for(const e of enemies.slice()){
+  if(!e||e.dead)continue;
+  const d=Math.hypot(e.x-cx,e.z-cz);
+  if(d>MYCELIUM_BLOOM_R)continue;
+  const dmg=MYCELIUM_BLOOM_DMG*
+   (myceliumGolden()?1.4:1)*myceliumResist(e);
+  damageEnemy(e,dmg,
+   d>0?(e.x-cx)/d*2.4:0,d>0?(e.z-cz)/d*2.4:0);
+ }
+}
+function myceliumArrivePulse(pulse){
+ const node=pulse.to;
+ if(!node||node.foe.dead)return;
+ if(!myceliumNodes.includes(node))return;
+ myceliumRoomPulses++;
+ SAVE.mycelium.pulses++;
+ node.charge+=1;
+ const dmg=MYCELIUM_PULSE_DMG*
+  (.5+node.growth)*(myceliumGolden()?1.4:1)*
+  myceliumResist(node.foe);
+ damageEnemy(node.foe,dmg,0,0);
+ if(node.charge>=MYCELIUM_BLOOM_AT&&
+  myceliumNodes.includes(node)&&!node.foe.dead){
+  myceliumBloom(node);
+ }
+}
+function myceliumOnKill(e){
+ if(!myceliumRoom||room!==myceliumRoom)return;
+ const node=myceliumNodeFor(e);
+ if(!node){
+  /* an uncolonized kill still feeds the nearest node */
+  let nearest=null,nearestD=1e9;
+  for(const n of myceliumNodes){
+   const d=myceliumDist(e,n.foe);
+   if(d<nearestD){nearestD=d;nearest=n}
+  }
+  if(nearest&&nearestD<=MYCELIUM_SPORE_R){
+   nearest.charge=Math.min(
+    MYCELIUM_BLOOM_AT,nearest.charge+.5);
+  }
+  return;
+ }
+ /* fruiting: neighbours feed, spores jump to the next foe */
+ const growth=node.growth;
+ const neighbours=myceliumNeighbors(node);
+ myceliumNodes=myceliumNodes.filter(n=>n!==node);
+ myceliumPulses=myceliumPulses.filter(
+  p=>p.from!==node&&p.to!==node);
+ myceliumRoomFruiting++;
+ myceliumRunFruiting++;
+ SAVE.mycelium.fruiting++;
+ essence+=1;
+ addScore(120);
+ for(const n of neighbours){
+  n.charge=Math.min(MYCELIUM_BLOOM_AT,n.charge+1);
+ }
+ myceliumFx.push({x:e.x,z:e.z,t:.7,hex:0xffd166,kind:'fruit'});
+ burst(e.x,.8,e.z,0xffd166,20,3.2);
+ let next=null,nextD=1e9;
+ for(const foe of enemies){
+  if(!foe||foe.dead||foe===e)continue;
+  if(myceliumNodeFor(foe))continue;
+  const d=myceliumDist(e,foe);
+  if(d<nextD){nextD=d;next=foe}
+ }
+ if(next&&nextD<=MYCELIUM_SPORE_R){
+  const sprout=myceliumColonize(next,growth*.5);
+  if(sprout){
+   myceliumBanner={
+    text:'FRUITING - SPORES JUMP THE WEB',t:1.2};
+   return;
+  }
+ }
+ myceliumBanner={text:'FRUITING +1 ROSE',t:1.1};
+}
+function myceliumOnDash(){
+ if(!myceliumRoom||room!==myceliumRoom)return;
+ if(state!=='play')return;
+ if(myceliumShockT>0)return;
+ if(!myceliumNodes.length){
+  /* no web yet: the dash itself scatters the first spores */
+  let nearest=null,nearestD=1e9;
+  for(const e of enemies){
+   if(!e||e.dead)continue;
+   const d=myceliumDist(e,P);
+   if(d<nearestD){nearestD=d;nearest=e}
+  }
+  if(nearest&&nearestD<=MYCELIUM_COLONIZE_R){
+   myceliumShockT=MYCELIUM_SHOCK_CD;
+   myceliumColonize(nearest,.2);
+   myceliumBanner={text:'SPORES SCATTERED',t:1};
+  }
+  return;
+ }
+ myceliumShockT=MYCELIUM_SHOCK_CD;
+ SAVE.mycelium.shocks++;
+ const hops=myceliumHops();
+ let struck=0;
+ for(const node of myceliumNodes.slice()){
+  const hop=hops.get(node);
+  if(hop===undefined)continue;
+  if(node.foe.dead)continue;
+  struck++;
+  node.charge=Math.min(
+   MYCELIUM_BLOOM_AT,node.charge+.5);
+  myceliumFx.push({
+   x:node.foe.x,z:node.foe.z,t:.45,
+   hex:0x9be7ff,kind:'shock'});
+  const falloff=1/Math.sqrt(hop);
+  const dmg=MYCELIUM_SHOCK_DMG*falloff*
+   (.5+node.growth)*(myceliumGolden()?1.4:1)*
+   myceliumResist(node.foe);
+  const d=myceliumDist(node.foe,P)||1;
+  damageEnemy(node.foe,dmg,
+   (node.foe.x-P.x)/d*1.6,(node.foe.z-P.z)/d*1.6);
+ }
+ if(struck){
+  beep(660,.14,'square');
+  myceliumBanner={
+   text:'WEB SHOCK - '+struck+' NODES STRUCK',t:1.1};
+ }
+}
+function myceliumOnHurt(){
+ if(!myceliumRoom||room!==myceliumRoom)return;
+ myceliumSeverPause=MYCELIUM_SEVER_PAUSE;
+ if(!myceliumNodes.length)return;
+ /* the youngest node is torn out; a grown web only
+    loses its newest thread, a young one loses the node */
+ let youngest=myceliumNodes[0];
+ for(const n of myceliumNodes){
+  if(n.birth>youngest.birth)youngest=n;
+ }
+ myceliumRoomSevered=true;
+ SAVE.mycelium.severed++;
+ if(youngest.growth<.35){
+  youngest.foe.myceCd=3;
+  myceliumNodes=myceliumNodes.filter(n=>n!==youngest);
+  myceliumPulses=myceliumPulses.filter(
+   p=>p.from!==youngest&&p.to!==youngest);
+  myceliumBanner={text:'THE WEB IS SEVERED',t:1.2};
+ }else{
+  youngest.growth=Math.max(.2,youngest.growth-.4);
+  youngest.charge=0;
+  myceliumBanner={text:'A THREAD TEARS',t:1.1};
+ }
+ burst(youngest.foe.x,.6,youngest.foe.z,0xff536f,16,2.6);
+}
+function myceliumUpdate(dt){
+ if(myceliumBanner){
+  myceliumBanner.t-=dt;
+  if(myceliumBanner.t<=0)myceliumBanner=null;
+ }
+ for(const fx of myceliumFx)fx.t-=dt;
+ myceliumFx=myceliumFx.filter(fx=>fx.t>0);
+ if(!myceliumRoom||room!==myceliumRoom)return;
+ if(state!=='play')return;
+ myceliumShockT=Math.max(0,myceliumShockT-dt);
+ myceliumSeverPause=Math.max(0,myceliumSeverPause-dt);
+ for(const e of enemies){
+  if(e&&(e.myceCd||0)>0){
+   e.myceCd=Math.max(0,e.myceCd-dt);
+  }
+ }
+ /* prune nodes whose host died outside the kill hook */
+ myceliumNodes=myceliumNodes.filter(
+  n=>n.foe&&!n.foe.dead&&enemies.includes(n.foe));
+ myceliumPulses=myceliumPulses.filter(
+  p=>myceliumNodes.includes(p.from)&&
+   myceliumNodes.includes(p.to));
+ /* colonize one foe at a time, so the web visibly spreads */
+ myceliumColonizeT-=dt;
+ if(myceliumColonizeT<=0&&myceliumSeverPause<=0&&
+  myceliumNodes.length<myceliumCapacity()){
+  myceliumColonizeT=MYCELIUM_COLONIZE_EVERY;
+  const foe=myceliumCandidate();
+  if(foe)myceliumColonize(foe);
+ }
+ /* growth: linked nodes feed each other and grow faster;
+    the threads drag on their hosts the whole time */
+ const linked=new Set();
+ for(const edge of myceliumEdges()){
+  linked.add(edge.a);
+  linked.add(edge.b);
+ }
+ for(const node of myceliumNodes){
+  node.age+=dt;
+  node.bloomT=Math.max(0,node.bloomT-dt);
+  const rate=MYCELIUM_GROW_RATE*
+   (linked.has(node)?1.7:1)*
+   (myceliumGolden()?1.5:1);
+  node.growth=clamp(node.growth+rate*dt,0,1);
+  const drag=Math.exp(
+   -dt*(.35+node.growth*.8)*myceliumResist(node.foe));
+  node.foe.vx*=drag;
+  node.foe.vz*=drag;
+ }
+ /* pulses travel their thread, then arrive */
+ for(const pulse of myceliumPulses.slice()){
+  const d=Math.max(.4,myceliumDist(
+   pulse.from.foe,pulse.to.foe));
+  pulse.u+=dt*MYCELIUM_PULSE_SPEED/d;
+  if(pulse.u>=1){
+   myceliumPulses=myceliumPulses.filter(p=>p!==pulse);
+   myceliumArrivePulse(pulse);
+  }
+ }
+ myceliumPulseT-=dt;
+ if(myceliumPulseT<=0){
+  myceliumPulseT=myceliumPulseEvery();
+  myceliumSpawnPulse();
+ }
+}
+function myceliumOnRoomClear(){
+ if(!myceliumRoom||room!==myceliumRoom)return;
+ if(myceliumClearPaid)return;
+ myceliumClearPaid=true;
+ const work=myceliumRoomPulses+
+  myceliumRoomBlooms*3+myceliumRoomFruiting*2;
+ if(work<=0)return;
+ const perfect=!myceliumRoomSevered&&work>=6;
+ const rose=2+Math.min(5,Math.floor(work/4))+
+  (perfect?2:0);
+ const time=perfect?1.1:.6;
+ essence+=rose;
+ life=Math.min(maxLife,life+time);
+ addScore(perfect?460:280+work*20);
+ SAVE.mycelium.clears++;
+ if(perfect)SAVE.mycelium.perfect++;
+ if(work>SAVE.mycelium.best)SAVE.mycelium.best=work;
+ save();
+ myceliumBanner={
+  text:(perfect?'PERFECT WEB':'WEB HELD')+' '+
+   myceliumRoomBlooms+' BLOOMS '+
+   myceliumRoomFruiting+' FRUITING +'+rose+' ROSE',
+  t:2
+ };
+ beep(1046,.2,'triangle');
+}
+function myceliumDrawThread(ax,az,bx,bz,hex,alpha,lift){
+ /* a thread sags between its ends; segments make the
+    sag and the glow read over the floor */
+ const segments=8;
+ for(let i=0;i<segments;i++){
+  const u0=i/segments,u1=(i+1)/segments;
+  const x0=ax+(bx-ax)*u0,z0=az+(bz-az)*u0;
+  const y0=.12+Math.sin(u0*Math.PI)*lift;
+  const x1=ax+(bx-ax)*u1,z1=az+(bz-az)*u1;
+  const y1=.12+Math.sin(u1*Math.PI)*lift;
+  const len=Math.hypot(x1-x0,y1-y0,z1-z0);
+  box((x0+x1)/2,(y0+y1)/2,(z0+z1)/2,
+   .045,.045,Math.max(.05,len),hex,
+   Math.atan2(x1-x0,z1-z0),0,alpha);
+ }
+}
+function myceliumDrawNode(node){
+ const e=node.foe;
+ const golden=myceliumGolden();
+ const capHex=golden?0xffd166:
+  node.charge>=MYCELIUM_BLOOM_AT-.5?0xff8fa3:0x9be7c8;
+ const scale=.45+node.growth*.75;
+ /* stem, cap and gills: a mushroom riding the host */
+ box(e.x,.55*scale,e.z,.12*scale,1.1*scale,.12*scale,
+  0xf3ead8,0,0,.95);
+ sph(e.x,1.15*scale,e.z,.34*scale,capHex,.55,.96);
+ sph(e.x,1.02*scale,e.z,.26*scale,0xfff6e8,.4,.9);
+ /* spots on the cap, fixed per node so they do not swim */
+ for(let i=0;i<3;i++){
+  const a=node.age*.1+i*2.1;
+  sph(e.x+Math.cos(a)*.16*scale,
+   1.28*scale,e.z+Math.sin(a)*.16*scale,
+   .055*scale,0xffffff,1,.95);
+ }
+ /* charge beads orbit the cap, one per charge */
+ const beads=Math.floor(node.charge);
+ for(let i=0;i<beads;i++){
+  const a=t*2.4+i*(Math.PI*2/MYCELIUM_BLOOM_AT);
+  sph(e.x+Math.cos(a)*.5*scale,1.05*scale,
+   e.z+Math.sin(a)*.5*scale,.07,0xff8fa3,1,.95);
+ }
+ if(node.bloomT>0){
+  const r=MYCELIUM_BLOOM_R*(1-node.bloomT/.6);
+  box(e.x,.08,e.z,r*2,.05,r*2,0xff8fa3,t*3,0,
+   clamp(node.bloomT,0,.5));
+ }
+ /* ground ring shows the drag radius the threads hold */
+ box(e.x,.04,e.z,1.5*scale,.04,1.5*scale,capHex,
+  t*.7,0,.28);
+}
+function myceliumDraw(){
+ if(room!==myceliumRoom)return;
+ if(!myceliumNodes.length&&!myceliumFx.length)return;
+ const golden=myceliumGolden();
+ const threadHex=golden?0xffd166:0x9be7c8;
+ /* threads from the saint to nodes in reach of her */
+ for(const node of myceliumNodes){
+  if(myceliumDist(node.foe,P)>MYCELIUM_HERO_LINK_R)continue;
+  myceliumDrawThread(P.x,P.z,node.foe.x,node.foe.z,
+   0xfff6e8,.35,.3);
+ }
+ for(const edge of myceliumEdges()){
+  myceliumDrawThread(
+   edge.a.foe.x,edge.a.foe.z,
+   edge.b.foe.x,edge.b.foe.z,
+   threadHex,.3+edge.strength*.6,.22);
+ }
+ for(const node of myceliumNodes){
+  myceliumDrawNode(node);
+ }
+ for(const pulse of myceliumPulses){
+  const a=pulse.from.foe,b=pulse.to.foe;
+  const px=a.x+(b.x-a.x)*pulse.u;
+  const pz=a.z+(b.z-a.z)*pulse.u;
+  const py=.35+Math.sin(pulse.u*Math.PI)*.55;
+  sph(px,py,pz,.13,golden?0xffd166:0xff8fa3,1,.97);
+  sph(px,py,pz,.22,0xffffff,1,.35);
+ }
+ for(const fx of myceliumFx){
+  const rise=(.7-fx.t)*1.1;
+  box(fx.x,.5+rise,fx.z,.3,.3,.3,fx.hex,
+   t*4,0,clamp(fx.t,0,.75));
+ }
+}
+function myceliumHud(){
+ if(state!=='play'||paused)return;
+ if(myceliumRoom===room&&myceliumNodes.length){
+  const tier=myceliumTier();
+  const golden=myceliumGolden();
+  x.save();
+  x.fillStyle='rgba(18,38,30,.66)';
+  x.beginPath();
+  x.roundRect(252,1064,216,26,12);
+  x.fill();
+  x.fillStyle=tier==='severed'?'#ff536f':
+   golden?'#ffd166':'#9be7c8';
+  x.beginPath();
+  x.roundRect(258,1070,
+   204*clamp(myceliumAverageGrowth(),0,1),14,7);
+  x.fill();
+  x.fillStyle='#ffffff';
+  x.font='900 12px system-ui,sans-serif';
+  x.textAlign='center';
+  const label=tier==='severed'?'WEB SEVERED':
+   golden?'GOLDEN WEB x8':
+   tier==='fruiting'?'WEB FRUITING':
+   'MYCELIUM '+myceliumNodes.length+'/'+
+    myceliumCapacity()+' NODES';
+  x.fillText(label,360,1081);
+  x.restore();
+ }
+ if(myceliumBanner){
+  x.save();
+  x.textAlign='center';
+  x.globalAlpha=clamp(myceliumBanner.t/.3,0,1);
+  x.font='900 25px system-ui,sans-serif';
+  x.lineWidth=6;
+  x.strokeStyle='rgba(10,28,20,.9)';
+  x.strokeText(myceliumBanner.text,360,752);
+  x.fillStyle='#d8ffe9';
+  x.fillText(myceliumBanner.text,360,752);
+  x.restore();
+ }
+}
+function myceliumSelftest(ok){
+ const old={
+  room:room,state:state,paused:paused,
+  mroom:myceliumRoom,nodes:myceliumNodes,
+  pulses:myceliumPulses,fx:myceliumFx,
+  banner:myceliumBanner,
+  colonizeT:myceliumColonizeT,pulseT:myceliumPulseT,
+  shockT:myceliumShockT,severPause:myceliumSeverPause,
+  roomPulses:myceliumRoomPulses,
+  roomBlooms:myceliumRoomBlooms,
+  roomFruiting:myceliumRoomFruiting,
+  severed:myceliumRoomSevered,paid:myceliumClearPaid,
+  runBlooms:myceliumRunBlooms,
+  runFruiting:myceliumRunFruiting,
+  enemies:enemies,Px:P.x,Pz:P.z,parts:parts,
+  essence:essence,life:life,maxLife:maxLife,
+  combo:combo,score:score,toast:toast,kills:kills,
+  save:JSON.parse(JSON.stringify(SAVE.mycelium))
+ };
+ const foe=(x,z,extra)=>Object.assign({
+  x:x,z:z,r:.45,hp:80,maxhp:80,vx:0,vz:0,
+  ph:0,cd:9,flash:0,tele:0,stun:0,dead:false
+ },extra||{});
+ try{
+  const fight={kind:'fight',gx:2,gy:2,cleared:false};
+  const shop={kind:'shop',gx:0,gy:0,cleared:false};
+  state='play';paused=false;combo=0;
+  P.x=0;P.z=0;
+  ok('mycelium-eligible',
+   myceliumEligible(fight)&&
+   !myceliumEligible(shop)&&
+   !myceliumEligible({kind:'fight',cleared:true}));
+  myceliumRoomSetup(shop);
+  ok('mycelium-shop-no-web',myceliumRoom===null);
+  room=fight;
+  myceliumRoomSetup(fight);
+  ok('mycelium-setup',
+   myceliumRoom===fight&&myceliumNodes.length===0);
+  ok('mycelium-capacity',
+   myceliumCapacity()===MYCELIUM_MAX_NODES&&
+   myceliumPulseEvery()===MYCELIUM_PULSE_EVERY);
+  combo=8;
+  ok('mycelium-golden',
+   myceliumGolden()&&
+   myceliumCapacity()===MYCELIUM_GOLD_NODES&&
+   myceliumPulseEvery()<MYCELIUM_PULSE_EVERY);
+  combo=0;
+  ok('mycelium-resist-order',
+   myceliumResist({boss:true})<
+    myceliumResist({elite:true})&&
+   myceliumResist({elite:true})<1&&
+   myceliumResist({wisp:true})>1);
+  /* colonize near the saint, not across the room */
+  const near=foe(1.5,0),mid=foe(3.4,0),far=foe(9,9);
+  const spare=foe(-6,-6);
+  enemies=[near,mid,far,spare];
+  ok('mycelium-candidate-near',
+   myceliumCandidate()===near);
+  const nodeA=myceliumColonize(near,.5);
+  ok('mycelium-colonize',
+   !!nodeA&&myceliumNodeFor(near)===nodeA&&
+   SAVE.mycelium.colonized>=1);
+  ok('mycelium-no-double-colonize',
+   myceliumColonize(near)===null&&
+   myceliumNodes.length===1);
+  const nodeB=myceliumColonize(mid,.5);
+  ok('mycelium-edge-forms',
+   !!nodeB&&myceliumEdges().length===1&&
+   myceliumNeighbors(nodeA).includes(nodeB));
+  far.x=20;far.z=20;
+  ok('mycelium-far-not-candidate',
+   myceliumCandidate()!==far);
+  /* hops: both nodes reach the saint, far node cut off */
+  const hops=myceliumHops();
+  ok('mycelium-hops',
+   hops.get(nodeA)===1&&hops.get(nodeB)>=1);
+  /* a pulse travels and charges its target */
+  const pulse=myceliumSpawnPulse();
+  ok('mycelium-pulse-spawns',!!pulse&&
+   myceliumPulses.includes(pulse));
+  const chargeBefore=pulse.to.charge;
+  const hpBefore=pulse.to.foe.hp;
+  myceliumPulses=myceliumPulses.filter(p=>p!==pulse);
+  myceliumArrivePulse(pulse);
+  ok('mycelium-pulse-arrives',
+   pulse.to.charge===chargeBefore+1&&
+   pulse.to.foe.hp<hpBefore&&
+   myceliumRoomPulses===1);
+  /* third charge blooms and resets the charge */
+  nodeB.charge=MYCELIUM_BLOOM_AT-1;
+  const essBefore=essence;
+  myceliumArrivePulse({from:nodeA,to:nodeB,u:1});
+  ok('mycelium-bloom',
+   myceliumRoomBlooms===1&&nodeB.charge===0&&
+   essence>essBefore);
+  /* growth and drag under update */
+  near.vx=4;near.vz=0;
+  const growthBefore=nodeA.growth;
+  myceliumUpdate(.5);
+  ok('mycelium-grows-and-drags',
+   nodeA.growth>growthBefore&&near.vx<4);
+  /* dash shock strikes connected nodes, then cools down */
+  myceliumShockT=0;
+  const shockHp=near.hp;
+  myceliumOnDash();
+  ok('mycelium-dash-shock',
+   near.hp<shockHp&&myceliumShockT>0&&
+   SAVE.mycelium.shocks>=1);
+  const cooledHp=near.hp;
+  myceliumOnDash();
+  ok('mycelium-shock-cooldown',near.hp===cooledHp);
+  /* fruiting: kill jumps spores to a nearby foe */
+  const jumper=foe(4.6,.5);
+  enemies.push(jumper);
+  near.dead=true;
+  myceliumOnKill(near);
+  ok('mycelium-fruiting-jumps',
+   myceliumRoomFruiting===1&&
+   !myceliumNodeFor(near)&&
+   !!myceliumNodeFor(jumper));
+  /* hurt severs the youngest weak node */
+  const young=myceliumColonize(spare,.1);
+  ok('mycelium-young-node',!!young);
+  myceliumOnHurt();
+  ok('mycelium-hurt-severs',
+   myceliumRoomSevered&&myceliumSeverPause>0&&
+   !myceliumNodeFor(spare));
+  /* dash with no web seeds the nearest foe */
+  myceliumNodes=[];
+  myceliumPulses=[];
+  myceliumShockT=0;
+  spare.myceCd=0;
+  spare.x=1;spare.z=1;
+  myceliumOnDash();
+  ok('mycelium-dash-seeds',!!myceliumNodeFor(spare));
+  /* clear pays once for the work done */
+  myceliumClearPaid=false;
+  const essClear=essence;
+  myceliumOnRoomClear();
+  ok('mycelium-clear-pays',
+   essence>essClear&&SAVE.mycelium.clears===1);
+  const essAgain=essence;
+  myceliumOnRoomClear();
+  ok('mycelium-clear-once',essence===essAgain);
+  /* geometry and HUD draw without throwing */
+  V=[];myceliumDraw();
+  ok('mycelium-draws-geometry',V.length>20);
+  myceliumHud();
+  ok('mycelium-hud-runs',true);
+  ok('mycelium-tier-known',
+   ['dormant','severed','golden','fruiting',
+    'woven','spreading'].includes(myceliumTier()));
+  myceliumResetRun();
+  ok('mycelium-reset',
+   myceliumRoom===null&&myceliumNodes.length===0);
+ }finally{
+  room=old.room;state=old.state;paused=old.paused;
+  myceliumRoom=old.mroom;myceliumNodes=old.nodes;
+  myceliumPulses=old.pulses;myceliumFx=old.fx;
+  myceliumBanner=old.banner;
+  myceliumColonizeT=old.colonizeT;
+  myceliumPulseT=old.pulseT;
+  myceliumShockT=old.shockT;
+  myceliumSeverPause=old.severPause;
+  myceliumRoomPulses=old.roomPulses;
+  myceliumRoomBlooms=old.roomBlooms;
+  myceliumRoomFruiting=old.roomFruiting;
+  myceliumRoomSevered=old.severed;
+  myceliumClearPaid=old.paid;
+  myceliumRunBlooms=old.runBlooms;
+  myceliumRunFruiting=old.runFruiting;
+  enemies=old.enemies;P.x=old.Px;P.z=old.Pz;
+  parts=old.parts;
+  essence=old.essence;life=old.life;
+  maxLife=old.maxLife;combo=old.combo;
+  score=old.score;toast=old.toast;kills=old.kills;
+  SAVE.mycelium=old.save;
+ }
+}
 /* GRAVE BLOOMS: foe deaths leave a short-lived, room-local harvest. */
 const BLOOM_ORDER=['rose','clock','thorn','shield','fever'];
 const BLOOM_DEFS={
@@ -14071,7 +14882,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
-bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);carillonRoomSetup(r);censerRoomSetup(r);
+bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);myceliumRoomSetup(r);carillonRoomSetup(r);censerRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -14296,7 +15107,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();carillonResetRun();censerResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();myceliumResetRun();carillonResetRun();censerResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -14337,7 +15148,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();carillonOnRoomClear();censerOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -14362,7 +15173,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
-if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();carillonOnRoomClear();censerOnRoomClear();
+if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -14388,7 +15199,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);carillonOnKill(e);censerOnKill(e);
+augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);myceliumOnKill(e);carillonOnKill(e);censerOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -14532,7 +15343,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();carillonOnDash();censerOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();myceliumOnDash();carillonOnDash();censerOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -14560,7 +15371,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();carillonOnHurt();censerOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();myceliumOnHurt();carillonOnHurt();censerOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -14573,7 +15384,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
-districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);carillonUpdate(dt);censerUpdate(dt);
+districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);myceliumUpdate(dt);carillonUpdate(dt);censerUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -15509,7 +16320,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
-aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();carillonDraw();censerDraw();
+aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();myceliumDraw();carillonDraw();censerDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -16016,7 +16827,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();carillonHud();censerHud();}bloomHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();myceliumHud();carillonHud();censerHud();}bloomHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -16978,7 +17789,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   pendulumSelftest(ok);
   tideSelftest(ok);
   marionetteSelftest(ok);
-  beaconSelftest(ok);
+  beaconSelftest(ok);myceliumSelftest(ok);
 carillonSelftest(ok);censerSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
