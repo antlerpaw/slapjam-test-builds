@@ -4100,6 +4100,7 @@ const HUD={barY:54,barH:64,mapCell:20,mapY:100,labelY:928,feverW:180,feverH:6,bo
 const STATUS_CAP=8;
 function statusAdmit(shown){return shown<STATUS_CAP}
 function statusOverflowCount(total){return Math.max(0,total-STATUS_CAP)}
+function minimapAlpha(bossOn,toastOn){return bossOn||toastOn?.55:.92}
 const HUD_FONT='"Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
 function hudFont(w,size,spacing){x.font=w+' '+size+'px '+HUD_FONT;
  try{x.letterSpacing=(spacing||0)+'px'}catch(e){}}
@@ -4489,7 +4490,10 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
  if(smallKeys>0){if(mx>hudWrap){mx=46;my+=42}keyIcon(mx,my-3,.72,'#ffd166');x.fillStyle='#fff';
   x.font='800 28px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.textAlign='left';
   x.fillText(smallKeys,mx+20,my+10);x.textAlign='center'}
- /* minimap */
+ /* minimap: corner declutter (debil) — fades back while the
+    boss bar or a toast owns the top of the screen, so the
+    corner never competes with the loudest element */
+ x.save();x.globalAlpha=minimapAlpha(bossOn,hudPillOn);
  const mw=HUD.mapCell,mx0=W-30-GW*mw,my0=HUD.mapY+(bossOn?46:0);
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
   const n=at(r.gx+d[0],r.gy+d[1]);return n&&n.seen})));
@@ -4512,6 +4516,7 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
   else if(r.kind==='shop'&&r.seen)roseIcon(rx+mw/2,ry+mw/2-2,.44);
   else if(r.kind==='secret'&&r.seen)starIcon(rx+mw/2,ry+mw/2,.42,'#241428');
   else if(r.kind==='shrine'&&r.seen&&!r.cleared)starIcon(rx+mw/2,ry+mw/2,.4)}
+ x.restore();
  const bottomLabel=achToast?achToast.name:
   (toast&&toast.label&&!(state==='play'&&room.kind==='shop'))?toast.label:null;
  if(bottomLabel){const ty=bossOn?198:168;
@@ -4961,6 +4966,8 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    ok('beacon-culling',chosen.length===BEACON_CAP&&
     chosen[0].x===1&&chosen.every(pk=>pk.kind==='key'))}
   ok('beacon-wired',scene.toString().includes('drawPickupBeacons()'));
+  ok('minimap-fade',minimapAlpha(true,false)===.55&&minimapAlpha(false,true)===.55&&minimapAlpha(false,false)===.92);
+  ok('minimap-fade-wired',hud.toString().includes('minimapAlpha(bossOn,hudPillOn)'));
   {const svT2={toast,toastQ,toastSeen,life,state};
    toastHist.clear();life=9;state='play';toastQ=[];toastSeen=null;
    toast={kind:'rose',t:2,label:'CULL CHECK ROSE'};toastTick(.01);
