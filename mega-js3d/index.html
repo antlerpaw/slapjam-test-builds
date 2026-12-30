@@ -3609,6 +3609,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilCabinetInit',typeof debilCabinetInit==='function');
   ok('debil-debilSlotsInit',typeof debilSlotsInit==='function');
   ok('debil-debilTutorialInit',typeof debilTutorialInit==='function');
   ok('debil-debilModApiInit',typeof debilModApiInit==='function');
@@ -6360,6 +6361,139 @@ function debilSlotsPanel(){
  document.body.appendChild(panel);
 }
 debilSlotsInit();
+
+
+/* ===== debil: achievement cabinet (Shift+A) =====
+   The game's achievements plus a debil cabinet of long-horizon
+   honours observed from ledger/quests/daily/tutorial state.
+   Cabinet honours are ceremonial and persisted separately. */
+const DEBIL_HONOURS=[
+ {id:'ledger-10',name:'CHRONICLER',hint:'record 10 runs in the ledger',
+  get:()=>debilLedgerLoad().runs.length,goal:10},
+ {id:'ledger-30',name:'ARCHIVIST',hint:'fill the ledger (30 runs)',
+  get:()=>debilLedgerLoad().runs.length,goal:30},
+ {id:'kills-500',name:'REAPER',hint:'500 lifetime ledger kills',
+  get:()=>debilLedgerLoad().totalKills,goal:500},
+ {id:'perfects-50',name:'UNTOUCHABLE',hint:'50 lifetime perfect weaves',
+  get:()=>debilLedgerLoad().totalPerfects,goal:50},
+ {id:'combo-30',name:'SSS SAINT',hint:'peak combo x30 in the ledger',
+  get:()=>debilLedgerLoad().bestCombo,goal:30},
+ {id:'quests-all',name:'QUEST SAINT',hint:'finish the quest chain',
+  get:()=>window.__DEBIL_QUESTS__?window.__DEBIL_QUESTS__.done:0,
+  goal:10},
+ {id:'tutorial-all',name:'GRADUATE',hint:'finish the tutorial campaign',
+  get:()=>window.__DEBIL_TUTORIAL__?window.__DEBIL_TUTORIAL__.done:0,
+  goal:12},
+ {id:'daily-streak-3',name:'DEVOUT',hint:'3-day daily streak',
+  get:()=>window.__DEBIL_DAILY__?window.__DEBIL_DAILY__.streak:0,
+  goal:3},
+ {id:'daily-streak-7',name:'PILGRIM',hint:'7-day daily streak',
+  get:()=>window.__DEBIL_DAILY__?window.__DEBIL_DAILY__.streak:0,
+  goal:7},
+ {id:'codex-reader',name:'SCHOLAR',hint:'open the codex (Shift+F8)',
+  get:()=>debilHonourFlag('codex'),goal:1},
+ {id:'atlas-reader',name:'CARTOGRAPHER',hint:'open the atlas (Shift+F9)',
+  get:()=>debilHonourFlag('atlas'),goal:1},
+ {id:'photo',name:'ICONOGRAPHER',hint:'enter photo mode (Shift+F11)',
+  get:()=>debilHonourFlag('photo'),goal:1},
+];
+function debilHonourFlag(name){
+ try{return localStorage.getItem('mega-debil-flag-'+name)==='1'?1:0}
+ catch(e){return 0}
+}
+function debilHonoursLoad(){
+ try{
+  const raw=localStorage.getItem('mega-debil-honours');
+  if(raw)return JSON.parse(raw);
+ }catch(e){}
+ return{};
+}
+function debilCabinetInit(){
+ const store=debilHonoursLoad();
+ const save=()=>{
+  try{localStorage.setItem('mega-debil-honours',
+   JSON.stringify(store))}catch(e){}
+ };
+ const markFlag=(name,cond)=>{
+  if(cond){
+   try{localStorage.setItem('mega-debil-flag-'+name,'1')}catch(e){}
+  }
+ };
+ setInterval(()=>{
+  markFlag('codex',!!document.getElementById('debilCodex'));
+  markFlag('atlas',!!document.getElementById('debilAtlas'));
+  markFlag('photo',!!(window.__DEBIL_PHOTO__&&
+   window.__DEBIL_PHOTO__.on));
+  for(const h of DEBIL_HONOURS){
+   if(store[h.id])continue;
+   let v=0;try{v=h.get()}catch(e){}
+   if(v>=h.goal){
+    store[h.id]=new Date().toISOString();save();
+    debilToast('HONOUR · '+h.name);
+    if(window.__DEBIL_ANNOUNCE__)
+     window.__DEBIL_ANNOUNCE__('Honour earned: '+h.name);
+   }
+  }
+ },1500);
+ addEventListener('keydown',e=>{
+  if(e.shiftKey&&e.key.toLowerCase()==='a'){
+   e.preventDefault();
+   debilCabinetPanel(store);
+  }
+ });
+ window.__DEBIL_CABINET__={
+  get earned(){return Object.keys(store).length},
+  get total(){return DEBIL_HONOURS.length},
+ };
+}
+function debilCabinetPanel(store){
+ let panel=document.getElementById('debilCabinet');
+ if(panel){panel.remove();return}
+ panel=document.createElement('div');
+ panel.id='debilCabinet';
+ panel.style.cssText=[
+  'position:fixed','inset:7% 6%','z-index:124','overflow:auto',
+  'background:rgba(10,9,8,.97)','border:2px solid #ece3d0',
+  'color:#ece3d0','font-family:monospace','padding:18px 20px',
+ ].join(';');
+ const gameDone=typeof achCount==='function'?achCount():0;
+ const title=document.createElement('div');
+ title.textContent='ACHIEVEMENT CABINET · game '+gameDone+'/'+
+  ACHS.length+' · honours '+Object.keys(store).length+'/'+
+  DEBIL_HONOURS.length+' · SHIFT+A closes';
+ title.style.cssText='font-size:14px;letter-spacing:.12em;color:#c9a227;margin-bottom:12px';
+ panel.appendChild(title);
+ const section=(label)=>{
+  const h=document.createElement('div');
+  h.textContent=label;
+  h.style.cssText='margin:14px 0 6px;color:#c9a227;letter-spacing:.16em;font-size:13px';
+  panel.appendChild(h);
+ };
+ const row=(done,name,hint,progress)=>{
+  const el=document.createElement('div');
+  el.style.cssText=[
+   'padding:8px 11px','margin:5px 0','line-height:1.6',
+   'font-size:13px',
+   'background:'+(done?'rgba(201,162,39,.14)':'rgba(236,227,208,.05)'),
+   'border-left:3px solid '+(done?'#c9a227':'rgba(236,227,208,.4)'),
+   'opacity:'+(done?'1':'.85'),
+  ].join(';');
+  el.textContent=(done?'✓ ':'· ')+name+' — '+hint+
+   (progress?' ('+progress+')':'');
+  panel.appendChild(el);
+ };
+ section('GAME ACHIEVEMENTS');
+ for(const [id,name] of ACHS)
+  row(!!SAVE.ach[id],name,ACH_HINT[id]||'','');
+ section('DEBIL HONOURS');
+ for(const h of DEBIL_HONOURS){
+  let v=0;try{v=h.get()}catch(e){}
+  row(!!store[h.id],h.name,h.hint,
+      Math.min(v,h.goal)+'/'+h.goal);
+ }
+ document.body.appendChild(panel);
+}
+debilCabinetInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
