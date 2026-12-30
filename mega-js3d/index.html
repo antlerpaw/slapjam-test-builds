@@ -1056,7 +1056,7 @@ function gargoyleUpdate(dt){
  for(const e of enemies)if(e.gargCd>0)e.gargCd=Math.max(0,e.gargCd-dt);
  for(const g of gargoyles){g.cd=Math.max(0,g.cd-dt);g.flow=Math.max(0,g.flow-dt);if(g.flow<=0)continue;
   const p=gargoyleTip(g);
-  for(const e of enemies)if(!e.dead&&!e.wisp&&Math.hypot(e.x-p.x,e.z-p.z)<.7&&Math.abs((e.y||0)-p.y)<1.5&&(e.gargCd||0)<=0){
+  for(const e of enemies)if(!e.dead&&!e.wisp&&Math.hypot(e.x-p.x,e.z-p.z)<.7&&Math.abs((e.y||0)-p.y)<1.95&&(e.gargCd||0)<=0){
    e.gargCd=1.1;e.stun=Math.max(e.stun||0,.65);damageEnemy(e,1,(e.x-g.x)*1.2,(e.z-g.z)*1.2);
    burst(p.x,p.y,p.z,0x9fe8ff,10,2.2);addScore(18);
   }
