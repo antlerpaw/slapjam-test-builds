@@ -4359,6 +4359,8 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
   ok('debil-debilWatchdogInit',typeof debilWatchdogInit==='function');
+  ok('pedal-pedalFeelInit',typeof pedalFeelInit==='function');
+  ok('pedal-feel-palettes',Object.keys(PEDAL_PALETTES).length===4&&Object.keys(PEDAL_PULSES).length===6);
   ok('debil-debilSeedShareInit',typeof debilSeedShareInit==='function');
   ok('debil-debilGlossaryInit',typeof debilGlossaryInit==='function');
   ok('debil-debilAmbienceInit',typeof debilAmbienceInit==='function');
@@ -8517,6 +8519,328 @@ function debilWatchdogPanel(){
  document.body.appendChild(panel);
 }
 debilWatchdogInit();
+
+
+/* ===== pedał: haptics + colour-vision panel (Shift+H) =====
+   Two missing senses for the saint. (1) Haptics: distinct
+   vibration patterns for kill / death / combo-hot / boss /
+   low-life / floor, driven by the mod-API event bus so the sim
+   is never touched; throttled, intensity-scaled, persisted.
+   (2) Colour-vision correction: daltonize-style feColorMatrix
+   filters for deuteranopia, protanopia and tritanopia applied
+   to the game wrap, composed with the existing contrast/hue
+   settings instead of fighting them. Red telegraphs stay
+   readable when red/green separation is not available.
+   Everything is opt-in, reversible and stored on this device. */
+const PEDAL_FEEL_KEY='mega-pedal-feel';
+const PEDAL_PALETTES={
+ off:{label:'OFF',matrix:null,
+  desc:'No correction. The saint as painted.'},
+ deuter:{label:'DEUTERANOPIA',
+  matrix:'0.625 0.375 0 0 0  0.7 0.3 0 0 0  0 0.3 0.7 0 0  0 0 0 1 0',
+  desc:'Green-blind correction: red telegraphs shift toward '+
+       'amber/blue separation so danger never reads as safe.'},
+ protan:{label:'PROTANOPIA',
+  matrix:'0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0',
+  desc:'Red-blind correction: danger reds gain luminance and '+
+       'blue weight so windups stay visible in the dark.'},
+ tritan:{label:'TRITANOPIA',
+  matrix:'0.95 0.05 0 0 0  0 0.433 0.567 0 0  0 0.475 0.525 0 0  0 0 0 1 0',
+  desc:'Blue-blind correction: teal and gold pickups separate '+
+       'from the floor instead of melting into it.'},
+};
+const PEDAL_PULSES={
+ kill:{label:'Kill',pattern:[18],minGap:140,
+  desc:'one short tick — the clock eats'},
+ death:{label:'Death',pattern:[90,40,140],minGap:600,
+  desc:'long double thud — ten seconds spent'},
+ 'combo-hot':{label:'Combo hot',pattern:[25,30,25,30,45],
+  minGap:900,desc:'rising triple — combo x10 reached'},
+ boss:{label:'Boss in room',pattern:[60,50,60,50,120],
+  minGap:1500,desc:'slow warning drum — saint ahead'},
+ 'low-life':{label:'Low life',pattern:[40,60,40],minGap:1200,
+  desc:'heartbeat pair — three seconds or less'},
+ floor:{label:'New floor',pattern:[30,40,70],minGap:800,
+  desc:'step down — deeper into the house'},
+};
+function pedalFeelLoad(){
+ const fallback={haptics:true,intensity:1,palette:'off',
+  pulses:{kill:true,death:true,'combo-hot':true,boss:true,
+   'low-life':true,floor:false}};
+ try{
+  const raw=localStorage.getItem(PEDAL_FEEL_KEY);
+  if(!raw)return fallback;
+  const parsed=JSON.parse(raw);
+  if(!parsed||typeof parsed!=='object')return fallback;
+  return{
+   haptics:parsed.haptics!==false,
+   intensity:Math.min(2,Math.max(.25,
+    Number(parsed.intensity)||1)),
+   palette:PEDAL_PALETTES[parsed.palette]?parsed.palette:'off',
+   pulses:Object.assign({},fallback.pulses,
+    parsed.pulses&&typeof parsed.pulses==='object'
+     ?parsed.pulses:{}),
+  };
+ }catch(e){return fallback}
+}
+function pedalFeelSave(store){
+ try{localStorage.setItem(PEDAL_FEEL_KEY,
+  JSON.stringify(store))}catch(e){}
+}
+const pedalFeel={store:pedalFeelLoad(),fired:0,lastAt:{},
+ supported:typeof navigator!=='undefined'&&
+  typeof navigator.vibrate==='function'};
+function pedalPulse(eventName,force){
+ const def=PEDAL_PULSES[eventName];
+ if(!def)return false;
+ if(!force){
+  if(!pedalFeel.store.haptics)return false;
+  if(pedalFeel.store.pulses[eventName]===false)return false;
+  if(typeof document!=='undefined'&&document.hidden)
+   return false;
+  const now=Date.now();
+  if(now-(pedalFeel.lastAt[eventName]||0)<def.minGap)
+   return false;
+  pedalFeel.lastAt[eventName]=now;
+ }
+ if(!pedalFeel.supported)return false;
+ const scale=pedalFeel.store.intensity;
+ const pattern=def.pattern.map((ms,i)=>
+  i%2===0?Math.max(5,Math.round(ms*scale)):ms);
+ try{
+  if(navigator.vibrate(pattern)){
+   pedalFeel.fired++;
+   return true;
+  }
+ }catch(e){}
+ return false;
+}
+function pedalPaletteApply(){
+ const wrap=document.getElementById('wrap');
+ if(!wrap)return;
+ let svg=document.getElementById('pedalCvdSvg');
+ const palette=PEDAL_PALETTES[pedalFeel.store.palette];
+ if(palette&&palette.matrix){
+  if(!svg){
+   svg=document.createElementNS(
+    'http://www.w3.org/2000/svg','svg');
+   svg.id='pedalCvdSvg';
+   svg.setAttribute('aria-hidden','true');
+   svg.style.cssText='position:absolute;width:0;height:0';
+   svg.innerHTML='<filter id="pedalCvdFilter">'+
+    '<feColorMatrix type="matrix" values=""/></filter>';
+   document.body.appendChild(svg);
+  }
+  const matrixEl=svg.querySelector('feColorMatrix');
+  if(matrixEl)matrixEl.setAttribute('values',palette.matrix);
+ }
+ const filters=[];
+ if(typeof debilSettingGet==='function'){
+  if(debilSettingGet('mega-contrast'))
+   filters.push('contrast(1.35) saturate(1.25) '+
+    'brightness(1.08)');
+  if(debilSettingGet('mega-hue'))
+   filters.push('hue-rotate(38deg)');
+ }
+ if(palette&&palette.matrix)
+  filters.push('url(#pedalCvdFilter)');
+ const wanted=filters.join(' ');
+ if(wrap.style.filter!==wanted)wrap.style.filter=wanted;
+}
+function pedalFeelInit(){
+ pedalPaletteApply();
+ /* The settings panel rewrites wrap.style.filter when its
+    toggles change; re-compose ours afterwards instead of
+    racing it. Cheap check, once a second. */
+ setInterval(pedalPaletteApply,1000);
+ const api=window.DIE_AGAIN_SAINT_MODS;
+ if(api&&typeof api.on==='function'){
+  for(const eventName of Object.keys(PEDAL_PULSES))
+   api.on(eventName,()=>pedalPulse(eventName));
+ }
+ addEventListener('keydown',e=>{
+  if(e.shiftKey&&e.key.toLowerCase()==='h'){
+   e.preventDefault();
+   pedalFeelPanel();
+  }else if(e.key==='Escape'){
+   const p=document.getElementById('pedalFeel');
+   if(p)p.remove();
+  }
+ });
+ window.__PEDAL_FEEL__={
+  get store(){return JSON.parse(
+   JSON.stringify(pedalFeel.store))},
+  get fired(){return pedalFeel.fired},
+  get supported(){return pedalFeel.supported},
+  palettes:Object.keys(PEDAL_PALETTES),
+  pulses:Object.keys(PEDAL_PULSES),
+  pulse(name){return pedalPulse(name,true)},
+  setPalette(id){
+   if(!PEDAL_PALETTES[id])return false;
+   pedalFeel.store.palette=id;
+   pedalFeelSave(pedalFeel.store);
+   pedalPaletteApply();
+   return true;
+  },
+  setHaptics(on){
+   pedalFeel.store.haptics=!!on;
+   pedalFeelSave(pedalFeel.store);
+   if(!on&&pedalFeel.supported){
+    try{navigator.vibrate(0)}catch(e){}
+   }
+   return pedalFeel.store.haptics;
+  },
+ };
+}
+function pedalFeelRow(label,desc,on,onclick){
+ const row=document.createElement('button');
+ row.type='button';
+ row.setAttribute('aria-pressed',on?'true':'false');
+ row.textContent=(on?'[ON]  ':'[OFF] ')+label+
+  (desc?' — '+desc:'');
+ row.style.cssText=[
+  'display:block','width:100%','text-align:left',
+  'margin:7px 0','padding:11px 13px','line-height:1.6',
+  'font-size:13px','font-family:monospace','cursor:pointer',
+  'background:rgba(236,227,208,.06)',
+  'border:1px solid rgba(236,227,208,.45)',
+  'color:'+(on?'#ffd23d':'#ece3d0'),
+ ].join(';');
+ row.onclick=onclick;
+ return row;
+}
+function pedalFeelPanel(){
+ let panel=document.getElementById('pedalFeel');
+ if(panel){panel.remove();return}
+ panel=document.createElement('div');
+ panel.id='pedalFeel';
+ panel.setAttribute('role','dialog');
+ panel.setAttribute('aria-label',
+  'Haptics and colour-vision panel');
+ panel.style.cssText=[
+  'position:fixed','inset:7% 6%','z-index:126',
+  'overflow:auto','background:rgba(10,9,8,.97)',
+  'border:2px solid #ece3d0','color:#ece3d0',
+  'font-family:monospace','padding:18px 20px',
+ ].join(';');
+ const heading=(text)=>{
+  const el=document.createElement('div');
+  el.textContent=text;
+  el.style.cssText='font-size:15px;letter-spacing:.13em;'+
+   'color:#c9a227;margin:16px 0 10px';
+  return el;
+ };
+ const title=heading(
+  'HAPTICS + COLOUR VISION · SHIFT+H closes');
+ title.style.marginTop='0';
+ panel.appendChild(title);
+ const status=document.createElement('div');
+ status.style.cssText='font-size:12px;line-height:1.7;'+
+  'opacity:.9;margin-bottom:6px';
+ status.textContent=pedalFeel.supported
+  ?'Vibration is available on this device. '+
+   pedalFeel.fired+' pulses fired this session.'
+  :'This device/browser exposes no vibration API; '+
+   'patterns below stay saved for a device that does. '+
+   'Colour-vision correction works everywhere.';
+ panel.appendChild(status);
+ const rerender=()=>{panel.remove();pedalFeelPanel()};
+ panel.appendChild(pedalFeelRow('Haptics master switch',
+  'all patterns below',pedalFeel.store.haptics,()=>{
+   window.__PEDAL_FEEL__.setHaptics(
+    !pedalFeel.store.haptics);
+   debilToast('HAPTICS '+
+    (pedalFeel.store.haptics?'ON':'OFF'));
+   rerender();
+  }));
+ const sliderWrap=document.createElement('label');
+ sliderWrap.style.cssText='display:block;margin:10px 0;'+
+  'font-size:13px;line-height:1.7';
+ const sliderLabel=document.createElement('span');
+ sliderLabel.textContent='Pulse intensity ×'+
+  pedalFeel.store.intensity.toFixed(2)+' ';
+ const slider=document.createElement('input');
+ slider.type='range';slider.min='0.25';slider.max='2';
+ slider.step='0.25';
+ slider.value=String(pedalFeel.store.intensity);
+ slider.setAttribute('aria-label','Pulse intensity');
+ slider.style.cssText='width:55%;vertical-align:middle';
+ slider.oninput=()=>{
+  pedalFeel.store.intensity=Number(slider.value)||1;
+  pedalFeelSave(pedalFeel.store);
+  sliderLabel.textContent='Pulse intensity ×'+
+   pedalFeel.store.intensity.toFixed(2)+' ';
+ };
+ slider.onchange=()=>pedalPulse('kill',true);
+ sliderWrap.appendChild(sliderLabel);
+ sliderWrap.appendChild(slider);
+ panel.appendChild(sliderWrap);
+ panel.appendChild(heading('EVENT PATTERNS · tap row '+
+  'toggles, TEST fires it now'));
+ for(const [name,def] of Object.entries(PEDAL_PULSES)){
+  const line=document.createElement('div');
+  line.style.cssText='display:flex;gap:8px;'+
+   'align-items:stretch';
+  const row=pedalFeelRow(def.label,def.desc,
+   pedalFeel.store.pulses[name]!==false,()=>{
+    pedalFeel.store.pulses[name]=
+     pedalFeel.store.pulses[name]===false;
+    pedalFeelSave(pedalFeel.store);
+    rerender();
+   });
+  row.style.flex='1';
+  const test=document.createElement('button');
+  test.type='button';test.textContent='TEST';
+  test.setAttribute('aria-label','Test '+def.label+' pulse');
+  test.style.cssText=[
+   'margin:7px 0','padding:11px 14px','font-size:12px',
+   'font-family:monospace','cursor:pointer',
+   'background:rgba(200,16,46,.18)',
+   'border:1px solid #c8102e','color:#ece3d0',
+  ].join(';');
+  test.onclick=()=>{
+   const ok=pedalPulse(name,true);
+   debilToast(def.label.toUpperCase()+
+    (ok?' PULSE FIRED':' PULSE UNAVAILABLE HERE'));
+  };
+  line.appendChild(row);
+  line.appendChild(test);
+  panel.appendChild(line);
+ }
+ panel.appendChild(heading('COLOUR-VISION CORRECTION'));
+ const swatches=document.createElement('div');
+ swatches.style.cssText='display:flex;gap:8px;'+
+  'margin:4px 0 10px;flex-wrap:wrap';
+ for(const [label,hex] of [['danger','#c8102e'],
+   ['gold','#ffd23d'],['teal','#2ec4b6'],
+   ['rose','#ff7aa8'],['safe','#57cc5e']]){
+  const chip=document.createElement('span');
+  chip.textContent=label;
+  chip.style.cssText='padding:6px 10px;font-size:11px;'+
+   'letter-spacing:.08em;color:#0a0908;background:'+hex;
+  swatches.appendChild(chip);
+ }
+ panel.appendChild(swatches);
+ for(const [id,palette] of Object.entries(PEDAL_PALETTES)){
+  panel.appendChild(pedalFeelRow(palette.label,
+   palette.desc,pedalFeel.store.palette===id,()=>{
+    window.__PEDAL_FEEL__.setPalette(id);
+    debilToast('COLOUR VISION · '+palette.label);
+    rerender();
+   }));
+ }
+ const foot=document.createElement('div');
+ foot.style.cssText='margin-top:14px;font-size:12px;'+
+  'line-height:1.7;opacity:.85';
+ foot.textContent='Correction composes with high contrast '+
+  '(F4) and colour shift (F10) from settings (Shift+F1); '+
+  'it never edits the save. Patterns ride the mod-API '+
+  'event bus, throttled per event, silent while the tab '+
+  'is hidden. pex i senis.';
+ panel.appendChild(foot);
+ document.body.appendChild(panel);
+}
+pedalFeelInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
