@@ -818,6 +818,158 @@ if(SAVE.essenceBank==null)SAVE.essenceBank=0;if(SAVE.deathsTotal==null)SAVE.deat
 SAVE.equip=Object.assign({dress:'rose',bow:'gold',ears:'pink',trail:'gold'},SAVE.equip||{});
 /* Zelda progression: start SWORD+SHIELD, tools unlock over time, forever. */
 SAVE.tools=Object.assign({bomb:0,boom:0,bow:0,hook:0},SAVE.tools||{});
+/* SAINT ARMORY: three persistent weapons share the attack button. Each has two
+   field variants, distinct cooldown/reach/impact, and per-run-independent mastery. */
+const WEAPON_ORDER=['sword','glaive','twin','bell'];
+const WEAPON_DATA={
+ sword:{name:'SAINT BLADE',variants:[{name:'ARC',cool:.26,range:2.1,damage:1},{name:'CROSSCUT',cool:.34,range:2.35,damage:1}],color:0xff5d8f},
+ glaive:{name:'DAWN GLAIVE',variants:[{name:'THRUST',cool:.42,range:3.15,damage:2},{name:'REAPER ARC',cool:.58,range:3.25,damage:2}],color:0xffd166},
+ twin:{name:'ROSE FANGS',variants:[{name:'FLURRY',cool:.18,range:1.75,damage:1},{name:'CROSS STEP',cool:.3,range:2.25,damage:1}],color:0xff8fab},
+ bell:{name:'GRAVE BELL',variants:[{name:'RING',cool:.62,range:2.55,damage:1},{name:'DIRGE',cool:.78,range:3.05,damage:2}],color:0xb388ff}
+};
+SAVE.weaponMastery=Object.assign({sword:0,glaive:0,twin:0,bell:0},SAVE.weaponMastery||{});
+SAVE.weaponVariants=Object.assign({sword:0,glaive:0,twin:0,bell:0},SAVE.weaponVariants||{});
+let activeWeapon=WEAPON_ORDER.includes(SAVE.activeWeapon)?SAVE.activeWeapon:'sword';
+let weaponCd=0,weaponSwapTap=0,weaponPulse=0,weaponHits=0,weaponKills=0;
+function weaponRank(id){return Math.min(10,Math.floor((SAVE.weaponMastery[id]||0)/12))}
+function weaponMasteryAdd(id,n){const before=weaponRank(id);SAVE.weaponMastery[id]=Math.min(120,(SAVE.weaponMastery[id]||0)+n);const after=weaponRank(id);if(after>before){toast={kind:'star',t:2.2,label:WEAPON_DATA[id].name+' MASTERY '+after};beep(1320,.16,'triangle')}save();return after}
+function selectWeapon(id){if(!WEAPON_ORDER.includes(id))return false;activeWeapon=id;SAVE.activeWeapon=id;save();toast={kind:'star',t:1.25,label:WEAPON_DATA[id].name+' · '+WEAPON_DATA[id].variants[SAVE.weaponVariants[id]].name};return true}
+function cycleWeapon(dir=1){const i=WEAPON_ORDER.indexOf(activeWeapon);return selectWeapon(WEAPON_ORDER[(i+dir+WEAPON_ORDER.length)%WEAPON_ORDER.length])}
+function swapWeaponVariant(id=activeWeapon){if(!WEAPON_DATA[id])return false;SAVE.weaponVariants[id]=1-(SAVE.weaponVariants[id]||0);save();const v=WEAPON_DATA[id].variants[SAVE.weaponVariants[id]];toast={kind:'star',t:1.4,label:WEAPON_DATA[id].name+' · '+v.name};beep(880,.08,'sine');return v}
+function weaponSelftest(ok){
+ const old={activeWeapon,variant:Object.assign({},SAVE.weaponVariants),mastery:Object.assign({},SAVE.weaponMastery),state,weaponCd,enemies,toast,P:{x:P.x,z:P.z,y:P.y,face:P.face},weaponHits,weaponKills,weaponPulse};
+ try{
+  ok('armory-three-movesets',WEAPON_ORDER.length===4&&['glaive','twin','bell'].every(id=>WEAPON_DATA[id].variants.length===2&&WEAPON_DATA[id].variants.every(v=>v.cool>0&&v.range>0&&v.damage>0)));
+  const v=SAVE.weaponVariants.glaive;swapWeaponVariant('glaive');ok('armory-variant-swap',SAVE.weaponVariants.glaive===1-v);SAVE.weaponVariants.glaive=v;
+  const m=SAVE.weaponMastery.twin;weaponMasteryAdd('twin',1);ok('armory-mastery-rank',SAVE.weaponMastery.twin===Math.min(120,m+1)&&weaponRank('twin')===Math.floor(Math.min(120,m+1)/12));SAVE.weaponMastery.twin=m;
+  selectWeapon('glaive');ok('armory-select-persist',activeWeapon==='glaive'&&SAVE.activeWeapon==='glaive');
+  state='play';weaponCd=0;enemies=[];P.x=0;P.z=0;P.face=0;const before=SAVE.weaponMastery.bell;selectWeapon('bell');weaponAttack();ok('armory-bell-pulse',weaponPulse>0&&SAVE.weaponMastery.bell>=before);SAVE.weaponMastery.bell=before;
+  let wired=true;for(const id of ['glaive','twin','bell']){const e={x:0,z:1,r:.35,hp:40,maxhp:40,vx:0,vz:0,flash:0,dead:false};enemies=[e];P.x=0;P.z=0;P.face=0;weaponCd=0;SAVE.weaponVariants[id]=0;selectWeapon(id);weaponAttack();wired=wired&&e.hp<40&&(id!=='bell'||e.stun>0)}
+  ok('armory-movesets-hit-and-stun',wired);
+  state='armory';hud();const rows=window.__armory||[],beforeVariant=SAVE.weaponVariants.glaive;
+  if(rows[1])press({x:rows[1].form.cx,y:rows[1].form.cy});
+  ok('armory-screen-catalogue',WEAPON_ORDER.every(id=>WEAPON_DATA[id].name&&WEAPON_DATA[id].variants.length===2)&&typeof bellIcon==='function'&&rows.length===4);
+  ok('armory-screen-touch-form',SAVE.weaponVariants.glaive===1-beforeVariant);
+  const weaponBeforeKey=activeWeapon;window.dispatchEvent(new KeyboardEvent('keydown',{key:'x'}));
+  ok('armory-key-cycle',activeWeapon!==weaponBeforeKey);window.dispatchEvent(new KeyboardEvent('keyup',{key:'x'}));
+  const formBeforeKey=SAVE.weaponVariants[activeWeapon];window.dispatchEvent(new KeyboardEvent('keydown',{key:'v'}));
+  ok('armory-key-form',SAVE.weaponVariants[activeWeapon]===1-formBeforeKey);window.dispatchEvent(new KeyboardEvent('keyup',{key:'v'}));
+  press({x:360,y:1180});ok('armory-screen-back',state==='title');
+  ok('armory-save-shape',WEAPON_ORDER.every(id=>Number.isFinite(SAVE.weaponMastery[id])&&SAVE.weaponVariants[id]>=0&&SAVE.weaponVariants[id]<=1));
+ }finally{activeWeapon=old.activeWeapon;SAVE.weaponVariants=old.variant;SAVE.weaponMastery=old.mastery;state=old.state;weaponCd=old.weaponCd;enemies=old.enemies;toast=old.toast;P.x=old.P.x;P.z=old.P.z;P.y=old.P.y;P.face=old.P.face;weaponHits=old.weaponHits;weaponKills=old.weaponKills;weaponPulse=old.weaponPulse}}
+function bellIcon(cx,cy,s){x.save();x.translate(cx,cy);x.scale(s,s);x.fillStyle='#b388ff';x.beginPath();x.moveTo(-21,11);x.quadraticCurveTo(-21,-22,0,-28);x.quadraticCurveTo(21,-22,21,11);x.lineTo(29,20);x.lineTo(-29,20);x.closePath();x.fill();x.fillStyle='#ffd166';x.beginPath();x.arc(0,25,7,0,6.29);x.fill();x.restore()}
+/* Weapon geometry is kept in the same floor plane as the original sword.
+   Reach and lane checks are shared; each weapon supplies its own coverage rule. */
+function weaponVariant(id=activeWeapon){return WEAPON_DATA[id].variants[SAVE.weaponVariants[id]||0]}
+function weaponMasteryProgress(id=activeWeapon){const xp=SAVE.weaponMastery[id]||0;return {xp,rank:weaponRank(id),next:Math.min(120,(weaponRank(id)+1)*12),fraction:weaponRank(id)>=10?1:(xp%12)/12}}
+function weaponTargetDistance(e){return Math.hypot(e.x-P.x,e.z-P.z)}
+function weaponInMove(e,id,variant,range){
+ const dx=e.x-P.x,dz=e.z-P.z,d=Math.hypot(dx,dz)||.0001;
+ if(d>range+e.r)return false;
+ if(id==='bell')return true;
+ if(id==='glaive'&&variant===0)return Math.abs(dx*Math.cos(P.face)-dz*Math.sin(P.face))<.82+e.r;
+ if(id==='glaive'&&variant===1)return (dx*Math.sin(P.face)+dz*Math.cos(P.face))/d>-.18;
+ if(id==='twin'&&variant===0)return (dx*Math.sin(P.face)+dz*Math.cos(P.face))/d>.18;
+ return (dx*Math.sin(P.face)+dz*Math.cos(P.face))/d>.08;
+}
+function weaponTargets(id,variant,range){
+ return enemies.filter(e=>!e.dead&&!(e.mimic&&!e.awake)&&weaponInMove(e,id,variant,range))
+  .sort((a,b)=>weaponTargetDistance(a)-weaponTargetDistance(b));
+}
+function weaponDamage(id,variant,rank,air){
+ const base=WEAPON_DATA[id].variants[variant].damage;
+ const mastery=Math.floor(rank/3),desperation=life<=3?1:0;
+ const airborne=id==='glaive'&&air?1:0;
+ const chainBonus=combo>=10&&id==='twin'?1:0;
+ return base+mastery+desperation+airborne+chainBonus;
+}
+function weaponKnockback(id,variant,rank){
+ const force=id==='glaive'?variant?8.5:6.2:id==='twin'?variant?2.2:1.2:variant?3.8:1.8;
+ return force+rank*.12;
+}
+function weaponMoveLabel(id,variant){return WEAPON_DATA[id].variants[variant].name}
+function weaponEmit(id,variant,range,hits){
+ const data=WEAPON_DATA[id],fx=Math.sin(P.face),fz=Math.cos(P.face),x=P.x+fx*range*.53,z=P.z+fz*range*.53;
+ if(id==='bell'){
+  burst(P.x,1+P.y,P.z,data.color,variant?34:24,range*1.38);
+  if(variant){burst(P.x,.55,P.z,0xffd166,20,range*1.05);shake=Math.max(shake,.15)}
+  beep(variant?174:330,variant?.25:.18,'triangle');return
+ }
+ if(id==='glaive'){
+  const count=variant?32:18;burst(x,1+P.y,z,data.color,count,variant?4.5:3.2);
+  if(variant)burst(P.x,.42,P.z,0xffd166,12,3.6);
+  beep(variant?360:470,variant?.13:.09,'sawtooth');return
+ }
+ const count=variant?22:14;burst(x,1+P.y,z,data.color,count,variant?3.8:2.8);
+ burst(P.x-fx*.25,.7+P.y,P.z-fz*.25,0xffffff,variant?8:5,1.8);
+ beep(variant?660:920,variant?.1:.055,'square');
+ if(hits>=2){comboT=Math.max(comboT,comboDuration()+.2);}
+}
+function weaponTerrain(id,variant,range){
+ const fx=Math.sin(P.face),fz=Math.cos(P.face);
+ for(const p of room.props.pots){
+  if(p.broken)continue;const dx=p.x-P.x,dz=p.z-P.z,d=Math.hypot(dx,dz);
+  const forward=(dx*fx+dz*fz)/(d||1);
+  if(d<range&&(id==='glaive'&&variant===1?forward>-.35:forward>.18))breakPot(p)
+ }
+ if(id==='glaive'&&variant===1){
+  for(const sw of room.props.switches){if(Math.hypot(sw.x-P.x,sw.z-P.z)<range)solvePuzzle(room)}
+ }
+}
+function weaponBellControl(variant,rank,range){
+ let canceled=0;
+ for(const o of [...orbs]){if(Math.hypot(o.x-P.x,o.z-P.z)>range)continue;
+  if(variant){o.life=0;canceled++}
+  else{o.vx=-o.vx*.45;o.vz=-o.vz*.45;o.x=P.x+(o.x-P.x)*1.12;o.z=P.z+(o.z-P.z)*1.12;canceled++}
+ }
+ for(const e of enemies){if(e.dead||Math.hypot(e.x-P.x,e.z-P.z)>range+e.r)continue;
+  e.stun=Math.max(e.stun||0,(variant?1.25:.75)+rank*.065);
+  if(e.wind>0)e.wind=Math.max(0,e.wind-(variant?.6:.35));
+ }
+ if(canceled)toast={kind:'shield',t:1.1,label:variant?'DIRGE · '+canceled+' ORBS SILENCED':'RING · '+canceled+' ORBS TURNED'};
+}
+function weaponTwinStep(variant,rank){
+ if(!variant)return;
+ const fx=Math.sin(P.face),fz=Math.cos(P.face),step=.22+rank*.018;
+ const tx=clamp(P.x+fx*step,-RX+.5,RX-.5),tz=clamp(P.z+fz*step,-RZ+.5,RZ-.5);
+ const blocked=room.props.posts.some(p=>Math.hypot(p.x-tx,p.z-tz)<.65)||
+  room.props.pots.some(p=>!p.broken&&Math.hypot(p.x-tx,p.z-tz)<.65)||
+  room.props.blocks.some(p=>Math.hypot(p.x-tx,p.z-tz)<.72);
+ if(!blocked){P.x=tx;P.z=tz;invuln=Math.max(invuln,.08);burst(P.x,.55,P.z,0xff8fab,5,1.4)}
+}
+function weaponGlaiveLunge(rank){
+ const fx=Math.sin(P.face),fz=Math.cos(P.face),step=.18+rank*.015;
+ if(P.y>.25)return;
+ const tx=clamp(P.x+fx*step,-RX+.48,RX-.48),tz=clamp(P.z+fz*step,-RZ+.48,RZ-.48);
+ if(!room.props.posts.some(p=>Math.hypot(p.x-tx,p.z-tz)<.64)&&
+    !room.props.blocks.some(p=>Math.hypot(p.x-tx,p.z-tz)<.72)){P.x=tx;P.z=tz}
+}
+function weaponAttack(){
+ if(state!=='play'||weaponCd>0)return false;
+ const id=activeWeapon,data=WEAPON_DATA[id],rank=weaponRank(id),variant=SAVE.weaponVariants[id]||0,mv=weaponVariant(id);
+ if(id==='sword'){slash();return true}
+ weaponCd=Math.max(.1,mv.cool-rank*.012);weaponPulse=id==='bell'?.22:.12;
+ const air=P.y>.25,fx=Math.sin(P.face),fz=Math.cos(P.face),range=mv.range+rank*.055+(air?.25:0);
+ const dmg=weaponDamage(id,variant,rank,air);let hits=0;
+ const targets=weaponTargets(id,variant,range);
+ const limit=id==='twin'?(variant?2:3):id==='glaive'?(variant?4:1):5;
+ const killsBefore=kills;
+ if(id==='glaive'&&variant===0)weaponGlaiveLunge(rank);
+ if(id==='twin'&&variant===1)weaponTwinStep(variant,rank);
+ for(const e of targets.slice(0,limit)){
+  const strikes=id==='twin'&&variant===0?2:1;
+  for(let strike=0;strike<strikes;strike++){
+   hits++;damageEnemy(e,dmg,fx*weaponKnockback(id,variant,rank),fz*weaponKnockback(id,variant,rank));
+  }
+  if(id==='twin'&&variant){e.x+=fx*.18;e.z+=fz*.18}
+ }
+ if(hits){weaponHits+=hits;weaponMasteryAdd(id,hits);chain=chain%3+1;chainT=1.05;combo++;comboT=comboDuration();addScore(45*hits);if(id==='twin'&&variant===0&&hits>=2)juggles+=air?1:0}
+ if(kills>killsBefore){weaponKills+=kills-killsBefore;weaponMasteryAdd(id,3*(kills-killsBefore))}
+ weaponTerrain(id,variant,range);
+ if(id==='bell')weaponBellControl(variant,rank,range);
+ weaponEmit(id,variant,range,hits);
+ slashFx=.22;slashDir=P.face;if(hits&&targets.some(e=>e.dead)){weaponKills++;weaponMasteryAdd(id,3)}checkClear();return true
+}
 const TOOL_ORDER=['bomb','boom','bow','hook'];
 const TOOL_INFO={bomb:['BOMB','breaks cracked walls'],boom:['BOOMERANG','stuns + grabs loot'],bow:['BOW','2 damage, hits eye switches'],hook:['HOOKSHOT','pulls you to gold rings']};
 const PERM_INFO={speed:['WIND FEET','move faster'],slash:['SAINT BLADE','sword damage +1'],heart:['BIG HEART','+1 max HP'],shield:['BUBBLE AEGIS','start shielded'],magnet:['ROSE MAGNET','rose flies to you'],clock:['LONG LIFE','+0.5s per life'],combo:['COMBO CHAIN','combo lasts longer'],essence:['ROSE BLOOD','+1 rose per kill'],dash:['PHANTOM DASH','dash recharges faster'],mochi:['MOCHI FANG','cat bites harder, faster'],ghost:['GHOST BLADE','last-life ghost hits faster'],luck:['LUCKY GIFT','gifts pay extra rose'],armor:['SAINT ARMOR','shield bubble regrows'],thorns:['THORN AURA','nearby foes take damage']};
@@ -1997,13 +2149,14 @@ function hitEye(eye){if(eye.hit)return;eye.hit=true;
  burst(eye.x,1.6,eye.z,0xff3344,24,3.6);beep(880,.3,'triangle');
  if(room.props.gate)solvePuzzle(room);
  else pickups.push({x:eye.x,z:eye.z+1.4,kind:'heart',ph:0})}
-function slash(){if(slashCd>0||state!=='play')return;
+function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||state!=='play')return;
  chain=chainT>0?chain%3+1:1;chainT=.95+augRank('tempo')*.12;slashKind=chain;
  const heavy=chain===3,air=P.y>.25;
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=comboDuration();addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
- slashCd=heavy?.52:.26;slashFx=heavy?.42:.3;beep(heavy?520:720+chain*90,.08);
+ const swordForm=SAVE.weaponVariants.sword||0;
+ slashCd=heavy?.52:swordForm?.34:.26;slashFx=heavy?.42:.3;beep(heavy?520:720+chain*90,.08);
  let near=null,nd=3.1;const priority=synergyFocusTarget(P.x,P.z);
  if(priority&&Math.hypot(priority.x-P.x,priority.z-P.z)<nd+priority.r)near=priority;
  for(const e of enemies){const d=Math.hypot(e.x-P.x,e.z-P.z);
@@ -2011,14 +2164,16 @@ function slash(){if(slashCd>0||state!=='play')return;
  if(near)P.face=Math.atan2(near.x-P.x,near.z-P.z);slashDir=P.face;
  const fx=Math.sin(P.face),fz=Math.cos(P.face);beep(heavy?760:980,.07);
  if(air)P.vy=Math.max(P.vy,2.4); /* air slash hover keeps the juggle alive */
- const range=(relics.includes('thorn')?2.6:2.1)+(heavy?.75:0)+(onBeat?.4:0)+augRank('reach')*.12;
+ const range=(relics.includes('thorn')?2.6:2.1)+(heavy?.75:0)+(onBeat?.4:0)+(swordForm?.25:0)+augRank('reach')*.12;
  const dmg=1+up.slash+(life<=3?1:0)+(heavy?2:0)+(onBeat?1:0)+augSlashDamage(heavy);
- let hitAny=false;
+ let hitAny=false;const killsBeforeWeapon=kills;
  for(const e of[...enemies]){const dx=e.x-P.x,dz=e.z-P.z,d=Math.hypot(dx,dz);
   if(d<range+e.r&&(heavy||(dx*fx+dz*fz)/(d||1)>0.15)){hitAny=true;
    if(air&&!e.boss&&!e.elite){e.y=Math.max(e.y||0,.7);e.vy=5.6;juggles++;
     combo++;comboT=comboDuration();addScore(55)}
    damageEnemy(e,dmg,fx*(heavy?10:5),fz*(heavy?10:5))}}
+ if(hitAny)weaponMasteryAdd('sword',1);
+ if(kills>killsBeforeWeapon)weaponMasteryAdd('sword',3*(kills-killsBeforeWeapon));
  if(heavy&&hitAny&&augRank('echo')){
   const primary=enemies.filter(e=>!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<range+e.r)
    .sort((a,b)=>Math.hypot(a.x-P.x,a.z-P.z)-Math.hypot(b.x-P.x,b.z-P.z))[0];
@@ -2085,7 +2240,7 @@ function update(dt){t+=dt;
  if(life<=0){die('TIME OUT');return}
  slashCd-=dt;const dashBefore=dashCd;dashCd-=dt;if(cooldownReady(dashBefore,dashCd)){beep(1568,.06,'sine');burst(P.x,.5,P.z,0xffe14d,8,1.8)}invuln-=dt;slashFx-=dt;shake=Math.max(0,shake-dt);
  parryT=Math.max(0,parryT-dt);chainT-=dt;if(chainT<=0)chain=0;if(freeze)slashFx=.4;
- hookCd-=dt;bombCd-=dt;bowCd-=dt;boomCd-=dt;
+ hookCd-=dt;bombCd-=dt;bowCd-=dt;boomCd-=dt;weaponCd=Math.max(0,weaponCd-dt);weaponSwapTap=Math.max(0,weaponSwapTap-dt);weaponPulse=Math.max(0,weaponPulse-dt);
  blocking=blockHeld||!!keysDown.f||!!keysDown.shift;
  magnetT=Math.max(0,magnetT-dt);spikeCd-=dt;if(toast&&(toast.t-=dt)<=0)toast=null;
  if(dashCd>.55&&!dashReward){const danger=enemies.some(e=>Math.hypot(e.x-P.x,e.z-P.z)<1.25)||
@@ -3228,7 +3383,7 @@ function settingsPress(p){
 }
 function hud(){x.clearRect(0,0,W,H);
  if(settingsOpen){drawSettings();return}
- if(state==='title'||state==='levels'||state==='eshop'||state==='how'||state==='ach'||state==='credits'||state==='bestiary'||state==='bossarchive'){
+ if(state==='title'||state==='levels'||state==='eshop'||state==='how'||state==='ach'||state==='credits'||state==='bestiary'||state==='bossarchive'||state==='armory'){
   x.fillStyle='rgba(16,6,30,.52)';x.fillRect(0,0,W,H);x.textAlign='center';
   if(state==='title'){
    sparkles(14,120,1180);
@@ -3247,6 +3402,7 @@ function hud(){x.clearRect(0,0,W,H);
     {id:'daily',cx:570,cy:776,w:196,h:128,label:'DAILY'},
     {id:'eshop',cx:360,cy:944,w:560,h:116,label:'\u221e UP'},
     {id:'how',cx:205,cy:514,w:300,h:50,label:'? HOW TO PLAY'},
+    {id:'armory',cx:360,cy:570,w:300,h:44,label:'✦ SAINT ARMORY'},
     {id:'ach',cx:520,cy:514,w:300,h:50,label:'* TROPHIES '+achCount()+'/12'},
     {id:'bestiary',cx:360,cy:1125,w:300,h:50,label:'BESTIARY'},
     {id:'credits',cx:200,cy:1185,w:280,h:64,label:'CREDITS'},
@@ -3256,7 +3412,7 @@ function hud(){x.clearRect(0,0,W,H);
     panel(b.cx,b.cy,b.w,b.h,32,b.id==='story'?'rgba(255,93,143,.95)':null,
      b.id==='story'?'#ffd166':'rgba(255,209,102,.7)');
     const iy=b.cy-26;
-    if(b.id==='how'||b.id==='ach'||b.id==='credits'||b.id==='settings'||b.id==='bestiary'){x.fillStyle='#fff';x.font='900 28px system-ui,sans-serif';
+    if(b.id==='how'||b.id==='ach'||b.id==='credits'||b.id==='settings'||b.id==='bestiary'||b.id==='armory'){x.fillStyle='#fff';x.font='900 28px system-ui,sans-serif';
      x.fillText(b.label,b.cx,b.cy+10);continue}
     if(b.id==='story'){x.fillStyle='#fff';x.beginPath();x.moveTo(b.cx-200,iy-30);
      x.lineTo(b.cx-200,iy+30);x.lineTo(b.cx-150,iy);x.closePath();x.fill();
@@ -3317,6 +3473,42 @@ function hud(){x.clearRect(0,0,W,H);
    x.fillStyle='#fff';x.font='900 44px system-ui,sans-serif';
    x.fillText('‹ BACK',360,1180);return;
   }
+  if(state==='armory'){
+   sparkles(12,110,1090);x.textAlign='center';
+   x.fillStyle='#ffd166';x.font='900 58px system-ui,sans-serif';x.fillText('SAINT ARMORY',360,135);
+   x.fillStyle='#fff';x.font='700 21px system-ui,sans-serif';
+   x.fillText('Choose a weapon · tap FORM to swap · mastery persists between runs',360,178);
+   const rows=[];
+   WEAPON_ORDER.forEach((id,i)=>{
+    const def=WEAPON_DATA[id],y=286+i*190,variant=SAVE.weaponVariants[id]||0;
+    const progress=weaponMasteryProgress(id),chosen=id===activeWeapon;
+    panel(360,y,650,162,24,chosen?'rgba(64,28,78,.96)':'rgba(30,14,52,.94)',chosen?'#ff8fab':'rgba(255,209,102,.65)');
+    if(id==='sword')swordIcon(105,y,1.05);
+    else if(id==='glaive'){x.save();x.translate(105,y);x.rotate(-.7);x.strokeStyle='#ffd166';x.lineWidth=11;x.beginPath();x.moveTo(-26,28);x.lineTo(28,-28);x.stroke();x.restore()}
+    else if(id==='twin'){swordIcon(91,y,.72);swordIcon(119,y,.72)}
+    else{bellIcon(105,y,1)}
+    rows.push({id,cx:360,cy:y,w:650,h:162});
+    x.textAlign='left';x.fillStyle=chosen?'#ff8fab':'#ffd166';x.font='900 27px system-ui,sans-serif';
+    x.fillText(def.name,155,y-40);
+    x.fillStyle='#fff';x.font='800 19px system-ui,sans-serif';
+    x.fillText(weaponMoveLabel(id,variant)+'  ·  '+def.variants[variant].cool.toFixed(2)+'s  ·  '+def.variants[variant].range.toFixed(1)+' reach',155,y-10);
+    const detail=id==='glaive'?(variant?'Wide reaper sweep · breaks pots and presses floor switches':'Piercing thrust · long lane · short forward lunge'):
+     id==='twin'?(variant?'Cross step · brief evasion · catches two nearby foes':'Rapid flurry · two strikes · chains up to three foes'):
+     id==='bell'?(variant?'Dirge · heavy pulse · silences nearby projectiles':'Ring · area stun · turns incoming orbs'):
+     (variant?'Crosscut · broad arc · longer reach':'Arc · quick three-step sword chain');
+    x.fillStyle='rgba(255,255,255,.82)';x.font='700 17px system-ui,sans-serif';x.fillText(detail,155,y+19);
+    x.fillStyle='rgba(255,255,255,.55)';x.fillRect(155,y+39,405,9);
+    x.fillStyle=variant?'#b388ff':'#ff8fab';x.fillRect(155,y+39,405*progress.fraction,9);
+    x.fillStyle='#ffd166';x.font='900 16px system-ui,sans-serif';
+    x.fillText('MASTERY '+progress.rank+'/10  ·  '+progress.xp+'/120',155,y+67);
+    const form={id:'variant',weapon:id,cx:602,cy:y+45,w:116,h:48};
+    panel(form.cx,form.cy,form.w,form.h,14,'rgba(78,45,104,.96)','#ffd166');
+    x.textAlign='center';x.fillStyle='#fff';x.font='900 17px system-ui,sans-serif';x.fillText('FORM',form.cx,form.cy+6);
+    rows[rows.length-1].form=form;
+   });
+   window.__armory=rows;
+   x.textAlign='center';x.fillStyle='#fff';x.font='900 42px system-ui,sans-serif';x.fillText('‹ BACK',360,1180);return;
+  }
   if(state==='credits'){sparkles(14,130,1100);
    x.fillStyle='#ffd166';x.font='900 64px system-ui,sans-serif';
    x.fillText('CREDITS',360,190);
@@ -3341,6 +3533,7 @@ function hud(){x.clearRect(0,0,W,H);
     ['JUMP + SHIELD','Tap jump / L or Space; hold shield / F or Shift.'],
     ['TOOLS','Tap tool icons, or use Q / 1, E / 2, R / 3, T / 4.'],
     ['TOOL ORDER','Hookshot, bomb, boomerang, bow. Find them in rooms.'],
+    ['SAINT ARMORY','Tap the weapon rail to cycle; tap again to swap its form. X / Shift+X cycles; V swaps.'],
     ['PAUSE + SOUND','Tap pause or press P / Esc. Press M to mute.'],
     ['EXPLORE','Clear rooms, collect keys and bomb cracked walls.'],
     ['DECEM DRUM','Step on the glowing gold pad to the beat.'],
@@ -3645,6 +3838,12 @@ function hud(){x.clearRect(0,0,W,H);
   x.fillStyle='rgba(255,255,255,.9)';x.fillRect(45,958,6,28);x.fillRect(57,958,6,28);
   x.font='900 18px system-ui,sans-serif';x.textAlign='center';x.fillText('PAUSE',54,1021);x.textAlign='left';
   window.__pauseBtn={cx:54,cy:972}}
+ /* Active weapon selector sits in the tool rail: tap once to cycle, tap again quickly to swap its variant. */
+ if(state==='play'&&!paused){const wd=WEAPON_DATA[activeWeapon],vv=wd.variants[SAVE.weaponVariants[activeWeapon]||0];
+  x.fillStyle='rgba(24,12,44,.82)';x.beginPath();x.roundRect(228,826,264,43,15);x.fill();
+  x.strokeStyle='#'+wd.color.toString(16).padStart(6,'0');x.lineWidth=2;x.stroke();
+  x.fillStyle='#fff';x.font='900 16px system-ui,sans-serif';x.textAlign='center';
+  x.fillText(wd.name+' · '+vv.name+' · '+weaponRank(activeWeapon),360,854);x.textAlign='left'}
  /* joystick + ONE clean button cluster: dark glass discs, icon only.
     Sword is the single pink accent; shield tints only while blocking;
     cooldown/empty = dim + thin sweep ring. No text labels in gameplay. */
@@ -3671,7 +3870,7 @@ function hud(){x.clearRect(0,0,W,H);
    x.beginPath();x.arc(b.x,b.y,b.r-4,-1.57,-1.57+(b.id==='slash'?slashProgress():b.id==='dash'?dashProgress():clamp(1-cd/.8,0,1))*6.283);x.stroke()}
   const is=b.r/58;
   x.save();if(dim)x.globalAlpha=.45;
-  if(b.id==='slash')swordIcon(b.x,b.y,1.12);
+  if(b.id==='slash'){if(activeWeapon==='sword')swordIcon(b.x,b.y,1.12);else{const wc=WEAPON_DATA[activeWeapon].color;x.strokeStyle='#'+wc.toString(16).padStart(6,'0');x.lineWidth=7;x.lineCap='round';x.beginPath();x.moveTo(b.x-15,b.y+15);x.lineTo(b.x+13,b.y-13);x.stroke();x.fillStyle='#fff';x.font='900 15px system-ui';x.textAlign='center';x.fillText(activeWeapon==='glaive'?'G':activeWeapon==='twin'?'II':'B',b.x,b.y+28);x.textAlign='left'}}
   else if(b.id==='dash')boltIcon(b.x,b.y,.95);
   else if(b.id==='jump')chevIcon(b.x,b.y,.95);
   else if(b.id==='shield')shieldIcon(b.x,b.y,.92);
@@ -3701,6 +3900,8 @@ function permNavigation(p){
  return false;
 }
 function press(p){
+ if(state==='play'&&!paused&&p.y>818&&p.y<872&&p.x>224&&p.x<496){if(weaponSwapTap>0){swapWeaponVariant();weaponSwapTap=0}else{cycleWeapon(1);weaponSwapTap=.36}return}
+
  if(settingsOpen){settingsPress(p);return}
  if(paused){for(const b of(window.__pause||[]))
    if(Math.abs(p.x-b.cx)<(b.w||400)/2&&Math.abs(p.y-b.cy)<(b.h||128)/2){
@@ -3719,12 +3920,20 @@ function press(p){
     else if(b.id==='arcade')startRun('arcade',1,false);
     else if(b.id==='daily')startRun('daily',3,false);
     else if(b.id==='how'){state='how';beep(740,.07)}
+    else if(b.id==='armory'){state='armory';beep(880,.08)}
     else if(b.id==='ach'){state='ach';beep(740,.07)}
     else if(b.id==='bestiary'){state='bestiary';beep(740,.07)}
     else if(b.id==='credits'){state='credits';beep(740,.07)}
     else if(b.id==='settings')openSettings('title');
     else if(b.id==='eshop'){state='eshop';permMsg='';beep(740,.07)}
     return}return}
+ if(state==='armory'){
+  for(const row of(window.__armory||[])){
+   if(Math.abs(p.x-row.form.cx)<row.form.w/2&&Math.abs(p.y-row.form.cy)<row.form.h/2){swapWeaponVariant(row.id);return}
+   if(Math.abs(p.x-row.cx)<row.w/2&&Math.abs(p.y-row.cy)<row.h/2){selectWeapon(row.id);return}
+  }
+  if(p.y>1080)state='title';return
+ }
  if(state==='bossarchive'){if(p.y>1080)state='bestiary';return}
  if(state==='bestiary'&&p.y>985&&p.y<1080){state='bossarchive';return}
  if(state==='how'||state==='ach'||state==='credits'||state==='bestiary'){if(p.y>1080)state='title';return}
@@ -3789,12 +3998,13 @@ addEventListener('blur',autoPause);
 addEventListener('keydown',e=>{unlockAudio();const k=e.key.toLowerCase();keysDown[k]=true;if(e.repeat)return;
  if(settingsOpen){if(k==='escape')closeSettings();return}
  if((k==='f'||k==='shift')&&state==='play')parryT=.24;
- if(k==='m')toggleMute();if((k==='p'||k==='escape')&&state==='play')paused=!paused;if(paused)return;if(k==='j')slash();if(k==='k')dash();if(k==='l'||k===' ')jump();
+ if(k==='m')toggleMute();if((k==='p'||k==='escape')&&state==='play')paused=!paused;if(paused)return;if(k==='j')slash();if(k==='x')cycleWeapon(e.shiftKey?-1:1);if(k==='v')swapWeaponVariant();if(k==='k')dash();if(k==='l'||k===' ')jump();
  if(k==='q'||k==='1')hookshot();if(k==='e'||k==='2')placeBomb();
  if(k==='r'||k==='3')throwBoom();if(k==='t'||k==='4')shootBow();
  if(state==='title'&&k==='h'){state='how';return}
  if(state==='title'&&k==='a')state='ach';
  if((state==='how'||state==='ach')&&(k==='h'||k==='a'||k==='escape'))state='title';
+ if(state==='armory'&&k==='escape')state='title';
  if(state==='bossarchive'&&k==='escape'){state='bestiary';return}
  if((state==='credits'||state==='bestiary')&&k==='escape')state='title';
  if(state==='title'&&(k==='enter'||k===' '))press({x:360,y:612})});
@@ -3803,7 +4013,7 @@ addEventListener('keyup',e=>keysDown[e.key.toLowerCase()]=false);
 const qs=new URLSearchParams(location.search);
 let demo=qs.has('demo'),demoT=0,freeze=qs.has('freeze');
 if(qs.has('rich')){SAVE.owned['dress:violet']=1;SAVE.owned['bow:cyan']=1;SAVE.stock={shield:2,fever:1};SAVE.essenceBank=64;Object.assign(SAVE.perm,{speed:2,slash:1,heart:1,shield:1,magnet:0,clock:1,combo:2,essence:1,dash:0});up=Object.assign({},SAVE.perm)}
-if(qs.get('screen')&&['title','levels','eshop','how','ach','credits','bestiary'].includes(qs.get('screen')))state=qs.get('screen');
+if(qs.get('screen')&&['title','levels','eshop','how','ach','credits','bestiary','armory'].includes(qs.get('screen')))state=qs.get('screen');
 if(qs.get('screen')==='win'){state='win';score=8420;lives=3;runTime=187;essence=42;level=3}
 if(qs.has('play')||demo){state='play';
  if(qs.get('mode')||qs.get('level'))startRun(qs.get('mode')||'story',
@@ -4307,6 +4517,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   state='title';autoPause();ok('auto-pause-title',paused===false);
   const au=unlockAudio();ok('audio-unlock',!!au&&au===AC&&typeof au.resume==='function'&&unlockAudio()===au);
   districtSelftest(ok);
+  weaponSelftest(ok);
   waveSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
@@ -4555,7 +4766,7 @@ window.__game={get state(){return state},get room(){return room.kind},
  get enemies(){return enemies.length},get life(){return life},
  get mode(){return mode},get level(){return level},get score(){return score},
  get bossPhase(){return boss?boss.phase||1:0},get bossPhase(){return boss?boss.phase||1:0},get equip(){return SAVE.equip},get equip(){return SAVE.equip},get perm(){return SAVE.perm},get essenceBank(){return SAVE.essenceBank},get cardPhase(){return cardPhase},
- get tools(){return SAVE.tools},get visibleBtns(){return visibleBtns().map(b=>b.id)},get layout(){return room.layout},get biome(){return biome.name},get famBites(){return fam.bites},get elitesDown(){return elitesDown},get eliteName(){return eliteName()},get decemHits(){return decemHits},get chain(){return chain},get parries(){return parries},get juggles(){return juggles},get cancels(){return cancels},get waves(){return waves},get styleRank(){return styleRank()},get drums(){return room.props&&room.props.drums?room.props.drums.length:0},get shopItems(){return pickups.filter(p=>p.kind==='shopitem').length},get giftPool(){return GIFT_POOL.length},get relicPool(){return RELIC_POOL.length},get cardPool(){return CARD_POOL.length},get smallKeys(){return smallKeys},get arrows(){return arrows},get bombs(){return bombs},get blocking(){return blocking},
+ get tools(){return SAVE.tools},get weapon(){return activeWeapon},get weaponRank(){return weaponRank(activeWeapon)},get weaponVariant(){return SAVE.weaponVariants[activeWeapon]},get weaponMastery(){return SAVE.weaponMastery},get weaponCatalogue(){return WEAPON_DATA},selectWeapon,cycleWeapon,swapWeaponVariant,weaponAttack,get visibleBtns(){return visibleBtns().map(b=>b.id)},get layout(){return room.layout},get biome(){return biome.name},get famBites(){return fam.bites},get elitesDown(){return elitesDown},get eliteName(){return eliteName()},get decemHits(){return decemHits},get chain(){return chain},get parries(){return parries},get juggles(){return juggles},get cancels(){return cancels},get waves(){return waves},get styleRank(){return styleRank()},get drums(){return room.props&&room.props.drums?room.props.drums.length:0},get shopItems(){return pickups.filter(p=>p.kind==='shopitem').length},get giftPool(){return GIFT_POOL.length},get relicPool(){return RELIC_POOL.length},get cardPool(){return CARD_POOL.length},get smallKeys(){return smallKeys},get arrows(){return arrows},get bombs(){return bombs},get blocking(){return blocking},
  get solved(){return room.props?room.props.solved:false},
  get arenaWave(){return waveDirector&&waveDirector.room===room?waveDirector.wave:0},
  get arenaQuota(){return waveDirector&&waveDirector.room===room?waveDirector.quota:0},
