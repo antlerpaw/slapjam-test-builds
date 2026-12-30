@@ -3609,6 +3609,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilProfilerInit',typeof debilProfilerInit==='function');
   ok('debil-debilBoardInit',typeof debilBoardInit==='function');
   ok('debil-debilFoesInit',typeof debilFoesInit==='function');
   ok('debil-debilChallengeInit',typeof debilChallengeInit==='function');
@@ -6822,6 +6823,102 @@ function debilBoardPanel(){
  document.body.appendChild(panel);
 }
 debilBoardInit();
+
+
+/* ===== debil: frame profiler (Shift+P) =====
+   Honest frame-time histogram: avg/p50/p95/p99, long-frame
+   count, entity counts, governor tier. For bug reports and
+   for proving a device is or is not keeping up. */
+function debilProfilerInit(){
+ const samples=[];
+ let last=performance.now(),longFrames=0,frames=0;
+ const loop=(now)=>{
+  const dt=now-last;last=now;
+  if(dt>0&&dt<1000){
+   samples.push(dt);
+   if(samples.length>600)samples.shift();
+   frames++;
+   if(dt>33)longFrames++;
+  }
+  requestAnimationFrame(loop);
+ };
+ requestAnimationFrame(loop);
+ const stats=()=>{
+  if(!samples.length)return null;
+  const sorted=samples.slice().sort((a,b)=>a-b);
+  const at=q=>sorted[Math.min(sorted.length-1,
+   Math.floor(sorted.length*q))];
+  const avg=samples.reduce((a,b)=>a+b,0)/samples.length;
+  return{
+   frames:frames,avg:avg,p50:at(.5),p95:at(.95),p99:at(.99),
+   worst:sorted[sorted.length-1],longFrames:longFrames,
+   fps:1000/avg,
+  };
+ };
+ addEventListener('keydown',e=>{
+  if(e.shiftKey&&e.key.toLowerCase()==='p'){
+   e.preventDefault();
+   debilProfilerPanel(stats);
+  }
+ });
+ window.__DEBIL_PROFILER__={stats:stats};
+}
+function debilProfilerPanel(statsFn){
+ let panel=document.getElementById('debilProfiler');
+ if(panel){panel.remove();return}
+ const s=statsFn();
+ panel=document.createElement('div');
+ panel.id='debilProfiler';
+ panel.style.cssText=[
+  'position:fixed','inset:10% 8%','z-index:124','overflow:auto',
+  'background:rgba(10,9,8,.97)','border:2px solid #4dd8ff',
+  'color:#ece3d0','font-family:monospace','font-size:13px',
+  'line-height:1.85','padding:18px 20px','white-space:pre-wrap',
+ ].join(';');
+ if(!s){
+  panel.textContent='FRAME PROFILER\n\nNo frames sampled yet.';
+  document.body.appendChild(panel);return;
+ }
+ const tier=window.__DEBIL_PERF__?window.__DEBIL_PERF__.tier:'?';
+ const lines=[
+  'FRAME PROFILER · SHIFT+P closes','',
+  'fps (avg)      '+s.fps.toFixed(1),
+  'frame avg      '+s.avg.toFixed(2)+' ms',
+  'frame p50      '+s.p50.toFixed(2)+' ms',
+  'frame p95      '+s.p95.toFixed(2)+' ms',
+  'frame p99      '+s.p99.toFixed(2)+' ms',
+  'worst frame    '+s.worst.toFixed(1)+' ms',
+  'long frames    '+s.longFrames+' (>33ms) of '+s.frames,
+  'governor tier  '+tier,'',
+  'ENTITIES NOW',
+  'enemies        '+enemies.length,
+  'particles      '+(typeof parts!=='undefined'?parts.length:0),
+  'pickups        '+pickups.length,
+  'orbs           '+(typeof orbs!=='undefined'?orbs.length:0),
+  'rooms seen     '+rooms.filter(r=>r.on&&r.seen).length+
+   '/'+rooms.filter(r=>r.on).length,'',
+  'verdict: '+(s.p95<=18?'smooth — p95 inside a 60Hz frame':
+    s.p95<=28?'playable — p95 misses 60Hz, governor will trim':
+    'struggling — p95 far outside frame budget, LEAN tier expected'),
+ ];
+ panel.textContent=lines.join('\n');
+ const copy=document.createElement('button');
+ copy.type='button';copy.textContent='COPY REPORT';
+ copy.style.cssText=[
+  'display:block','margin-top:14px','padding:9px 13px',
+  'background:#4dd8ff','color:#14100a','border:0',
+  'font-family:monospace','font-size:12px','cursor:pointer',
+ ].join(';');
+ copy.onclick=()=>{
+  const text=lines.join('\n');
+  if(navigator.clipboard&&navigator.clipboard.writeText)
+   navigator.clipboard.writeText(text)
+    .then(()=>debilToast('PROFILE COPIED'));
+ };
+ panel.appendChild(copy);
+ document.body.appendChild(panel);
+}
+debilProfilerInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
