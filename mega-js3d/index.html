@@ -3766,6 +3766,66 @@ function contractResetRun(){
  contractAirT=0;
  contractRunDone=0;
 }
+/* SAINT MIRRORS: paired room gates route the saint and punish pursuers. */
+SAVE.mirrors=Object.assign({uses:0,foesSwapped:0,roomsCleared:0},SAVE.mirrors||{});
+for(const k of ['uses','foesSwapped','roomsCleared'])SAVE.mirrors[k]=Math.max(0,+SAVE.mirrors[k]||0);
+const MIRROR_SPOTS=[[-3.35,-3.35],[3.35,3.25],[-3.35,3.25],[3.35,-3.35],[-3.55,0],[3.55,0],[0,-4.35],[0,4.15]];
+let saintMirrors=[],mirrorFx=[],mirrorBanner=null,mirrorRoom=null,mirrorRunUses=0,mirrorRunFoes=0,mirrorRunClears=0;
+function mirrorRoomSetup(r){
+ mirrorFx=[];mirrorBanner=null;
+ if(!r||r.cleared||!['fight','key','boss'].includes(r.kind)){saintMirrors=[];mirrorRoom=null;return}
+ if(mirrorRoom===r&&saintMirrors.length===2)return;
+ mirrorRoom=r;const h=Math.abs(((r.gx||0)*31+(r.gy||0)*17+(r.layout||0)*13+level*7)|0);
+ let a=MIRROR_SPOTS[h%MIRROR_SPOTS.length],b=MIRROR_SPOTS[(h+3)%MIRROR_SPOTS.length];
+ saintMirrors=[a,b].map((p,i)=>({id:i,x:p[0],z:p[1],cd:0,crack:0,foeT:0,uses:0}));
+ if(state==='play'&&!(toast&&toast.roomBanner))toast={kind:'star',t:2.2,label:'SAINT MIRRORS - dash or walk through a gate'};
+}
+function mirrorResetRun(){saintMirrors=[];mirrorFx=[];mirrorBanner=null;mirrorRoom=null;mirrorRunUses=0;mirrorRunFoes=0;mirrorRunClears=0}
+function mirrorRing(x,z,hex=0x9be7ff){mirrorFx.push({x,z,hex,t:.55});if(mirrorFx.length>16)mirrorFx.shift()}
+function mirrorFoesAt(x,z,r){return enemies.filter(e=>!e.dead&&Math.hypot(e.x-x,e.z-z)<r+(e.r||.35))}
+function mirrorBlast(x,z){
+ for(const e of mirrorFoesAt(x,z,1.75)){const d=Math.hypot(e.x-x,e.z-z)||1;e.stun=Math.max(e.stun||0,e.boss?.65:1.15);damageEnemy(e,e.boss?1:1.6,(e.x-x)/d*3,(e.z-z)/d*3)}
+ burst(x,.9,z,0x9be7ff,reducedFlashes?8:24,3.6);mirrorRing(x,z);beep(880,.12,'sine');
+}
+function mirrorTeleport(from,actor){
+ if(!from||from.cd>0||from.crack>0)return false;const dest=saintMirrors.find(m=>m!==from);if(!dest)return false;
+ from.cd=2.6;dest.cd=Math.max(dest.cd,1.25);from.uses++;mirrorRunUses++;SAVE.mirrors.uses++;
+ if(actor==='player'){P.x=dest.x;P.z=dest.z;P.vx=0;P.vz=0;comboT=Math.max(comboT,comboDuration()+.45);mirrorBlast(dest.x,dest.z);mirrorBanner={text:'MIRROR STEP',t:1.1};}
+ else {actor.x=dest.x;actor.z=dest.z;actor.vx=0;actor.vz=0;actor.stun=Math.max(actor.stun||0,1.35);from.crack=3.2;from.foeT=0;mirrorRunFoes++;SAVE.mirrors.foesSwapped++;mirrorRing(dest.x,dest.z,0xffa36b);burst(dest.x,.7,dest.z,0xffa36b,12,2.5)}
+ return true;
+}
+function mirrorOnRoomClear(){if(mirrorRoom!==room||saintMirrors.length!==2)return;mirrorRunClears++;SAVE.mirrors.roomsCleared++;const gain=5+(room.kind==='boss'?8:0);essence+=gain;addScore(180);mirrorBanner={text:'MIRROR ROOM +'+gain+' ROSE',t:1.5};toast={kind:'star',t:2,label:'MIRROR PAIR HELD - +'+gain+' rose'};save()}
+function mirrorOnKill(e){if(!e||!saintMirrors.length)return;for(const m of saintMirrors)if(m.crack>0&&Math.hypot(e.x-m.x,e.z-m.z)<2.2){m.crack=Math.max(0,m.crack-.45);mirrorRing(m.x,m.z,0x9be7ff);break}}
+function mirrorUpdate(dt){
+ if(mirrorBanner&&(mirrorBanner.t-=dt)<=0)mirrorBanner=null;
+ for(const f of mirrorFx)f.t-=dt;mirrorFx=mirrorFx.filter(f=>f.t>0);
+ if(!saintMirrors.length||state!=='play'||room!==mirrorRoom)return;
+ for(const m of saintMirrors){m.cd=Math.max(0,m.cd-dt);m.crack=Math.max(0,m.crack-dt);m.foeT=Math.max(0,m.foeT-dt)}
+ for(const m of saintMirrors)if(Math.hypot(P.x-m.x,P.z-m.z)<.7)mirrorTeleport(m,'player');
+ for(const e of enemies)if(!e.dead)for(const m of saintMirrors){if(m.crack<=0&&Math.hypot(e.x-m.x,e.z-m.z)<.62&&m.foeT<=0){m.foeT=.8;mirrorTeleport(m,e);break}}
+}
+function mirrorDraw(){
+ if(state!=='play')return;
+ for(const f of mirrorFx)torus(f.x,.14,f.z,.32+(1-f.t/.55)*1.2,.045,f.hex,0,0,clamp(f.t/.55,0,1)*.8,24,5);
+ for(const m of saintMirrors){const broken=m.crack>0,ready=m.cd<=0&&!broken,hex=broken?0xff704f:0x9be7ff;
+  torus(m.x,.08,m.z,.7,.065,hex,0,0,.8,28,6);box(m.x,.95,m.z,.14,1.7,.14,0x423456,0,0,.95);
+  box(m.x,.97,m.z,.72,.12,.11,hex,0,0,ready?.95:.35,8);box(m.x,.97,m.z,.11,.12,.72,hex,0,0,ready?.95:.35,8);
+  torus(m.x,.98,m.z,.39,.045,hex,t*.55,0,ready?.95:.3,22,5);
+  if(broken){for(let i=0;i<3;i++)box(m.x+(i-1)*.19,1.05,m.z+(i%2)*.13,.06,.45,.06,0xffb18c,(i-1)*.35,0,.9)}
+  else {const q=clamp(m.cd/2.6,0,1);torus(m.x,.12,m.z,.82,.07,0xffffff,0,0,.25+.65*q,28,5);if(m.cd>0)torus(m.x,.16,m.z,.82*q,.07,0x53617b,0,0,.8,22,5)}
+ }
+}
+function mirrorHud(){if(state!=='play'||paused)return;
+ /* no panel: right HUD column is full (bloom/contract/lantern);
+    mirrors read in-world (rings) plus this banner */
+ if(mirrorBanner){x.save();x.textAlign='center';x.globalAlpha=clamp(mirrorBanner.t/.25,0,1);x.font='900 30px system-ui,sans-serif';x.lineWidth=6;x.strokeStyle='rgba(15,12,35,.9)';x.strokeText(mirrorBanner.text,360,586);x.fillStyle='#fff';x.fillText(mirrorBanner.text,360,586);x.restore()}}
+function mirrorSelftest(ok){const old={room,state,paused,mirrors:saintMirrors,fx:mirrorFx,banner:mirrorBanner,mroom:mirrorRoom,enemies,Px:P.x,Pz:P.z,comboT,essence,save:JSON.parse(JSON.stringify(SAVE.mirrors))};
+ try{room={kind:'fight',gx:1,gy:2,layout:3,cleared:false};state='play';paused=false;enemies=[];mirrorRoom=null;mirrorRoomSetup(room);ok('mirror-pair-created',saintMirrors.length===2&&saintMirrors[0].x!==saintMirrors[1].x);
+  const [a,b]=saintMirrors;P.x=a.x;P.z=a.z;const ct=comboT;mirrorUpdate(.016);ok('mirror-player-teleport',P.x===b.x&&mirrorRunUses>0&&comboT>=ct);
+  mirrorResetRun();mirrorRoom=room;saintMirrors=[{id:0,x:-1,z:0,cd:0,crack:0,foeT:0,uses:0},{id:1,x:1,z:0,cd:0,crack:0,foeT:0,uses:0}];const foe={x:-1,z:0,r:.4,hp:12,maxhp:12,vx:0,vz:0,dead:false};enemies=[foe];P.x=0;P.z=4;mirrorUpdate(.016);ok('mirror-foe-swapped-cracks-stuns',foe.x===1&&foe.stun>0&&saintMirrors[0].crack>0);
+  const oldV=V;V=[];mirrorDraw();const geo=V.length>0;V=oldV;ok('mirror-builds-3d-geometry',geo);const labels=[],oldFill=x.fillText;try{x.fillText=v=>labels.push(String(v));mirrorBanner={text:'MIRROR STEP',t:1};mirrorHud()}finally{x.fillText=oldFill}ok('mirror-hud-and-banner',labels.some(v=>v.includes('MIRROR STEP')));
+  room.cleared=false;const before=essence;mirrorOnRoomClear();ok('mirror-clear-pays-essence',essence>before&&SAVE.mirrors.roomsCleared===old.save.roomsCleared+1);
+ }finally{room=old.room;state=old.state;paused=old.paused;saintMirrors=old.mirrors;mirrorFx=old.fx;mirrorBanner=old.banner;mirrorRoom=old.mroom;enemies=old.enemies;P.x=old.Px;P.z=old.Pz;comboT=old.comboT;essence=old.essence;SAVE.mirrors=old.save}}
 /* GRAVE BLOOMS: foe deaths leave a short-lived, room-local harvest. */
 const BLOOM_ORDER=['rose','clock','thorn','shield','fever'];
 const BLOOM_DEFS={
@@ -7019,7 +7079,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
- bloomRoomSetup();choirRoomSetup(r);
+ bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -7244,7 +7304,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -7285,7 +7345,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -7310,7 +7370,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
- if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();
+ if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -7336,7 +7396,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);
+  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -7521,7 +7581,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -8457,7 +8517,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
- aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();
+ aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -8960,7 +9020,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();}bloomHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();}bloomHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -9895,6 +9955,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   bloomSelftest(ok);
   lanternSelftest(ok);
   choirSelftest(ok);
+  mirrorSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
