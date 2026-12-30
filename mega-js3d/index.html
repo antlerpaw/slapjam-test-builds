@@ -4273,6 +4273,9 @@ function statusUrgent(n){return n!=null&&n<=2}
 /* current-room marker breathes so 'you are here' survives
    a glance at phone size (debil) */
 function mapHereAlpha(time){return .55+.35*Math.sin(time*5)}
+/* shop price reads affordable or not before the tap, not
+   after a failed buy (debil) */
+function shopAfford(price,have){return have>=price}
 const HUD_FONT='"Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
 function hudFont(w,size,spacing){x.font=w+' '+size+'px '+HUD_FONT;
  try{x.letterSpacing=(spacing||0)+'px'}catch(e){}}
@@ -4723,7 +4726,8 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
   if(near&&Math.hypot(near.x-P.x,near.z-P.z)<2.6){
    window.__shopBuy=near;glass(360,HUD.labelY,520,84,28);
    glassDisc(150,HUD.labelY-11,27);roseIcon(150,HUD.labelY-14,.78);
-   x.fillStyle='#ffb3c6';hudFont(800,25,0);x.textAlign='center';
+   x.fillStyle=shopAfford(near.price,essence+SAVE.essenceBank)?'#ffb3c6':'#ff5d8f';
+   hudFont(800,25,0);x.textAlign='center';
    x.fillText(near.price,150,HUD.labelY+37);
    x.fillStyle='#fff';hudFont(700,26,.3);x.textAlign='left';
    x.fillText(shopName(near),202,HUD.labelY-10,SHOP_LABEL_FIT.nameW+128);
@@ -5151,6 +5155,8 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('status-urgent-wired',hud.toString().includes('statusUrgent(n)'));
   ok('map-here-pulse',mapHereAlpha(0)===.55&&mapHereAlpha(Math.PI/10)>.89);
   ok('map-here-wired',hud.toString().includes('mapHereAlpha(t)'));
+  ok('shop-afford',shopAfford(30,30)&&!shopAfford(31,30));
+  ok('shop-afford-wired',hud.toString().includes('shopAfford(near.price'));
   {const svT2={toast,toastQ,toastSeen,life,state};
    toastHist.clear();life=9;state='play';toastQ=[];toastSeen=null;
    toast={kind:'rose',t:2,label:'CULL CHECK ROSE'};toastTick(.01);
