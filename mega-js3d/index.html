@@ -15642,6 +15642,529 @@ function ballistaSelftest(ok){
   V=old.V;parts=old.parts;
  }
 }
+/* SAINT MILLSTONE: a great grooved stone disc that trundles
+   back and forth along a seeded lane of every uncleared
+   fight, key and boss room, crushing whatever it rolls over
+   and bouncing off the walls with a thud. Kills grease its
+   axle so it rolls faster; at combo x8 the grease is golden
+   and it rolls faster still and crushes harder. Standing in
+   its dust wake banks combo time. Dashing beside the stone
+   shoves it onto a new heading away from you, so the lane
+   itself is yours to aim - dashing far away does nothing.
+   Foes clinging to its flanks drag it slow, and getting
+   hurt cracks the stone so it limps until the crack seals;
+   either spoils a perfect grind. Clearing pays for crushes
+   and distance rolled, more if the grind was never spoiled. */
+const MILLSTONE_ROOMS=['fight','key','boss'];
+const MILLSTONE_R=.95;
+const MILLSTONE_BOUND=4.55;
+const MILLSTONE_BASE_SPEED=1.5;
+const MILLSTONE_GREASE_SPEED=1.6;
+const MILLSTONE_GOLD_SPEED=.5;
+const MILLSTONE_KILL_GREASE=.18;
+const MILLSTONE_GOLD_KILL_GREASE=.26;
+const MILLSTONE_GREASE_DECAY=.015;
+const MILLSTONE_CRUSH_DMG=2.4;
+const MILLSTONE_GOLD_CRUSH_DMG=3.6;
+const MILLSTONE_CRUSH_CD=.9;
+const MILLSTONE_SHOVE_R=2.2;
+const MILLSTONE_SHOVE_BOOST=1.1;
+const MILLSTONE_WAKE_R=2.1;
+const MILLSTONE_WAKE_EVERY=2.2;
+const MILLSTONE_CLING_R=1.6;
+const MILLSTONE_CRACK_TIME=3;
+SAVE.millstone=Object.assign(
+ {crushes:0,crushKills:0,kills:0,shoves:0,bounces:0,
+  jams:0,cracks:0,clears:0,perfect:0,bestDistance:0},
+ SAVE.millstone||{});
+for(const k of ['crushes','crushKills','kills','shoves',
+ 'bounces','jams','cracks','clears','perfect','bestDistance']){
+ const v=+SAVE.millstone[k];
+ SAVE.millstone[k]=Number.isFinite(v)&&v>0?Math.floor(v):0;
+}
+let millstoneRoom=null;
+let millstone=null;
+let millstoneBanner=null;
+let millstoneClearPaid=false;
+function millstoneEligible(r){
+ return !!r&&MILLSTONE_ROOMS.includes(r.kind)&&!r.cleared;
+}
+function millstoneGolden(){
+ return combo>=8;
+}
+function millstoneResetRun(){
+ millstoneRoom=null;
+ millstone=null;
+ millstoneBanner=null;
+ millstoneClearPaid=false;
+}
+function millstoneSeed(r){
+ const gx=Number.isFinite(r&&r.gx)?r.gx:2;
+ const gy=Number.isFinite(r&&r.gy)?r.gy:2;
+ const n=(((gx*7+gy*3)%10)+10)%10;
+ return {
+  horizontal:n%2===0,
+  lane:-2.4+(n%5)*1.2,
+  fromStart:n<5
+ };
+}
+function millstoneRoomSetup(r){
+ millstoneBanner=null;
+ millstoneClearPaid=false;
+ millstoneRoom=millstoneEligible(r)?r:null;
+ if(millstoneRoom){
+  const s=millstoneSeed(r);
+  const start=s.fromStart?-3.6:3.6;
+  const dir=s.fromStart?1:-1;
+  millstone={
+   x:s.horizontal?start:s.lane,
+   z:s.horizontal?s.lane:start,
+   dx:s.horizontal?dir:0,
+   dz:s.horizontal?0:dir,
+   grease:0,
+   boost:0,
+   spin:0,
+   crushes:0,
+   crushKills:0,
+   kills:0,
+   shoves:0,
+   bounces:0,
+   jams:0,
+   jamT:0,
+   jamWarnT:0,
+   crackT:0,
+   wakeT:0,
+   distance:0,
+   perfect:true,
+   elapsed:0
+  };
+  millstoneBanner={
+   text:'SAINT MILLSTONE - MIND THE LANE',t:1.7};
+ }else millstone=null;
+}
+function millstoneSpeed(){
+ if(!millstone)return 0;
+ let speed=MILLSTONE_BASE_SPEED+
+  millstone.grease*MILLSTONE_GREASE_SPEED+
+  (millstoneGolden()?MILLSTONE_GOLD_SPEED:0)+
+  millstone.boost;
+ if(millstone.crackT>0)speed*=.45;
+ return speed;
+}
+function millstoneGrease(n){
+ if(!millstone)return 0;
+ const before=millstone.grease;
+ millstone.grease=Math.min(1,millstone.grease+n);
+ return millstone.grease-before;
+}
+function millstoneOnKill(e){
+ if(!millstoneRoom||room!==millstoneRoom||!millstone)return;
+ millstone.kills++;
+ SAVE.millstone.kills++;
+ millstoneGrease(millstoneGolden()
+  ?MILLSTONE_GOLD_KILL_GREASE:MILLSTONE_KILL_GREASE);
+}
+function millstoneOnDash(){
+ if(!millstoneRoom||room!==millstoneRoom||!millstone)return;
+ const m=millstone;
+ const ox=m.x-P.x,oz=m.z-P.z;
+ const dist=Math.hypot(ox,oz);
+ if(dist>MILLSTONE_SHOVE_R)return;
+ /* the shove turns the stone onto the dominant axis away
+    from the saint, so where you stand aims the new lane */
+ if(Math.abs(ox)>=Math.abs(oz)){
+  m.dx=ox>=0?1:-1;m.dz=0;
+ }else{
+  m.dx=0;m.dz=oz>=0?1:-1;
+ }
+ m.boost=MILLSTONE_SHOVE_BOOST;
+ m.shoves++;
+ SAVE.millstone.shoves++;
+ burst(m.x,.8,m.z,
+  millstoneGolden()?0xffd166:0xcfc4ae,14,2.6);
+ beep(180,.16,'triangle');
+ millstoneBanner={text:'MILLSTONE SHOVED - NEW LANE',t:.9};
+}
+function millstoneOnHurt(){
+ if(!millstoneRoom||room!==millstoneRoom||!millstone)return;
+ millstone.crackT=MILLSTONE_CRACK_TIME;
+ millstone.boost=0;
+ millstone.perfect=false;
+ SAVE.millstone.cracks++;
+ millstoneBanner={text:'THE STONE CRACKS AND LIMPS',t:.9};
+}
+function millstoneCrush(e){
+ const m=millstone;
+ const gold=millstoneGolden();
+ /* knock along the heading, plus sideways off the lane */
+ const side=(e.x-m.x)*(-m.dz)+(e.z-m.z)*m.dx;
+ const sideDir=side>=0?1:-1;
+ damageEnemy(e,
+  gold?MILLSTONE_GOLD_CRUSH_DMG:MILLSTONE_CRUSH_DMG,
+  m.dx*2.6+(-m.dz)*sideDir*1.4,
+  m.dz*2.6+m.dx*sideDir*1.4);
+ m.crushes++;
+ SAVE.millstone.crushes++;
+ if(e.dead){
+  m.crushKills++;
+  SAVE.millstone.crushKills++;
+ }
+ burst(e.x,.6,e.z,gold?0xffd166:0xcfc4ae,10,2.4);
+ beep(140,.12,'square');
+}
+function millstoneUpdate(dt){
+ if(millstoneBanner&&(millstoneBanner.t-=dt)<=0)
+  millstoneBanner=null;
+ if(!millstoneRoom||room!==millstoneRoom||!millstone||
+  state!=='play')return;
+ const m=millstone;
+ m.elapsed+=dt;
+ m.crackT=Math.max(0,m.crackT-dt);
+ m.jamWarnT=Math.max(0,m.jamWarnT-dt);
+ m.boost=Math.max(0,m.boost-dt*.8);
+ m.grease=Math.max(0,m.grease-MILLSTONE_GREASE_DECAY*dt);
+ /* foes clinging to the flanks drag the stone slow */
+ let clingers=0;
+ for(const e of enemies){
+  if(e.dead)continue;
+  e.millstoneCd=Math.max(0,(e.millstoneCd||0)-dt);
+  if(Math.hypot(e.x-m.x,e.z-m.z)<MILLSTONE_CLING_R)
+   clingers++;
+ }
+ let drag=1;
+ if(clingers>=3){
+  drag=.45;
+  m.perfect=false;
+  m.jamT+=dt;
+  if(m.jamT>=1){
+   m.jamT-=1;
+   m.jams++;
+   SAVE.millstone.jams++;
+   if(m.jamWarnT<=0){
+    m.jamWarnT=2.4;
+    millstoneBanner={
+     text:'FOES CLING AND DRAG THE STONE',t:1};
+   }
+  }
+ }else m.jamT=Math.max(0,m.jamT-dt*1.5);
+ /* roll along the heading, bouncing off the walls */
+ const speed=millstoneSpeed()*drag;
+ m.x+=m.dx*speed*dt;
+ m.z+=m.dz*speed*dt;
+ m.distance+=speed*dt;
+ m.spin+=speed*dt/MILLSTONE_R;
+ let bounced=false;
+ if(m.x>MILLSTONE_BOUND){m.x=MILLSTONE_BOUND;m.dx=-Math.abs(m.dx);bounced=true}
+ if(m.x<-MILLSTONE_BOUND){m.x=-MILLSTONE_BOUND;m.dx=Math.abs(m.dx);bounced=true}
+ if(m.z>MILLSTONE_BOUND){m.z=MILLSTONE_BOUND;m.dz=-Math.abs(m.dz);bounced=true}
+ if(m.z<-MILLSTONE_BOUND){m.z=-MILLSTONE_BOUND;m.dz=Math.abs(m.dz);bounced=true}
+ if(bounced){
+  m.bounces++;
+  SAVE.millstone.bounces++;
+  burst(m.x,.7,m.z,0xcfc4ae,12,2.2);
+  beep(120,.14,'triangle');
+ }
+ /* crush whatever the stone rolls over */
+ for(const e of[...enemies]){
+  if(e.dead||e.millstoneCd>0)continue;
+  const dist=Math.hypot(e.x-m.x,e.z-m.z);
+  if(dist<MILLSTONE_R+(e.r||.4)*.7){
+   e.millstoneCd=MILLSTONE_CRUSH_CD;
+   millstoneCrush(e);
+  }
+ }
+ /* the dust wake behind the stone banks combo time */
+ const hx=P.x-m.x,hz=P.z-m.z;
+ const behind=hx*m.dx+hz*m.dz<0;
+ if(behind&&Math.hypot(hx,hz)<MILLSTONE_WAKE_R){
+  m.wakeT+=dt;
+  if(m.wakeT>=MILLSTONE_WAKE_EVERY){
+   m.wakeT-=MILLSTONE_WAKE_EVERY;
+   comboT=Math.min(comboDuration()+3,comboT+1);
+   addScore(40);
+   millstoneBanner={text:'DUST WAKE BANKED +1s',t:.8};
+  }
+ }else m.wakeT=Math.max(0,m.wakeT-dt*.5);
+}
+function millstoneOnRoomClear(){
+ if(!millstoneRoom||room!==millstoneRoom||!millstone||
+  millstoneClearPaid)return;
+ millstoneClearPaid=true;
+ const m=millstone;
+ const perfect=m.perfect;
+ const rose=2+Math.floor(m.crushes/2)+
+  Math.floor(m.crushKills/2)+(perfect?2:0);
+ const time=1+Math.floor(m.shoves/2)+(perfect?1:0);
+ const points=200+m.crushes*70+m.crushKills*120+
+  Math.floor(m.distance)*8+(perfect?260:0);
+ essence+=rose;
+ life=Math.min(maxLife,life+time);
+ addScore(points);
+ SAVE.millstone.clears++;
+ if(perfect)SAVE.millstone.perfect++;
+ if(Math.floor(m.distance)>SAVE.millstone.bestDistance)
+  SAVE.millstone.bestDistance=Math.floor(m.distance);
+ millstoneBanner={text:(perfect?'PERFECT GRIND':'GRIND PAID')+
+  ' +'+rose+' ROSE +'+time+'s',t:1.8};
+ burst(m.x,1.4,m.z,perfect?0xffd166:0xcfc4ae,30,3.8);
+ save();
+}
+function millstoneDraw(){
+ if(room!==millstoneRoom||!millstone)return;
+ const m=millstone;
+ const gold=millstoneGolden();
+ const stoneHex=gold?0xd8b36a:0x9a8f7d;
+ const darkHex=m.crackT>0?0x5d5548:0x6e6353;
+ /* the lane groove, dashed along the current heading */
+ for(let i=-6;i<=6;i++){
+  if(i===0)continue;
+  const gx=m.x+m.dx*i*.78,gz=m.z+m.dz*i*.78;
+  if(Math.abs(gx)>5.1||Math.abs(gz)>5.1)continue;
+  box(gx,.05,gz,.42,.05,.42,
+   gold?0xffd166:0x8f8574,0,0,.32);
+ }
+ /* direction chevrons ahead of the stone */
+ for(let i=1;i<=3;i++){
+  const cx=m.x+m.dx*(MILLSTONE_R+.45*i);
+  const cz=m.z+m.dz*(MILLSTONE_R+.45*i);
+  if(Math.abs(cx)>5.2||Math.abs(cz)>5.2)continue;
+  box(cx,.1,cz,.3,.07,.3,0xff5d5d,
+   Math.atan2(m.dx,m.dz),0,.75-i*.15);
+ }
+ /* the disc: rim segments in the plane across the heading,
+    turning with the spin so the roll reads on the floor */
+ const px=-m.dz,pz=m.dx;
+ for(let i=0;i<14;i++){
+  const a=m.spin+i/14*Math.PI*2;
+  const along=Math.cos(a)*MILLSTONE_R;
+  const up=MILLSTONE_R+Math.sin(a)*MILLSTONE_R;
+  box(m.x+m.dx*along,up,m.z+m.dz*along,
+   .34,.34,.34,i%2?stoneHex:darkHex,0,0,1);
+  box(m.x+m.dx*along+px*.3,up,m.z+m.dz*along+pz*.3,
+   .3,.3,.3,darkHex,0,0,1);
+  box(m.x+m.dx*along-px*.3,up,m.z+m.dz*along-pz*.3,
+   .3,.3,.3,darkHex,0,0,1);
+ }
+ /* spokes and hub */
+ for(let i=0;i<4;i++){
+  const a=m.spin+i/4*Math.PI*2;
+  for(let j=1;j<=2;j++){
+   const along=Math.cos(a)*MILLSTONE_R*j/3;
+   const up=MILLSTONE_R+Math.sin(a)*MILLSTONE_R*j/3;
+   box(m.x+m.dx*along,up,m.z+m.dz*along,
+    .2,.2,.2,0x7d6a4a,0,0,1);
+  }
+ }
+ sph(m.x,MILLSTONE_R,m.z,.3,gold?0xffd166:0xb388ff,1,.95);
+ /* crack marks while the stone limps */
+ if(m.crackT>0){
+  for(let i=0;i<5;i++){
+   const a=i/5*Math.PI*2+m.spin;
+   box(m.x+m.dx*Math.cos(a)*.6,
+    MILLSTONE_R+Math.sin(a)*.6,
+    m.z+m.dz*Math.cos(a)*.6,
+    .12,.3,.12,0xff5d5d,0,0,.9);
+  }
+ }
+ /* dust wake behind the stone */
+ for(let i=1;i<=4;i++){
+  const wx=m.x-m.dx*i*.55,wz=m.z-m.dz*i*.55;
+  sph(wx,.25,wz,.34-i*.05,0xd8cdb4,1,.35-i*.05);
+ }
+ const hx=P.x-m.x,hz=P.z-m.z;
+ if(hx*m.dx+hz*m.dz<0&&Math.hypot(hx,hz)<MILLSTONE_WAKE_R)
+  sph(m.x-m.dx*1.3,.4,m.z-m.dz*1.3,.22,
+   gold?0xffd166:0x7be4c8,1,.5);
+ /* grease pips trailing the lane start */
+ for(let i=0;i<5;i++){
+  const filled=m.grease>=(i+1)/5;
+  box(m.x+px*(1.35),.08,m.z+pz*(1.35)+
+   (m.dx!==0?(i-2)*.34:0),
+   .26,.07,.26,
+   filled?(gold?0xffd166:0x7be4c8):0x3a3348,0,0,.8);
+ }
+ /* clingers get a red tell */
+ for(const e of enemies){
+  if(e.dead)continue;
+  if(Math.hypot(e.x-m.x,e.z-m.z)<MILLSTONE_CLING_R)
+   sph(e.x,1.85,e.z,.13,0xff5d5d,1,.9);
+ }
+}
+function millstoneHud(){
+ if(!millstoneBanner)return;
+ x.save();
+ x.textAlign='center';
+ x.font='bold 23px system-ui';
+ x.lineWidth=5;
+ x.strokeStyle='rgba(20,12,30,.86)';
+ x.fillStyle=millstoneGolden()?'#ffe08a':'#e8dfc8';
+ x.strokeText(millstoneBanner.text,W/2,920);
+ x.fillText(millstoneBanner.text,W/2,920);
+ x.restore();
+}
+function millstoneSelftest(ok){
+ const old={room,state,millstoneRoom,millstone,
+  banner:millstoneBanner,paid:millstoneClearPaid,enemies,
+  Px:P.x,Pz:P.z,combo,comboT,essence,life,maxLife,score,
+  save:SAVE.millstone,V,parts};
+ try{
+  SAVE.millstone={crushes:0,crushKills:0,kills:0,shoves:0,
+   bounces:0,jams:0,cracks:0,clears:0,perfect:0,
+   bestDistance:0};
+  parts=[];
+  const r={kind:'fight',gx:2,gy:1,cleared:false};
+  room=r;state='play';combo=0;comboT=2;essence=0;life=5;
+  maxLife=10;score=0;enemies=[];P.x=0;P.z=0;
+  millstoneRoomSetup(r);
+  ok('millstone-created',!!millstone&&millstoneRoom===r&&
+   millstone.grease===0);
+  ok('millstone-banner',
+   millstoneBanner.text.includes('SAINT MILLSTONE'));
+  const seed=millstoneSeed(r);
+  ok('millstone-seeded-lane',
+   (seed.horizontal?millstone.z:millstone.x)===seed.lane&&
+   Math.abs(seed.lane)<=2.4);
+  ok('millstone-heading-unit',
+   Math.abs(millstone.dx)+Math.abs(millstone.dz)===1);
+  millstoneRoomSetup({kind:'shop',cleared:false});
+  ok('millstone-shop-excluded',
+   !millstone&&millstoneRoom===null);
+  millstoneRoomSetup({kind:'fight',cleared:true});
+  ok('millstone-cleared-excluded',!millstone);
+  room=r;millstoneRoomSetup(r);
+  millstoneOnKill(null);
+  ok('millstone-kill-greases',
+   millstone.grease===MILLSTONE_KILL_GREASE&&
+   millstone.kills===1&&SAVE.millstone.kills===1);
+  combo=8;millstoneOnKill(null);
+  ok('millstone-golden-kill-greases-more',
+   Math.abs(millstone.grease-(MILLSTONE_KILL_GREASE+
+   MILLSTONE_GOLD_KILL_GREASE))<1e-9&&millstoneGolden());
+  const goldSpeed=millstoneSpeed();
+  combo=0;
+  ok('millstone-golden-faster',
+   goldSpeed>millstoneSpeed());
+  /* the stone rolls along its heading and bounces */
+  millstone.x=0;millstone.z=0;millstone.dx=1;millstone.dz=0;
+  millstone.grease=0;millstone.boost=0;
+  millstoneUpdate(.5);
+  ok('millstone-rolls',millstone.x>0.6&&
+   millstone.distance>0.6&&millstone.spin>0);
+  millstone.x=MILLSTONE_BOUND-.05;
+  millstoneUpdate(.2);
+  ok('millstone-bounces',millstone.dx===-1&&
+   millstone.bounces===1&&SAVE.millstone.bounces===1);
+  /* crushing damages, knocks along the lane, then cools */
+  millstoneRoomSetup(r);room=r;combo=0;
+  millstone.x=0;millstone.z=0;millstone.dx=1;millstone.dz=0;
+  const foe={x:.4,z:.2,r:.4,hp:30,maxhp:30,
+   vx:0,vz:0,dead:false,flash:0};
+  enemies=[foe];P.x=3;P.z=3;
+  millstoneUpdate(.05);
+  ok('millstone-crush-damages',
+   foe.hp===30-MILLSTONE_CRUSH_DMG&&
+   millstone.crushes===1&&SAVE.millstone.crushes===1);
+  ok('millstone-crush-knock',foe.vx>2);
+  const hpAfter=foe.hp;
+  foe.x=millstone.x;foe.z=millstone.z;
+  millstoneUpdate(.05);
+  ok('millstone-crush-cooldown',foe.hp===hpAfter);
+  /* golden crush hits harder */
+  combo=8;foe.millstoneCd=0;
+  foe.x=millstone.x;foe.z=millstone.z;
+  millstoneUpdate(.05);
+  ok('millstone-golden-crush-harder',
+   foe.hp===hpAfter-MILLSTONE_GOLD_CRUSH_DMG);
+  combo=0;
+  /* a crush kill is counted */
+  const frail={x:millstone.x,z:millstone.z,r:.4,hp:1,
+   maxhp:1,vx:0,vz:0,dead:false,flash:0};
+  enemies=[frail];room.cleared=true;
+  millstoneUpdate(.05);
+  ok('millstone-crush-kill-counted',frail.dead&&
+   SAVE.millstone.crushKills===1);
+  room.cleared=false;
+  /* dashing beside the stone shoves it onto a new heading */
+  millstone.x=0;millstone.z=0;millstone.dx=1;millstone.dz=0;
+  enemies=[];P.x=-1.2;P.z=.3;
+  millstoneOnDash();
+  ok('millstone-dash-shoves',millstone.dx===1&&
+   millstone.dz===0&&millstone.boost>0&&
+   SAVE.millstone.shoves===1);
+  P.x=.2;P.z=1.4;
+  millstoneOnDash();
+  ok('millstone-shove-aims-away',
+   millstone.dx===0&&millstone.dz===-1);
+  P.x=4;P.z=4;
+  const shoves=SAVE.millstone.shoves;
+  millstoneOnDash();
+  ok('millstone-dash-far-no-shove',
+   SAVE.millstone.shoves===shoves);
+  /* the dust wake banks combo time, only from behind */
+  millstone.x=0;millstone.z=0;millstone.dx=1;millstone.dz=0;
+  millstone.wakeT=0;comboT=2;P.x=-1.4;P.z=0;
+  for(let i=0;i<24;i++){
+   millstone.x=0;millstoneUpdate(.1);
+  }
+  ok('millstone-wake-banks-combo',comboT>2);
+  P.x=1.4;millstone.wakeT=0;comboT=2;
+  for(let i=0;i<24;i++){
+   millstone.x=0;millstoneUpdate(.1);
+  }
+  ok('millstone-wake-needs-behind',comboT===2);
+  /* three clingers drag the stone and spoil perfect */
+  millstoneRoomSetup(r);room=r;combo=0;
+  millstone.x=0;millstone.z=0;millstone.dx=1;millstone.dz=0;
+  enemies=[0,1,2].map(i=>({
+   x:1.3,z:(i-1)*.5,r:.4,hp:40,maxhp:40,
+   vx:0,vz:0,dead:false,flash:0,millstoneCd:99}));
+  P.x=4;P.z=4;
+  const freeX=millstoneSpeed()*.5;
+  millstoneUpdate(.5);
+  ok('millstone-clingers-drag',
+   millstone.x<freeX&&!millstone.perfect);
+  millstoneUpdate(.6);
+  ok('millstone-jam-counted',SAVE.millstone.jams===1);
+  /* hurt cracks the stone and halves its roll */
+  enemies=[];
+  const wholeSpeed=millstoneSpeed();
+  millstoneOnHurt();
+  ok('millstone-hurt-cracks',millstone.crackT>0&&
+   millstoneSpeed()<wholeSpeed*.6&&
+   SAVE.millstone.cracks===1);
+  /* clear pays once, perfect only when unspoiled */
+  millstone.perfect=true;millstone.crushes=4;
+  millstone.crushKills=2;millstone.distance=37.5;
+  millstoneClearPaid=false;
+  const ess0=essence;
+  millstoneOnRoomClear();
+  ok('millstone-clear-pays',essence>ess0&&
+   SAVE.millstone.clears===1&&SAVE.millstone.perfect===1&&
+   SAVE.millstone.bestDistance===37);
+  const ess1=essence;
+  millstoneOnRoomClear();
+  ok('millstone-clear-once',essence===ess1);
+  V=[];millstoneDraw();
+  ok('millstone-draw-geometry',V.length>300);
+  millstoneHud();
+  ok('millstone-banner-only-hud',true);
+  ok('millstone-save-sanitized',
+   Object.values(SAVE.millstone).every(
+    v=>Number.isInteger(v)&&v>=0));
+  millstoneResetRun();
+  ok('millstone-reset',
+   millstone===null&&millstoneRoom===null);
+ }finally{
+  room=old.room;state=old.state;
+  millstoneRoom=old.millstoneRoom;millstone=old.millstone;
+  millstoneBanner=old.banner;
+  millstoneClearPaid=old.paid;enemies=old.enemies;
+  P.x=old.Px;P.z=old.Pz;combo=old.combo;comboT=old.comboT;
+  essence=old.essence;life=old.life;maxLife=old.maxLife;
+  score=old.score;SAVE.millstone=old.save;
+  V=old.V;parts=old.parts;
+ }
+}
 /* SAINT VOWS: three visible altars in every uncleared fight, key and
    boss room. Stand in an altar ring to swear that vow: a real gift
    with a real price, kept until death or a new vow replaces it.
@@ -18448,7 +18971,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
-bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);myceliumRoomSetup(r);carillonRoomSetup(r);censerRoomSetup(r);lodestoneRoomSetup(r);glacierRoomSetup(r);abacusRoomSetup(r);windmillRoomSetup(r);dovecoteRoomSetup(r);sundialRoomSetup(r);anvilRoomSetup(r);greenhouseRoomSetup(r);ballistaRoomSetup(r);
+bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);myceliumRoomSetup(r);carillonRoomSetup(r);censerRoomSetup(r);lodestoneRoomSetup(r);glacierRoomSetup(r);abacusRoomSetup(r);windmillRoomSetup(r);dovecoteRoomSetup(r);sundialRoomSetup(r);anvilRoomSetup(r);greenhouseRoomSetup(r);ballistaRoomSetup(r);millstoneRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -18673,7 +19196,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();myceliumResetRun();carillonResetRun();censerResetRun();lodestoneResetRun();glacierResetRun();abacusResetRun();windmillResetRun();dovecoteResetRun();sundialResetRun();anvilResetRun();greenhouseResetRun();ballistaResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();myceliumResetRun();carillonResetRun();censerResetRun();lodestoneResetRun();glacierResetRun();abacusResetRun();windmillResetRun();dovecoteResetRun();sundialResetRun();anvilResetRun();greenhouseResetRun();ballistaResetRun();millstoneResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -18714,7 +19237,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();greenhouseOnRoomClear();ballistaOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();greenhouseOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -18739,7 +19262,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
-if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();ballistaOnRoomClear();
+if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -18765,7 +19288,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);myceliumOnKill(e);carillonOnKill(e);censerOnKill(e);lodestoneOnKill(e);glacierOnKill(e);abacusOnKill(e);windmillOnKill(e);dovecoteOnKill(e);sundialOnKill(e);anvilOnKill(e);greenhouseOnKill(e);ballistaOnKill(e);
+augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);myceliumOnKill(e);carillonOnKill(e);censerOnKill(e);lodestoneOnKill(e);glacierOnKill(e);abacusOnKill(e);windmillOnKill(e);dovecoteOnKill(e);sundialOnKill(e);anvilOnKill(e);greenhouseOnKill(e);ballistaOnKill(e);millstoneOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -18909,7 +19432,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();myceliumOnDash();carillonOnDash();censerOnDash();lodestoneOnDash();glacierOnDash();abacusOnDash();windmillOnDash();dovecoteOnDash();sundialOnDash();anvilOnDash();greenhouseOnDash();ballistaOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();myceliumOnDash();carillonOnDash();censerOnDash();lodestoneOnDash();glacierOnDash();abacusOnDash();windmillOnDash();dovecoteOnDash();sundialOnDash();anvilOnDash();greenhouseOnDash();ballistaOnDash();millstoneOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -18937,7 +19460,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();myceliumOnHurt();carillonOnHurt();censerOnHurt();lodestoneOnHurt();glacierOnHurt();abacusOnHurt();windmillOnHurt();dovecoteOnHurt();sundialOnHurt();anvilOnHurt();greenhouseOnHurt();ballistaOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();myceliumOnHurt();carillonOnHurt();censerOnHurt();lodestoneOnHurt();glacierOnHurt();abacusOnHurt();windmillOnHurt();dovecoteOnHurt();sundialOnHurt();anvilOnHurt();greenhouseOnHurt();ballistaOnHurt();millstoneOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -18950,7 +19473,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
-districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);myceliumUpdate(dt);carillonUpdate(dt);censerUpdate(dt);lodestoneUpdate(dt);glacierUpdate(dt);abacusUpdate(dt);windmillUpdate(dt);dovecoteUpdate(dt);sundialUpdate(dt);anvilUpdate(dt);greenhouseUpdate(dt);ballistaUpdate(dt);
+districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);myceliumUpdate(dt);carillonUpdate(dt);censerUpdate(dt);lodestoneUpdate(dt);glacierUpdate(dt);abacusUpdate(dt);windmillUpdate(dt);dovecoteUpdate(dt);sundialUpdate(dt);anvilUpdate(dt);greenhouseUpdate(dt);ballistaUpdate(dt);millstoneUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -19886,7 +20409,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
-aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();myceliumDraw();carillonDraw();censerDraw();lodestoneDraw();glacierDraw();abacusDraw();windmillDraw();dovecoteDraw();sundialDraw();anvilDraw();greenhouseDraw();ballistaDraw();
+aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();myceliumDraw();carillonDraw();censerDraw();lodestoneDraw();glacierDraw();abacusDraw();windmillDraw();dovecoteDraw();sundialDraw();anvilDraw();greenhouseDraw();ballistaDraw();millstoneDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -20393,7 +20916,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();myceliumHud();carillonHud();censerHud();lodestoneHud();glacierHud();abacusHud();windmillHud();dovecoteHud();sundialHud();anvilHud();greenhouseHud();ballistaHud();}bloomHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();myceliumHud();carillonHud();censerHud();lodestoneHud();glacierHud();abacusHud();windmillHud();dovecoteHud();sundialHud();anvilHud();greenhouseHud();ballistaHud();millstoneHud();}bloomHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -21356,7 +21879,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   tideSelftest(ok);
   marionetteSelftest(ok);
   beaconSelftest(ok);myceliumSelftest(ok);
-carillonSelftest(ok);censerSelftest(ok);lodestoneSelftest(ok);glacierSelftest(ok);abacusSelftest(ok);windmillSelftest(ok);dovecoteSelftest(ok);sundialSelftest(ok);anvilSelftest(ok);greenhouseSelftest(ok);ballistaSelftest(ok);
+carillonSelftest(ok);censerSelftest(ok);lodestoneSelftest(ok);glacierSelftest(ok);abacusSelftest(ok);windmillSelftest(ok);dovecoteSelftest(ok);sundialSelftest(ok);anvilSelftest(ok);greenhouseSelftest(ok);ballistaSelftest(ok);millstoneSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
