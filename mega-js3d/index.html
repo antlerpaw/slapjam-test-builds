@@ -891,6 +891,14 @@ function scarabUpdate(dt){for(const e of enemies)if(e.scarabCd>0)e.scarabCd-=dt;
   }else{s.speed=1;const dx=s.homeX-s.x,dz=s.homeZ-s.z,d=Math.hypot(dx,dz);if(d>.1){s.x+=dx/d*Math.min(d,1.1*dt);s.z+=dz/d*Math.min(d,1.1*dt)}}
  }}
 
+function drawScarabs(){for(const s of scarabs){const active=s.run>0,ang=active?t*8+s.ph:t*.8+s.ph;
+ ell(s.x,.055,s.z,SCARAB_RADIUS,.035,SCARAB_RADIUS,active?0xffd166:0x9a783c,0,0,active?.58:.28,24,4);
+ ell(s.x,.08,s.z,active?1.05:.55,.025,active?1.05:.55,active?0xff9f43:0x704f27,0,0,active?.5:.22,16,3);
+ cyl(s.x,.34,s.z,.48,.18,0x80521c);sph(s.x,.58,s.z,.53,0xb98232,.98);sph(s.x,.69,s.z-.3,.27,0xd8a84c,.98);
+ for(let i=-1;i<=1;i+=2){for(let j=-1;j<=1;j+=2)box(s.x+i*.39,.24,s.z+j*.28,.48,.08,.1,0x9b6325,0,Math.sin(ang+j)*.18,.98);box(s.x+i*.16,.54,s.z+.12,.12,.12,.05,0xf0c45a,0,0,.95)}
+ box(s.x,.94,s.z+.12,.13,.44,.13,0xb77d2f,ang,0,.98);cyl(s.x,.94,s.z+.12,.29,.08,0xe5b958,0,ang,.98)
+ }}
+
 /* Ash drifts and holy fonts are drawn in the arena scene, not as a
    side effect of querying smoke: smokeAt stays a pure lookup. */
 function drawAshFonts(){
