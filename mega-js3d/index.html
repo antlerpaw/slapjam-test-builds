@@ -4179,6 +4179,38 @@ if(qs.has('play')||demo){state='play';
    phase:'hold',t:0};
   toast={kind:'hook',t:99}}}
 
+/* palettes/pulses defined before selftest: test block runs inline here,
+   consts below would still be in TDZ and abort the whole suite */
+const PEDAL_PALETTES={
+ off:{label:'OFF',matrix:null,
+  desc:'No correction. The saint as painted.'},
+ deuter:{label:'DEUTERANOPIA',
+  matrix:'0.625 0.375 0 0 0  0.7 0.3 0 0 0  0 0.3 0.7 0 0  0 0 0 1 0',
+  desc:'Green-blind correction: red telegraphs shift toward '+
+       'amber/blue separation so danger never reads as safe.'},
+ protan:{label:'PROTANOPIA',
+  matrix:'0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0',
+  desc:'Red-blind correction: danger reds gain luminance and '+
+       'blue weight so windups stay visible in the dark.'},
+ tritan:{label:'TRITANOPIA',
+  matrix:'0.95 0.05 0 0 0  0 0.433 0.567 0 0  0 0.475 0.525 0 0  0 0 0 1 0',
+  desc:'Blue-blind correction: teal and gold pickups separate '+
+       'from the floor instead of melting into it.'},
+};
+const PEDAL_PULSES={
+ kill:{label:'Kill',pattern:[18],minGap:140,
+  desc:'one short tick — the clock eats'},
+ death:{label:'Death',pattern:[90,40,140],minGap:600,
+  desc:'long double thud — ten seconds spent'},
+ 'combo-hot':{label:'Combo hot',pattern:[25,30,25,30,45],
+  minGap:900,desc:'rising triple — combo x10 reached'},
+ boss:{label:'Boss in room',pattern:[60,50,60,50,120],
+  minGap:1500,desc:'slow warning drum — saint ahead'},
+ 'low-life':{label:'Low life',pattern:[40,60,40],minGap:1200,
+  desc:'heartbeat pair — three seconds or less'},
+ floor:{label:'New floor',pattern:[30,40,70],minGap:800,
+  desc:'step down — deeper into the house'},
+};
 if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
  try{const initialMute=muted;
   {const oldFillText=x.fillText,labels=[];
@@ -8609,36 +8641,6 @@ debilWatchdogInit();
    readable when red/green separation is not available.
    Everything is opt-in, reversible and stored on this device. */
 const PEDAL_FEEL_KEY='mega-pedal-feel';
-const PEDAL_PALETTES={
- off:{label:'OFF',matrix:null,
-  desc:'No correction. The saint as painted.'},
- deuter:{label:'DEUTERANOPIA',
-  matrix:'0.625 0.375 0 0 0  0.7 0.3 0 0 0  0 0.3 0.7 0 0  0 0 0 1 0',
-  desc:'Green-blind correction: red telegraphs shift toward '+
-       'amber/blue separation so danger never reads as safe.'},
- protan:{label:'PROTANOPIA',
-  matrix:'0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0',
-  desc:'Red-blind correction: danger reds gain luminance and '+
-       'blue weight so windups stay visible in the dark.'},
- tritan:{label:'TRITANOPIA',
-  matrix:'0.95 0.05 0 0 0  0 0.433 0.567 0 0  0 0.475 0.525 0 0  0 0 0 1 0',
-  desc:'Blue-blind correction: teal and gold pickups separate '+
-       'from the floor instead of melting into it.'},
-};
-const PEDAL_PULSES={
- kill:{label:'Kill',pattern:[18],minGap:140,
-  desc:'one short tick — the clock eats'},
- death:{label:'Death',pattern:[90,40,140],minGap:600,
-  desc:'long double thud — ten seconds spent'},
- 'combo-hot':{label:'Combo hot',pattern:[25,30,25,30,45],
-  minGap:900,desc:'rising triple — combo x10 reached'},
- boss:{label:'Boss in room',pattern:[60,50,60,50,120],
-  minGap:1500,desc:'slow warning drum — saint ahead'},
- 'low-life':{label:'Low life',pattern:[40,60,40],minGap:1200,
-  desc:'heartbeat pair — three seconds or less'},
- floor:{label:'New floor',pattern:[30,40,70],minGap:800,
-  desc:'step down — deeper into the house'},
-};
 function pedalFeelLoad(){
  const fallback={haptics:true,intensity:1,palette:'off',
   pulses:{kill:true,death:true,'combo-hot':true,boss:true,
