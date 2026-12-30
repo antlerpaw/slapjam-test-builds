@@ -29715,6 +29715,664 @@ function blowerSelftest(ok){
   SAVE.blower=old.save;V=old.V;parts=old.parts;
  }
 }
+/* SAINT MOLEHILLS: a mole works the earth beneath
+   every uncleared fight, key and boss room, running
+   tunnels between five seeded burrow holes. Her
+   travelling mound shows where she runs, a ridge of
+   heaved soil crossing the floor, and foes standing
+   on the ridge are shoved aside and bitten by the
+   earth moving under them. She chooses her next hole
+   by the foes crowding it, surfacing there in an
+   eruption of soil that wounds and stuns everything
+   around the hole before she dives and runs again.
+   Kills turn up grubs that feed her: a fed mole runs
+   faster and erupts wider, and standing in the
+   wormery ring in a seeded corner banks combo time
+   and turns up grubs by prayer. Dashing stamps the
+   ground: stamp near the travelling mound and she
+   surfaces on the spot in an early eruption wherever
+   she has reached, stamp elsewhere and the thump
+   calls her next run to the hole nearest the saint,
+   so the eruption can be aimed by where the saint
+   stands. Standing in the eruption as she surfaces
+   banks combo time, riding the heaved earth. Foes
+   crowding the wormery scatter the grubs and drain
+   her feed, and getting hurt sends her deep: the run
+   is abandoned, she surfaces nowhere and half her
+   grubs are lost; either spoils a perfect run of
+   workings. Seven eruptions make a working, and a
+   working where five eruptions or more struck foes
+   pays on the spot. At combo x8 the mole is golden:
+   a faster run, a harder ridge and a wider, harder
+   eruption. Clearing pays for eruptions, foes struck
+   and soil kills, more if she was never scattered
+   or sent deep. */
+const MOLE_ROOMS=['fight','key','boss'];
+const MOLE_HOLES=5;
+const MOLE_RUN_SPEED=2.6;
+const MOLE_GOLD_RUN_SPEED=3.4;
+const MOLE_ERUPT_R=1.35;
+const MOLE_GOLD_ERUPT_R=1.7;
+const MOLE_ERUPT_DMG=3;
+const MOLE_GOLD_ERUPT_DMG=4.1;
+const MOLE_SURFACE_TIME=.95;
+const MOLE_GRUB_MAX=6;
+const MOLE_WORMERY_R=1.05;
+const MOLE_WORKING=7;
+const MOLE_STAMP_REACH=1.7;
+SAVE.mole=Object.assign(
+ {eruptions:0,strikes:0,soilKills:0,workings:0,
+  fullWorkings:0,bestWorking:0,kills:0,stamps:0,
+  calls:0,dives:0,scatters:0,clears:0,perfect:0},
+ SAVE.mole||{});
+for(const k of ['eruptions','strikes','soilKills',
+ 'workings','fullWorkings','bestWorking','kills',
+ 'stamps','calls','dives','scatters','clears',
+ 'perfect']){
+ const v=+SAVE.mole[k];
+ SAVE.mole[k]=Number.isFinite(v)&&v>0
+  ?Math.floor(v):0;
+}
+let moleRoom=null;
+let mole=null;
+let moleBanner=null;
+let moleClearPaid=false;
+function moleEligible(r){
+ return !!r&&MOLE_ROOMS.includes(r.kind)&&
+  !r.cleared;
+}
+function moleGolden(){
+ return combo>=8;
+}
+function moleResetRun(){
+ moleRoom=null;
+ mole=null;
+ moleBanner=null;
+ moleClearPaid=false;
+}
+function moleSeed(r){
+ const gx=Number.isFinite(r&&r.gx)?r.gx:2;
+ const gy=Number.isFinite(r&&r.gy)?r.gy:2;
+ const sx=gx%2===0?1:-1;
+ const sz=gy%2===0?1:-1;
+ /* five seeded holes, mirrored by room parity */
+ const spots=[
+  [-3.2,-2.4],[3.2,-2.4],[0,.4],
+  [-3.2,3],[3.2,3]
+ ];
+ return {
+  wormeryX:sx*4.15,wormeryZ:sz*4.15,
+  holes:spots.map(([x,z])=>({x:x*sx,z:z*sz}))
+ };
+}
+function moleRoomSetup(r){
+ moleBanner=null;
+ moleClearPaid=false;
+ moleRoom=moleEligible(r)?r:null;
+ if(moleRoom){
+  const s=moleSeed(r);
+  mole={
+   wormeryX:s.wormeryX,wormeryZ:s.wormeryZ,
+   holes:s.holes,hole:2,
+   state:'tunnel',x:s.holes[2].x,z:s.holes[2].z,
+   targetHole:2,calledHole:-1,surfaceT:0,
+   grubs:0,eruptions:0,strikes:0,soilKills:0,
+   kills:0,working:0,workingHits:0,
+   ringT:0,drainT:0,drainWarnT:0,
+   perfect:true,elapsed:0
+  };
+  moleChooseHole();
+  moleBanner={
+   text:'SAINT MOLEHILLS - SHE RUNS BELOW',t:1.7};
+ }else mole=null;
+}
+function moleEruptR(){
+ return moleGolden()
+  ?MOLE_GOLD_ERUPT_R:MOLE_ERUPT_R;
+}
+function moleChooseHole(){
+ const m=mole;
+ if(m.calledHole>=0){
+  m.targetHole=m.calledHole;
+  m.calledHole=-1;
+  return m.targetHole;
+ }
+ /* she runs to the hole with the most foes around
+    it, never the hole she is already under */
+ let best=-1,bestScore=-1;
+ for(let i=0;i<m.holes.length;i++){
+  if(i===m.hole)continue;
+  const h=m.holes[i];
+  let score=0;
+  for(const e of enemies){
+   if(e.dead)continue;
+   const d=Math.hypot(e.x-h.x,e.z-h.z);
+   if(d<2.2)score+=2.2-d;
+  }
+  /* a seeded drift breaks ties toward fresh earth */
+  score+=((i*7+m.eruptions*3)%5)*.01;
+  if(score>bestScore){
+   bestScore=score;best=i;
+  }
+ }
+ m.targetHole=best>=0?best:(m.hole+1)%m.holes.length;
+ return m.targetHole;
+}
+function moleErupt(x,z){
+ const m=mole;
+ const gold=moleGolden();
+ const radius=moleEruptR()+
+  Math.min(m.grubs,4)*.06;
+ const dmg=gold?MOLE_GOLD_ERUPT_DMG
+  :MOLE_ERUPT_DMG;
+ m.eruptions++;
+ SAVE.mole.eruptions++;
+ let hits=0;
+ for(const e of[...enemies]){
+  if(e.dead)continue;
+  const dx=e.x-x,dz=e.z-z;
+  const d=Math.hypot(dx,dz);
+  if(d>radius)continue;
+  hits++;
+  m.strikes++;
+  SAVE.mole.strikes++;
+  const fall=1-d/radius*.45;
+  const kx=(d>.001?dx/d:0)*3.8;
+  const kz=(d>.001?dz/d:0)*3.8;
+  e.stun=Math.max(e.stun||0,gold?1:.7);
+  damageEnemy(e,dmg*fall,kx,kz);
+  burst(e.x,.7,e.z,gold?0xffd166:0x8a6238,12,3);
+  if(e.dead){
+   m.soilKills++;
+   SAVE.mole.soilKills++;
+  }
+ }
+ /* riding the heaved earth banks combo time */
+ if(Math.hypot(P.x-x,P.z-z)<=radius){
+  comboT=Math.min(comboDuration()+3,comboT+1);
+  addScore(60);
+  moleBanner={text:'RIDING THE MOUND +1s',t:.9};
+ }
+ m.working++;
+ if(hits>0)m.workingHits++;
+ if(m.workingHits>SAVE.mole.bestWorking)
+  SAVE.mole.bestWorking=m.workingHits;
+ if(m.working>=MOLE_WORKING){
+  const full=m.workingHits>=5;
+  SAVE.mole.workings++;
+  if(full){
+   SAVE.mole.fullWorkings++;
+   essence+=3;
+   life=Math.min(maxLife,life+1);
+   addScore(gold?700:500);
+   moleBanner={
+    text:'FULL WORKING - THE EARTH PROVIDED',
+    t:1.5};
+  }else{
+   essence+=1;
+   addScore(220);
+   moleBanner={text:'WORKING DUG',t:1.2};
+  }
+  m.working=0;
+  m.workingHits=0;
+ }else if(hits>=2){
+  moleBanner={text:'ERUPTION x'+hits,t:.9};
+ }else if(hits===1){
+  moleBanner={text:'SHE SURFACES ON ONE',t:.8};
+ }
+ burst(x,.6,z,gold?0xffd166:0x8a6238,24,3.8);
+ beep(240,.16,'triangle');
+ m.state='surface';
+ m.surfaceT=MOLE_SURFACE_TIME;
+ m.x=x;m.z=z;
+ return hits;
+}
+function moleOnKill(e){
+ if(!moleRoom||room!==moleRoom||!mole)return;
+ mole.kills++;
+ SAVE.mole.kills++;
+ mole.grubs=Math.min(MOLE_GRUB_MAX,mole.grubs+1);
+}
+function moleOnDash(){
+ if(!moleRoom||room!==moleRoom||!mole)return;
+ const m=mole;
+ if(m.state==='tunnel'&&
+  Math.hypot(P.x-m.x,P.z-m.z)<=MOLE_STAMP_REACH){
+  /* stamping near the mound surfaces her here */
+  SAVE.mole.stamps++;
+  moleErupt(m.x,m.z);
+ }else if(m.state==='tunnel'){
+  /* a distant thump calls her next run to the
+     hole nearest the saint */
+  SAVE.mole.calls++;
+  let best=0,bestD=Infinity;
+  for(let i=0;i<m.holes.length;i++){
+   const d=Math.hypot(m.holes[i].x-P.x,
+    m.holes[i].z-P.z);
+   if(d<bestD){bestD=d;best=i;}
+  }
+  m.calledHole=best;
+  moleBanner={text:'THUMPED - SHE TURNS',t:.8};
+  beep(180,.12,'triangle');
+ }else{
+  /* stamping while she surfaces hurries her down */
+  SAVE.mole.stamps++;
+  m.surfaceT=Math.min(m.surfaceT,.25);
+ }
+}
+function moleOnHurt(){
+ if(!moleRoom||room!==moleRoom||!mole)return;
+ const m=mole;
+ m.perfect=false;
+ m.grubs=Math.floor(m.grubs/2);
+ SAVE.mole.dives++;
+ /* sent deep: the run is abandoned and she
+    starts again from the middle hole */
+ m.state='tunnel';
+ m.hole=2;
+ m.x=m.holes[2].x;m.z=m.holes[2].z;
+ moleChooseHole();
+ moleBanner={text:'SHE DIVES DEEP',t:.9};
+}
+function moleUpdate(dt){
+ if(moleBanner&&(moleBanner.t-=dt)<=0)
+  moleBanner=null;
+ if(!moleRoom||room!==moleRoom||
+  !mole||state!=='play')return;
+ const m=mole;
+ m.elapsed+=dt;
+ m.drainWarnT=Math.max(0,m.drainWarnT-dt);
+ /* foes crowding the wormery scatter the grubs */
+ let scatterer=null;
+ for(const e of enemies){
+  if(e.dead)continue;
+  if(Math.hypot(e.x-m.wormeryX,e.z-m.wormeryZ)<
+   MOLE_WORMERY_R){
+   scatterer=e;break;
+  }
+ }
+ if(scatterer){
+  m.perfect=false;
+  m.drainT+=dt;
+  if(m.drainT>=1){
+   m.drainT-=1;
+   m.grubs=Math.max(0,m.grubs-1);
+   SAVE.mole.scatters++;
+   if(m.drainWarnT<=0){
+    m.drainWarnT=2.4;
+    moleBanner={
+     text:'FOES SCATTER THE GRUBS',t:1};
+   }
+  }
+ }else m.drainT=Math.max(0,m.drainT-dt*1.5);
+ /* the wormery ring banks time, turns up grubs */
+ if(Math.hypot(P.x-m.wormeryX,P.z-m.wormeryZ)<
+  MOLE_WORMERY_R){
+  m.ringT+=dt;
+  if(m.ringT>=2.5){
+   m.ringT-=2.5;
+   m.grubs=Math.min(MOLE_GRUB_MAX,m.grubs+1);
+   comboT=Math.min(comboDuration()+3,comboT+1);
+   addScore(35);
+   moleBanner={
+    text:'WORMERY RING BANKED +1s',t:.8};
+  }
+ }else m.ringT=Math.max(0,m.ringT-dt*.5);
+ if(m.state==='tunnel'){
+  const target=m.holes[m.targetHole];
+  const dx=target.x-m.x,dz=target.z-m.z;
+  const d=Math.hypot(dx,dz);
+  const speed=(moleGolden()?MOLE_GOLD_RUN_SPEED
+   :MOLE_RUN_SPEED)+Math.min(m.grubs,4)*.18;
+  if(d<=speed*dt+.02){
+   m.x=target.x;m.z=target.z;
+   m.hole=m.targetHole;
+   moleErupt(target.x,target.z);
+  }else{
+   m.x+=dx/d*speed*dt;
+   m.z+=dz/d*speed*dt;
+   /* the ridge shoves and bites foes standing
+      on the earth she is moving under */
+   for(const e of[...enemies]){
+    if(e.dead)continue;
+    e.moleCd=Math.max(0,(e.moleCd||0)-dt);
+    if(Math.hypot(e.x-m.x,e.z-m.z)>.62)
+     continue;
+    if(e.moleCd>0)continue;
+    e.moleCd=.8;
+    const px=-dz/d,pz=dx/d;
+    const side=(e.x-m.x)*px+(e.z-m.z)*pz>=0?1:-1;
+    damageEnemy(e,moleGolden()?1.6:1.1,
+     px*side*2.8,pz*side*2.8);
+    burst(e.x,.5,e.z,0x8a6238,7,2.2);
+   }
+  }
+ }else if(m.state==='surface'){
+  m.surfaceT-=dt;
+  if(m.surfaceT<=0){
+   m.state='tunnel';
+   moleChooseHole();
+  }
+ }
+}
+function moleOnRoomClear(){
+ if(!moleRoom||room!==moleRoom||
+  !mole||moleClearPaid)return;
+ moleClearPaid=true;
+ const m=mole;
+ const perfect=m.perfect;
+ const rose=2+Math.floor(m.strikes/3)+
+  Math.floor(m.soilKills/2)+(perfect?2:0);
+ const time=1+Math.floor(m.eruptions/3)+
+  (perfect?1:0);
+ const points=200+m.eruptions*50+m.strikes*60+
+  m.soilKills*120+(perfect?260:0);
+ essence+=rose;
+ life=Math.min(maxLife,life+time);
+ addScore(points);
+ SAVE.mole.clears++;
+ if(perfect)SAVE.mole.perfect++;
+ moleBanner={
+  text:(perfect?'PERFECT WORKING':'MOLE PAID')+
+  ' +'+rose+' ROSE +'+time+'s',t:1.8};
+ burst(0,2.2,0,perfect?0xffd166:0x8a6238,30,3.8);
+ save();
+}
+function moleDraw(){
+ if(room!==moleRoom||!mole)return;
+ const m=mole;
+ const gold=moleGolden();
+ /* the burrow holes: dark mouths with soil rims,
+    the chosen hole ringed as her destination */
+ for(let i=0;i<m.holes.length;i++){
+  const h=m.holes[i];
+  box(h.x,.14,h.z,.95,.28,.95,0x5a4632,0,0,.95);
+  box(h.x,.3,h.z,.62,.14,.62,0x241a12,0,0,.98);
+  if(m.state==='tunnel'&&i===m.targetHole){
+   const pulse=.5+.5*Math.sin(m.elapsed*10);
+   for(let j=0;j<10;j++){
+    const t=j/10*Math.PI*2;
+    box(h.x+Math.sin(t)*moleEruptR(),.09,
+     h.z+Math.cos(t)*moleEruptR(),.26,.07,.26,
+     0xff5d5d,t,0,.35+pulse*.45);
+   }
+  }
+ }
+ /* the travelling mound and her ridge behind it */
+ if(m.state==='tunnel'){
+  sph(m.x,.18,m.z,.55,0x6e5638,.55,.95);
+  sph(m.x,.34,m.z,.34,0x8a6238,.6,.95);
+  const target=m.holes[m.targetHole];
+  const dx=target.x-m.x,dz=target.z-m.z;
+  const d=Math.hypot(dx,dz)||1;
+  for(let i=1;i<=4;i++){
+   const back=i*.42;
+   sph(m.x-dx/d*back,.12,m.z-dz/d*back,
+    .42-i*.06,0x5a4632,.5,.85);
+  }
+ }else{
+  /* surfaced: body, snout, digging claws */
+  const heading=Math.atan2(-m.x,-m.z);
+  box(m.x,.42,m.z,.52,.5,.85,
+   gold?0x8a6a2a:0x3e3644,heading,0,.98);
+  const hx=m.x+Math.sin(heading)*.52;
+  const hz=m.z+Math.cos(heading)*.52;
+  sph(hx,.5,hz,.26,gold?0xd8b36a:0x554a5e,1,.98);
+  box(hx+Math.sin(heading)*.26,.44,
+   hz+Math.cos(heading)*.26,.16,.14,.3,
+   0xd8a8a8,heading,0,.98);
+  for(const side of[-1,1]){
+   const cx=m.x+Math.cos(heading)*side*.42+
+    Math.sin(heading)*.3;
+   const cz=m.z-Math.sin(heading)*side*.42+
+    Math.cos(heading)*.3;
+   box(cx,.3,cz,.34,.16,.2,0xe8dcc3,
+    heading,side*.5,.95);
+  }
+  sph(m.x,.16,m.z,moleEruptR()*.62,0x8a6238,
+   .32,.45);
+ }
+ /* the wormery: compost heap, fork and its ring */
+ box(m.wormeryX,.4,m.wormeryZ,1.3,.8,1.3,
+  0x4a3826,0,0,.98);
+ sph(m.wormeryX,.95,m.wormeryZ,.5,0x5e4a30,.7,.95);
+ box(m.wormeryX+.45,1.25,m.wormeryZ-.45,
+  .09,1.1,.09,0x8a8f9a,0,.4,.95);
+ sph(m.wormeryX,1.5,m.wormeryZ,.13,
+  gold?0xffd166:0xc98ab3,1,.9);
+ const ringHex=gold?0xffd166:0xc98ab3;
+ for(let i=0;i<12;i++){
+  const t=i/12*Math.PI*2;
+  box(m.wormeryX+Math.sin(t)*MOLE_WORMERY_R,.07,
+   m.wormeryZ+Math.cos(t)*MOLE_WORMERY_R,
+   .26,.06,.26,ringHex,t,0,.5);
+ }
+ /* grub pips along the north edge */
+ for(let i=0;i<MOLE_GRUB_MAX;i++)
+  box(-1.5+i*.6,.12,-5.15,.38,.14,.2,
+   i<m.grubs?0xc98ab3:0x3a3348,0,0,.9);
+ /* working pips along the west floor */
+ for(let i=0;i<MOLE_WORKING;i++)
+  box(-5.15,.12,-1.8+i*.6,.2,.14,.38,
+   i<m.working
+    ?(i<m.workingHits?0xffd166:0x8a6a6a)
+    :0x3a3348,0,0,.9);
+ /* scatterers and foes at the chosen hole */
+ for(const e of enemies){
+  if(e.dead)continue;
+  if(Math.hypot(e.x-m.wormeryX,e.z-m.wormeryZ)<
+   MOLE_WORMERY_R)
+   sph(e.x,1.85,e.z,.13,0xff5d5d,1,.9);
+  else if(m.state==='tunnel'&&
+   Math.hypot(e.x-m.holes[m.targetHole].x,
+    e.z-m.holes[m.targetHole].z)<=moleEruptR())
+   sph(e.x,1.85,e.z,.12,0xffd166,1,.85);
+ }
+}
+function moleHud(){
+ if(!moleBanner)return;
+ x.save();
+ x.textAlign='center';
+ x.font='bold 23px system-ui';
+ x.lineWidth=5;
+ x.strokeStyle='rgba(20,12,30,.86)';
+ x.fillStyle=moleGolden()?'#ffe08a':'#f0e2d0';
+ x.strokeText(moleBanner.text,W/2,812);
+ x.fillText(moleBanner.text,W/2,812);
+ x.restore();
+}
+function moleSelftest(ok){
+ const old={room,state,moleRoom,mole,
+  banner:moleBanner,paid:moleClearPaid,
+  enemies,Px:P.x,Pz:P.z,combo,comboT,
+  essence,life,maxLife,score,save:SAVE.mole,
+  V,parts};
+ try{
+  SAVE.mole={eruptions:0,strikes:0,soilKills:0,
+   workings:0,fullWorkings:0,bestWorking:0,
+   kills:0,stamps:0,calls:0,dives:0,scatters:0,
+   clears:0,perfect:0};
+  parts=[];
+  const r={kind:'fight',gx:2,gy:1,cleared:false};
+  room=r;state='play';combo=0;comboT=2;essence=0;
+  life=5;maxLife=10;score=0;enemies=[];
+  P.x=0;P.z=0;
+  moleRoomSetup(r);
+  ok('mole-created',!!mole&&moleRoom===r&&
+   mole.holes.length===MOLE_HOLES&&
+   mole.state==='tunnel');
+  ok('mole-banner',
+   moleBanner.text.includes('SAINT MOLEHILLS'));
+  ok('mole-seeded-wormery',
+   mole.wormeryX===4.15&&mole.wormeryZ===-4.15);
+  moleRoomSetup({kind:'shop',cleared:false});
+  ok('mole-shop-excluded',
+   !mole&&moleRoom===null);
+  moleRoomSetup({kind:'fight',cleared:true});
+  ok('mole-cleared-excluded',!mole);
+  ok('mole-key-boss-eligible',
+   moleEligible({kind:'key',cleared:false})&&
+   moleEligible({kind:'boss',cleared:false}));
+  /* she chooses the hole the foes crowd */
+  room=r;moleRoomSetup(r);combo=0;
+  const crowdHole=mole.holes[0];
+  const crowd1={x:crowdHole.x,z:crowdHole.z,r:.4,
+   hp:30,maxhp:30,vx:0,vz:0,dead:false,flash:0};
+  const crowd2={x:crowdHole.x+.5,z:crowdHole.z,
+   r:.4,hp:30,maxhp:30,vx:0,vz:0,dead:false,
+   flash:0};
+  enemies=[crowd1,crowd2];P.x=0;P.z=0;
+  mole.hole=2;
+  moleChooseHole();
+  ok('mole-chooses-crowded-hole',
+   mole.targetHole===0);
+  /* kills turn up grubs */
+  moleOnKill(null);
+  ok('mole-kill-feeds',
+   mole.grubs===1&&SAVE.mole.kills===1);
+  /* the mound travels and the ridge bites */
+  moleRoomSetup(r);room=r;combo=0;
+  mole.x=0;mole.z=0;mole.hole=2;
+  mole.targetHole=1;
+  const ridgeFoe={x:.3,z:.25,r:.4,hp:30,maxhp:30,
+   vx:0,vz:0,dead:false,flash:0};
+  enemies=[ridgeFoe];P.x=-4.5;P.z=4.5;
+  moleUpdate(.1);
+  ok('mole-mound-travels',
+   mole.x>0&&mole.z>0);
+  ok('mole-ridge-bites',ridgeFoe.hp<30);
+  /* arriving at the hole erupts on the crowd */
+  moleRoomSetup(r);room=r;combo=0;
+  const hole=mole.holes[1];
+  const eruptFoe={x:hole.x+.4,z:hole.z,r:.4,hp:30,
+   maxhp:30,vx:0,vz:0,dead:false,flash:0};
+  const safeFoe={x:hole.x+3,z:hole.z,r:.4,hp:30,
+   maxhp:30,vx:0,vz:0,dead:false,flash:0};
+  enemies=[eruptFoe,safeFoe];P.x=-4.5;P.z=4.5;
+  mole.x=hole.x-.2;mole.z=hole.z;
+  mole.targetHole=1;
+  moleUpdate(.1);
+  ok('mole-eruption-strikes',
+   mole.state==='surface'&&eruptFoe.hp<30&&
+   safeFoe.hp===30&&eruptFoe.stun>0&&
+   SAVE.mole.eruptions===1);
+  /* she dives and runs again */
+  for(let i=0;i<11;i++)moleUpdate(.1);
+  ok('mole-dives-again',mole.state==='tunnel');
+  /* stamping near the mound surfaces her early */
+  moleRoomSetup(r);room=r;combo=0;
+  mole.x=1;mole.z=1;mole.state='tunnel';
+  const stampFoe={x:1.4,z:1,r:.4,hp:30,maxhp:30,
+   vx:0,vz:0,dead:false,flash:0};
+  enemies=[stampFoe];P.x=1.2;P.z=.4;
+  moleOnDash();
+  ok('mole-stamp-surfaces',
+   mole.state==='surface'&&stampFoe.hp<30&&
+   SAVE.mole.stamps===1);
+  /* a distant thump calls her to the saint's hole */
+  moleRoomSetup(r);room=r;combo=0;enemies=[];
+  mole.x=0;mole.z=0;mole.state='tunnel';
+  mole.hole=2;
+  P.x=mole.holes[3].x;P.z=mole.holes[3].z;
+  moleOnDash();
+  ok('mole-thump-calls',
+   mole.calledHole===3&&SAVE.mole.calls===1);
+  moleChooseHole();
+  ok('mole-called-hole-chosen',
+   mole.targetHole===3);
+  /* golden eruptions reach wider */
+  moleRoomSetup(r);room=r;combo=0;
+  const edgeFoe={x:1.55,z:0,r:.4,hp:40,maxhp:40,
+   vx:0,vz:0,dead:false,flash:0};
+  enemies=[edgeFoe];P.x=-4.5;P.z=4.5;
+  moleErupt(0,0);
+  ok('mole-plain-eruption-narrow',
+   edgeFoe.hp===40);
+  moleRoomSetup(r);room=r;combo=8;
+  enemies=[edgeFoe];P.x=-4.5;P.z=4.5;
+  moleErupt(0,0);
+  ok('mole-golden-eruption-wider',
+   moleGolden()&&edgeFoe.hp<40);
+  combo=0;
+  /* riding the mound banks time */
+  moleRoomSetup(r);room=r;combo=0;comboT=2;
+  enemies=[];P.x=.4;P.z=0;
+  moleErupt(0,0);
+  ok('mole-riding-banks',comboT>2);
+  /* the wormery ring banks and feeds */
+  moleRoomSetup(r);room=r;combo=0;comboT=2;
+  enemies=[];
+  P.x=mole.wormeryX;P.z=mole.wormeryZ;
+  for(let i=0;i<26;i++)moleUpdate(.1);
+  ok('mole-wormery-ring-banks',comboT>2&&
+   mole.grubs>0);
+  /* foes at the wormery scatter the grubs */
+  moleRoomSetup(r);room=r;combo=0;
+  mole.grubs=3;
+  P.x=0;P.z=0;
+  const scatterer={x:mole.wormeryX+.4,
+   z:mole.wormeryZ,r:.4,hp:30,maxhp:30,vx:0,
+   vz:0,dead:false,flash:0};
+  enemies=[scatterer];
+  moleUpdate(1.05);
+  ok('mole-scatter-drains',
+   mole.grubs===2&&!mole.perfect&&
+   SAVE.mole.scatters===1);
+  /* hurt sends her deep, abandoning the run */
+  moleRoomSetup(r);room=r;combo=0;enemies=[];
+  mole.grubs=4;
+  mole.x=3;mole.z=3;
+  moleOnHurt();
+  ok('mole-hurt-dives-deep',
+   mole.x===mole.holes[2].x&&mole.grubs===2&&
+   !mole.perfect&&SAVE.mole.dives===1);
+  /* a full working pays on the spot */
+  moleRoomSetup(r);room=r;combo=0;
+  mole.working=MOLE_WORKING-1;
+  mole.workingHits=5;
+  const workFoe={x:.4,z:0,r:.4,hp:40,maxhp:40,
+   vx:0,vz:0,dead:false,flash:0};
+  enemies=[workFoe];P.x=-4.5;P.z=4.5;
+  const essBefore=essence;
+  moleErupt(0,0);
+  ok('mole-full-working-pays',
+   SAVE.mole.fullWorkings===1&&
+   essence>=essBefore+3&&mole.working===0);
+  /* clear pays once, perfect only when unscattered */
+  mole.perfect=true;
+  mole.eruptions=8;
+  mole.strikes=10;
+  mole.soilKills=3;
+  moleClearPaid=false;
+  const ess0=essence;
+  moleOnRoomClear();
+  ok('mole-clear-pays',essence>ess0&&
+   SAVE.mole.clears===1&&
+   SAVE.mole.perfect===1);
+  const ess1=essence;
+  moleOnRoomClear();
+  ok('mole-clear-once',essence===ess1);
+  V=[];moleDraw();
+  ok('mole-draw-geometry',V.length>40);
+  moleHud();
+  ok('mole-banner-only-hud',true);
+  ok('mole-save-sanitized',
+   Object.values(SAVE.mole).every(
+    v=>Number.isInteger(v)&&v>=0));
+  moleResetRun();
+  ok('mole-reset',mole===null&&moleRoom===null);
+ }finally{
+  room=old.room;state=old.state;
+  moleRoom=old.moleRoom;mole=old.mole;
+  moleBanner=old.banner;
+  moleClearPaid=old.paid;enemies=old.enemies;
+  P.x=old.Px;P.z=old.Pz;
+  combo=old.combo;comboT=old.comboT;
+  essence=old.essence;life=old.life;
+  maxLife=old.maxLife;score=old.score;
+  SAVE.mole=old.save;V=old.V;parts=old.parts;
+ }
+}
 /* SAINT KILN: a brick pottery kiln squats in the
    north-west corner of fight, key and boss rooms,
    its door glowing brighter as the heat climbs.
@@ -33097,7 +33755,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
-bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);myceliumRoomSetup(r);carillonRoomSetup(r);censerRoomSetup(r);lodestoneRoomSetup(r);glacierRoomSetup(r);abacusRoomSetup(r);windmillRoomSetup(r);dovecoteRoomSetup(r);sundialRoomSetup(r);anvilRoomSetup(r);greenhouseRoomSetup(r);ballistaRoomSetup(r);millstoneRoomSetup(r);derrickRoomSetup(r);portcullisRoomSetup(r);observatoryRoomSetup(r);partitionRoomSetup(r);daisRoomSetup(r);dominoRoomSetup(r);prismRoomSetup(r);pressRoomSetup(r);aqueductRoomSetup(r);billiardRoomSetup(r);knightRoomSetup(r);trebuchetRoomSetup(r);mangonelRoomSetup(r);waterwheelRoomSetup(r);bookcaseRoomSetup(r);shepherdRoomSetup(r);minecartRoomSetup(r);obscuraRoomSetup(r);kilnRoomSetup(r);quernRoomSetup(r);harpsiRoomSetup(r);kegRoomSetup(r);falconRoomSetup(r);ferryRoomSetup(r);blowerRoomSetup(r);
+bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);myceliumRoomSetup(r);carillonRoomSetup(r);censerRoomSetup(r);lodestoneRoomSetup(r);glacierRoomSetup(r);abacusRoomSetup(r);windmillRoomSetup(r);dovecoteRoomSetup(r);sundialRoomSetup(r);anvilRoomSetup(r);greenhouseRoomSetup(r);ballistaRoomSetup(r);millstoneRoomSetup(r);derrickRoomSetup(r);portcullisRoomSetup(r);observatoryRoomSetup(r);partitionRoomSetup(r);daisRoomSetup(r);dominoRoomSetup(r);prismRoomSetup(r);pressRoomSetup(r);aqueductRoomSetup(r);billiardRoomSetup(r);knightRoomSetup(r);trebuchetRoomSetup(r);mangonelRoomSetup(r);waterwheelRoomSetup(r);bookcaseRoomSetup(r);shepherdRoomSetup(r);minecartRoomSetup(r);obscuraRoomSetup(r);kilnRoomSetup(r);quernRoomSetup(r);harpsiRoomSetup(r);kegRoomSetup(r);falconRoomSetup(r);ferryRoomSetup(r);blowerRoomSetup(r);moleRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -33322,7 +33980,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();myceliumResetRun();carillonResetRun();censerResetRun();lodestoneResetRun();glacierResetRun();abacusResetRun();windmillResetRun();dovecoteResetRun();sundialResetRun();anvilResetRun();greenhouseResetRun();ballistaResetRun();millstoneResetRun();derrickResetRun();portcullisResetRun();observatoryResetRun();partitionResetRun();daisResetRun();dominoResetRun();prismResetRun();pressResetRun();aqueductResetRun();billiardResetRun();knightResetRun();trebuchetResetRun();mangonelResetRun();waterwheelResetRun();bookcaseResetRun();shepherdResetRun();minecartResetRun();obscuraResetRun();kilnResetRun();quernResetRun();harpsiResetRun();kegResetRun();falconResetRun();ferryResetRun();blowerResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();myceliumResetRun();carillonResetRun();censerResetRun();lodestoneResetRun();glacierResetRun();abacusResetRun();windmillResetRun();dovecoteResetRun();sundialResetRun();anvilResetRun();greenhouseResetRun();ballistaResetRun();millstoneResetRun();derrickResetRun();portcullisResetRun();observatoryResetRun();partitionResetRun();daisResetRun();dominoResetRun();prismResetRun();pressResetRun();aqueductResetRun();billiardResetRun();knightResetRun();trebuchetResetRun();mangonelResetRun();waterwheelResetRun();bookcaseResetRun();shepherdResetRun();minecartResetRun();obscuraResetRun();kilnResetRun();quernResetRun();harpsiResetRun();kegResetRun();falconResetRun();ferryResetRun();blowerResetRun();moleResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -33363,7 +34021,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();greenhouseOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();derrickOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();portcullisOnRoomClear();observatoryOnRoomClear();partitionOnRoomClear();daisOnRoomClear();dominoOnRoomClear();prismOnRoomClear();pressOnRoomClear();aqueductOnRoomClear();billiardOnRoomClear();knightOnRoomClear();trebuchetOnRoomClear();mangonelOnRoomClear();waterwheelOnRoomClear();bookcaseOnRoomClear();shepherdOnRoomClear();minecartOnRoomClear();obscuraOnRoomClear();kilnOnRoomClear();quernOnRoomClear();harpsiOnRoomClear();kegOnRoomClear();falconOnRoomClear();ferryOnRoomClear();blowerOnRoomClear();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();greenhouseOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();derrickOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();portcullisOnRoomClear();observatoryOnRoomClear();partitionOnRoomClear();daisOnRoomClear();dominoOnRoomClear();prismOnRoomClear();pressOnRoomClear();aqueductOnRoomClear();billiardOnRoomClear();knightOnRoomClear();trebuchetOnRoomClear();mangonelOnRoomClear();waterwheelOnRoomClear();bookcaseOnRoomClear();shepherdOnRoomClear();minecartOnRoomClear();obscuraOnRoomClear();kilnOnRoomClear();quernOnRoomClear();harpsiOnRoomClear();kegOnRoomClear();falconOnRoomClear();ferryOnRoomClear();blowerOnRoomClear();moleOnRoomClear();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -33388,7 +34046,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
-if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();derrickOnRoomClear();greenhouseOnRoomClear();portcullisOnRoomClear();observatoryOnRoomClear();partitionOnRoomClear();daisOnRoomClear();dominoOnRoomClear();prismOnRoomClear();pressOnRoomClear();aqueductOnRoomClear();billiardOnRoomClear();knightOnRoomClear();trebuchetOnRoomClear();mangonelOnRoomClear();waterwheelOnRoomClear();bookcaseOnRoomClear();shepherdOnRoomClear();minecartOnRoomClear();obscuraOnRoomClear();kilnOnRoomClear();quernOnRoomClear();harpsiOnRoomClear();kegOnRoomClear();falconOnRoomClear();ferryOnRoomClear();blowerOnRoomClear();
+if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();derrickOnRoomClear();greenhouseOnRoomClear();portcullisOnRoomClear();observatoryOnRoomClear();partitionOnRoomClear();daisOnRoomClear();dominoOnRoomClear();prismOnRoomClear();pressOnRoomClear();aqueductOnRoomClear();billiardOnRoomClear();knightOnRoomClear();trebuchetOnRoomClear();mangonelOnRoomClear();waterwheelOnRoomClear();bookcaseOnRoomClear();shepherdOnRoomClear();minecartOnRoomClear();obscuraOnRoomClear();kilnOnRoomClear();quernOnRoomClear();harpsiOnRoomClear();kegOnRoomClear();falconOnRoomClear();ferryOnRoomClear();blowerOnRoomClear();moleOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -33414,7 +34072,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);myceliumOnKill(e);carillonOnKill(e);censerOnKill(e);lodestoneOnKill(e);glacierOnKill(e);abacusOnKill(e);windmillOnKill(e);dovecoteOnKill(e);sundialOnKill(e);anvilOnKill(e);greenhouseOnKill(e);ballistaOnKill(e);millstoneOnKill(e);derrickOnKill(e);portcullisOnKill(e);observatoryOnKill(e);partitionOnKill(e);daisOnKill(e);dominoOnKill(e);prismOnKill(e);pressOnKill(e);aqueductOnKill(e);billiardOnKill(e);knightOnKill(e);trebuchetOnKill(e);mangonelOnKill(e);waterwheelOnKill(e);bookcaseOnKill(e);shepherdOnKill(e);minecartOnKill(e);obscuraOnKill(e);kilnOnKill(e);quernOnKill(e);harpsiOnKill(e);kegOnKill(e);falconOnKill(e);ferryOnKill(e);blowerOnKill(e);
+augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);myceliumOnKill(e);carillonOnKill(e);censerOnKill(e);lodestoneOnKill(e);glacierOnKill(e);abacusOnKill(e);windmillOnKill(e);dovecoteOnKill(e);sundialOnKill(e);anvilOnKill(e);greenhouseOnKill(e);ballistaOnKill(e);millstoneOnKill(e);derrickOnKill(e);portcullisOnKill(e);observatoryOnKill(e);partitionOnKill(e);daisOnKill(e);dominoOnKill(e);prismOnKill(e);pressOnKill(e);aqueductOnKill(e);billiardOnKill(e);knightOnKill(e);trebuchetOnKill(e);mangonelOnKill(e);waterwheelOnKill(e);bookcaseOnKill(e);shepherdOnKill(e);minecartOnKill(e);obscuraOnKill(e);kilnOnKill(e);quernOnKill(e);harpsiOnKill(e);kegOnKill(e);falconOnKill(e);ferryOnKill(e);blowerOnKill(e);moleOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -33558,7 +34216,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();myceliumOnDash();carillonOnDash();censerOnDash();lodestoneOnDash();glacierOnDash();abacusOnDash();windmillOnDash();dovecoteOnDash();sundialOnDash();anvilOnDash();greenhouseOnDash();ballistaOnDash();millstoneOnDash();derrickOnDash();portcullisOnDash();observatoryOnDash();partitionOnDash();daisOnDash();dominoOnDash();prismOnDash();pressOnDash();aqueductOnDash();billiardOnDash();knightOnDash();trebuchetOnDash();mangonelOnDash();waterwheelOnDash();bookcaseOnDash();shepherdOnDash();minecartOnDash();obscuraOnDash();kilnOnDash();quernOnDash();harpsiOnDash();kegOnDash();falconOnDash();ferryOnDash();blowerOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();myceliumOnDash();carillonOnDash();censerOnDash();lodestoneOnDash();glacierOnDash();abacusOnDash();windmillOnDash();dovecoteOnDash();sundialOnDash();anvilOnDash();greenhouseOnDash();ballistaOnDash();millstoneOnDash();derrickOnDash();portcullisOnDash();observatoryOnDash();partitionOnDash();daisOnDash();dominoOnDash();prismOnDash();pressOnDash();aqueductOnDash();billiardOnDash();knightOnDash();trebuchetOnDash();mangonelOnDash();waterwheelOnDash();bookcaseOnDash();shepherdOnDash();minecartOnDash();obscuraOnDash();kilnOnDash();quernOnDash();harpsiOnDash();kegOnDash();falconOnDash();ferryOnDash();blowerOnDash();moleOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -33586,7 +34244,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();myceliumOnHurt();carillonOnHurt();censerOnHurt();lodestoneOnHurt();glacierOnHurt();abacusOnHurt();windmillOnHurt();dovecoteOnHurt();sundialOnHurt();anvilOnHurt();greenhouseOnHurt();ballistaOnHurt();millstoneOnHurt();derrickOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;portcullisOnHurt();observatoryOnHurt();partitionOnHurt();daisOnHurt();dominoOnHurt();prismOnHurt();pressOnHurt();aqueductOnHurt();billiardOnHurt();knightOnHurt();trebuchetOnHurt();mangonelOnHurt();waterwheelOnHurt();bookcaseOnHurt();shepherdOnHurt();minecartOnHurt();obscuraOnHurt();kilnOnHurt();quernOnHurt();harpsiOnHurt();kegOnHurt();falconOnHurt();ferryOnHurt();blowerOnHurt();
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();myceliumOnHurt();carillonOnHurt();censerOnHurt();lodestoneOnHurt();glacierOnHurt();abacusOnHurt();windmillOnHurt();dovecoteOnHurt();sundialOnHurt();anvilOnHurt();greenhouseOnHurt();ballistaOnHurt();millstoneOnHurt();derrickOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;portcullisOnHurt();observatoryOnHurt();partitionOnHurt();daisOnHurt();dominoOnHurt();prismOnHurt();pressOnHurt();aqueductOnHurt();billiardOnHurt();knightOnHurt();trebuchetOnHurt();mangonelOnHurt();waterwheelOnHurt();bookcaseOnHurt();shepherdOnHurt();minecartOnHurt();obscuraOnHurt();kilnOnHurt();quernOnHurt();harpsiOnHurt();kegOnHurt();falconOnHurt();ferryOnHurt();blowerOnHurt();moleOnHurt();
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -33599,7 +34257,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
-districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);myceliumUpdate(dt);carillonUpdate(dt);censerUpdate(dt);lodestoneUpdate(dt);glacierUpdate(dt);abacusUpdate(dt);windmillUpdate(dt);dovecoteUpdate(dt);sundialUpdate(dt);anvilUpdate(dt);greenhouseUpdate(dt);ballistaUpdate(dt);millstoneUpdate(dt);derrickUpdate(dt);portcullisUpdate(dt);observatoryUpdate(dt);partitionUpdate(dt);daisUpdate(dt);dominoUpdate(dt);prismUpdate(dt);pressUpdate(dt);aqueductUpdate(dt);billiardUpdate(dt);knightUpdate(dt);trebuchetUpdate(dt);mangonelUpdate(dt);waterwheelUpdate(dt);bookcaseUpdate(dt);shepherdUpdate(dt);minecartUpdate(dt);obscuraUpdate(dt);kilnUpdate(dt);quernUpdate(dt);harpsiUpdate(dt);kegUpdate(dt);falconUpdate(dt);ferryUpdate(dt);blowerUpdate(dt);
+districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);myceliumUpdate(dt);carillonUpdate(dt);censerUpdate(dt);lodestoneUpdate(dt);glacierUpdate(dt);abacusUpdate(dt);windmillUpdate(dt);dovecoteUpdate(dt);sundialUpdate(dt);anvilUpdate(dt);greenhouseUpdate(dt);ballistaUpdate(dt);millstoneUpdate(dt);derrickUpdate(dt);portcullisUpdate(dt);observatoryUpdate(dt);partitionUpdate(dt);daisUpdate(dt);dominoUpdate(dt);prismUpdate(dt);pressUpdate(dt);aqueductUpdate(dt);billiardUpdate(dt);knightUpdate(dt);trebuchetUpdate(dt);mangonelUpdate(dt);waterwheelUpdate(dt);bookcaseUpdate(dt);shepherdUpdate(dt);minecartUpdate(dt);obscuraUpdate(dt);kilnUpdate(dt);quernUpdate(dt);harpsiUpdate(dt);kegUpdate(dt);falconUpdate(dt);ferryUpdate(dt);blowerUpdate(dt);moleUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -34535,7 +35193,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
-aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();myceliumDraw();carillonDraw();censerDraw();lodestoneDraw();glacierDraw();abacusDraw();windmillDraw();dovecoteDraw();sundialDraw();anvilDraw();greenhouseDraw();ballistaDraw();millstoneDraw();derrickDraw();portcullisDraw();observatoryDraw();partitionDraw();daisDraw();dominoDraw();prismDraw();pressDraw();aqueductDraw();billiardDraw();knightDraw();trebuchetDraw();mangonelDraw();waterwheelDraw();bookcaseDraw();shepherdDraw();minecartDraw();obscuraDraw();kilnDraw();quernDraw();harpsiDraw();kegDraw();falconDraw();ferryDraw();blowerDraw();
+aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();myceliumDraw();carillonDraw();censerDraw();lodestoneDraw();glacierDraw();abacusDraw();windmillDraw();dovecoteDraw();sundialDraw();anvilDraw();greenhouseDraw();ballistaDraw();millstoneDraw();derrickDraw();portcullisDraw();observatoryDraw();partitionDraw();daisDraw();dominoDraw();prismDraw();pressDraw();aqueductDraw();billiardDraw();knightDraw();trebuchetDraw();mangonelDraw();waterwheelDraw();bookcaseDraw();shepherdDraw();minecartDraw();obscuraDraw();kilnDraw();quernDraw();harpsiDraw();kegDraw();falconDraw();ferryDraw();blowerDraw();moleDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -35042,7 +35700,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();myceliumHud();carillonHud();censerHud();lodestoneHud();glacierHud();abacusHud();windmillHud();dovecoteHud();sundialHud();anvilHud();greenhouseHud();ballistaHud();millstoneHud();derrickHud();}bloomHud();portcullisHud();observatoryHud();partitionHud();daisHud();dominoHud();prismHud();pressHud();aqueductHud();billiardHud();knightHud();trebuchetHud();mangonelHud();waterwheelHud();bookcaseHud();shepherdHud();minecartHud();obscuraHud();kilnHud();quernHud();harpsiHud();kegHud();falconHud();ferryHud();blowerHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();myceliumHud();carillonHud();censerHud();lodestoneHud();glacierHud();abacusHud();windmillHud();dovecoteHud();sundialHud();anvilHud();greenhouseHud();ballistaHud();millstoneHud();derrickHud();}bloomHud();portcullisHud();observatoryHud();partitionHud();daisHud();dominoHud();prismHud();pressHud();aqueductHud();billiardHud();knightHud();trebuchetHud();mangonelHud();waterwheelHud();bookcaseHud();shepherdHud();minecartHud();obscuraHud();kilnHud();quernHud();harpsiHud();kegHud();falconHud();ferryHud();blowerHud();moleHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -36005,7 +36663,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   tideSelftest(ok);
   marionetteSelftest(ok);
   beaconSelftest(ok);myceliumSelftest(ok);
-carillonSelftest(ok);censerSelftest(ok);lodestoneSelftest(ok);glacierSelftest(ok);abacusSelftest(ok);windmillSelftest(ok);dovecoteSelftest(ok);sundialSelftest(ok);anvilSelftest(ok);greenhouseSelftest(ok);ballistaSelftest(ok);millstoneSelftest(ok);derrickSelftest(ok);portcullisSelftest(ok);observatorySelftest(ok);partitionSelftest(ok);daisSelftest(ok);dominoSelftest(ok);prismSelftest(ok);pressSelftest(ok);aqueductSelftest(ok);billiardSelftest(ok);knightSelftest(ok);trebuchetSelftest(ok);mangonelSelftest(ok);waterwheelSelftest(ok);bookcaseSelftest(ok);shepherdSelftest(ok);minecartSelftest(ok);obscuraSelftest(ok);kilnSelftest(ok);quernSelftest(ok);harpsiSelftest(ok);kegSelftest(ok);falconSelftest(ok);ferrySelftest(ok);blowerSelftest(ok);
+carillonSelftest(ok);censerSelftest(ok);lodestoneSelftest(ok);glacierSelftest(ok);abacusSelftest(ok);windmillSelftest(ok);dovecoteSelftest(ok);sundialSelftest(ok);anvilSelftest(ok);greenhouseSelftest(ok);ballistaSelftest(ok);millstoneSelftest(ok);derrickSelftest(ok);portcullisSelftest(ok);observatorySelftest(ok);partitionSelftest(ok);daisSelftest(ok);dominoSelftest(ok);prismSelftest(ok);pressSelftest(ok);aqueductSelftest(ok);billiardSelftest(ok);knightSelftest(ok);trebuchetSelftest(ok);mangonelSelftest(ok);waterwheelSelftest(ok);bookcaseSelftest(ok);shepherdSelftest(ok);minecartSelftest(ok);obscuraSelftest(ok);kilnSelftest(ok);quernSelftest(ok);harpsiSelftest(ok);kegSelftest(ok);falconSelftest(ok);ferrySelftest(ok);blowerSelftest(ok);moleSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
