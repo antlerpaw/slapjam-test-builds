@@ -1025,6 +1025,85 @@ function drawPortals(){
   }
  });
 }
+
+/* MOON POOLS (debil): still pools of moonlight in fountain layouts.
+   Stand in one and the 10s life drains at half pace while the
+   moon regrows your shield bubble. Slash while standing in the
+   pool and the blade throws a crescent of moonlight. Guardians
+   wading in are slowed by the reflected light. No HUD: the bright
+   disc and its crescent are the whole interface. */
+let moonPools=[];
+const MOON_R=1.55,MOON_SHIELD_TIME=3;
+function moonAt(x,z){
+ return moonPools.find(m=>Math.hypot(x-m.x,z-m.z)<MOON_R)||null;
+}
+function moonUpdate(dt){
+ for(const m of moonPools)m.ph+=dt*1.9;
+ const here=P.y<.9?moonAt(P.x,P.z):null;
+ if(here){
+  /* moonlight holds the clock: refund most of this frame's drain */
+  life=Math.min(maxLife,life+dt*.55);
+  here.soak=(here.soak||0)+dt;
+  if(here.soak>=MOON_SHIELD_TIME){
+   here.soak=0;
+   if(shield<2){
+    shield++;
+    toast={kind:'shield',t:1.4,label:'MOON SHIELD - blocks next hit'};
+    burst(P.x,1.4,P.z,0xcfc4ff,26,3.6);beep(1318,.2,'sine');
+   }
+  }
+  if(rnd()<dt*10)burst(P.x,.3,P.z,0xcfc4ff,2,1.8);
+ }else{
+  for(const m of moonPools)m.soak=0;
+ }
+ for(const e of enemies){
+  if(e.dead||e.wisp||e.boss)continue;
+  if(moonAt(e.x,e.z)){
+   e.vx*=Math.pow(.3,dt);e.vz*=Math.pow(.3,dt);
+   if(rnd()<dt*6)burst(e.x,.35,e.z,0x9be7ff,2,1.6);
+  }
+ }
+}
+function moonSlash(){
+ if(P.y>=.9||!moonAt(P.x,P.z))return false;
+ const fx=Math.sin(P.face),fz=Math.cos(P.face);
+ orbs.push({x:P.x+fx*.8,z:P.z+fz*.8,vx:fx*8.5,vz:fz*8.5,
+  life:1.6,friendly:true});
+ burst(P.x+fx,1.1,P.z+fz,0xcfc4ff,18,3.4);
+ beep(1568,.14,'sine');
+ return true;
+}
+function drawMoonPools(){
+ for(const m of moonPools){
+  cyl(m.x,.05,m.z,MOON_R+.3,.08,0x3a3a6e,0,0,.9);
+  cyl(m.x,.09,m.z,MOON_R,.07,0x4a6a9e,0,0,.85);
+  cyl(m.x,.12,m.z,MOON_R*.78,.05,0x8fb8e8,0,0,.7);
+  /* crescent moon reflected on the surface */
+  const cx=m.x+Math.sin(m.ph*.4)*.25,cz=m.z+Math.cos(m.ph*.3)*.2;
+  ell(cx,.17,cz,.42,.05,.42,0xfff6d9,0,0,.95,14,7);
+  ell(cx+.2,.18,cz-.08,.36,.05,.36,0x8fb8e8,0,0,.9,14,7);
+  for(let i=0;i<3;i++){
+   const f=((t*.5+i/3+m.ph*.1)%1);
+   const rr=.35+f*(MOON_R-.4);
+   for(let k=0;k<12;k++){
+    const a=k/12*6.283;
+    box(m.x+Math.cos(a)*rr,.13,m.z+Math.sin(a)*rr,
+     .13,.04,.13,0xdff4ff,a,0,.55*(1-f));
+   }
+  }
+  for(let i=0;i<9;i++){
+   const a=i/9*6.283+m.ph*.12;
+   sph(m.x+Math.cos(a)*(MOON_R+.22),.16,m.z+Math.sin(a)*(MOON_R+.22),
+    .17,0x5b4a72,.75);
+  }
+  for(let i=0;i<5;i++){
+   const f=((t*.45+i/5)%1);
+   ell(m.x+Math.sin(m.ph+i*2.2)*.8,.3+f*1.3,
+    m.z+Math.cos(m.ph*.8+i*1.7)*.8,
+    .05,.08,.05,0xcfc4ff,0,0,.8*(1-f),7,5);
+  }
+ }
+}
 /* pex i senis */
 function censerDown(e){
  /* killing the acolyte starves its clouds: they thin out fast */
@@ -1348,7 +1427,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -1439,6 +1518,10 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
  if((r.kind==='fight'||r.kind==='key')&&[25,40].includes(r.layout||0))
   for(const[sx,sz]of(r.layout===25?[[-3,-3.2],[3,3.2]]:[[-3.1,2.8],[3.1,-2.8]]))
    portals.push({x:sx,z:sz,ph:rnd()*6,cd:0});
+
+ if((r.kind==='fight'||r.kind==='key')&&[12,22].includes(r.layout||0))
+  for(const[sx,sz]of(r.layout===12?[[0,-1.1]]:[[-2.5,1.9],[2.5,1.9]]))
+   moonPools.push({x:sx,z:sz,ph:rnd()*6,soak:0});
  let n=['start','shrine','gift','shop','secret'].includes(r.kind)?0:
   2+((rnd()*3)|0)+Math.min(3,((level-1)/3)|0)+(ng?1:0);
  if(r.kind==='gift'&&level>=3&&rnd()<.55)enemies.push({x:2.4,z:-3.2,r:.55,hp:6,
@@ -1752,7 +1835,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -1835,7 +1918,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -2592,6 +2675,7 @@ function scene(){V=[];
  drawWells();
  drawRods();
  drawPortals();
+ drawMoonPools();
  drawAshFonts();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
@@ -4440,6 +4524,30 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    room=sv.room;enemies=sv.enemies;portals=sv.portals;orbs=sv.orbs;
    P.x=sv.x;P.z=sv.z;P.y=sv.y;P.vx=sv.vx;P.vz=sv.vz;invuln=sv.invuln;
    if(ps){pr.kind=ps.kind;pr.layout=ps.layout;pr.spawned=ps.spawned;pr.cleared=ps.cleared;pr.seen=ps.seen;pr.props=ps.props;pr.savedPickups=ps.savedPickups}
+  }
+
+  {const sv={room,enemies,moonPools,orbs,life,shield,x:P.x,z:P.z,y:P.y,face:P.face};
+   const mr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const ms=mr&&{kind:mr.kind,layout:mr.layout,spawned:mr.spawned,cleared:mr.cleared,seen:mr.seen,props:mr.props,savedPickups:mr.savedPickups};
+   if(mr){room=mr;mr.kind='fight';mr.layout=12;mr.spawned=false;mr.cleared=false;spawnRoom(mr)}
+   ok('moon-spawn-layout',!!mr&&moonPools.length===1);
+   moonPools=[{x:0,z:0,ph:0,soak:0}];enemies=[];orbs=[];
+   P.x=0;P.z=0;P.y=0;life=5;shield=0;
+   moonUpdate(1);
+   ok('moon-holds-clock',life>5.4&&life<5.7);
+   moonUpdate(MOON_SHIELD_TIME);
+   ok('moon-regrows-shield',shield===1);
+   P.face=Math.PI/2;
+   ok('moon-slash-crescent',moonSlash()&&orbs.length===1&&orbs[0].friendly&&orbs[0].vx>8);
+   P.x=3.8;P.z=4.5;
+   ok('moon-slash-needs-pool',moonSlash()===false);
+   const foe={x:.4,z:0,r:.5,hp:6,vx:5,vz:0,ph:0,cd:1,flash:0,tele:0};
+   enemies=[foe];moonUpdate(.2);
+   ok('moon-wading-slows-foe',foe.vx<5);
+   V=[];drawMoonPools();ok('moon-drawn',V.length>800);V=[];
+   room=sv.room;enemies=sv.enemies;moonPools=sv.moonPools;orbs=sv.orbs;
+   life=sv.life;shield=sv.shield;P.x=sv.x;P.z=sv.z;P.y=sv.y;P.face=sv.face;
+   if(ms){mr.kind=ms.kind;mr.layout=ms.layout;mr.spawned=ms.spawned;mr.cleared=ms.cleared;mr.seen=ms.seen;mr.props=ms.props;mr.savedPickups=ms.savedPickups}
   }
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
