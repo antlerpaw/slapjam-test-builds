@@ -2744,6 +2744,685 @@ function stanceSelftest(ok){
   save();
  }
 }
+/* ---------- WEATHER FRONTS: the room itself fights ----------
+   Every fight, key and boss room rolls a front from its grid
+   position, so the same room always storms the same way and a
+   route can be learned. Fronts breathe through CALM, RISING,
+   PEAK and FADING phases; the HUD card names the front, its
+   phase and the wind, and the 3D room shows it. STORM calls
+   telegraphed lightning that wounds saint and foes alike -
+   lure the pack into the ring, then jump or dash out. GALE
+   wind shoves the saint, the pack, arrows, boomerang and foe
+   orbs, and the wind veers as the phase turns. HAIL drops
+   telegraphed shards in volleys. POLLEN drifts healing motes:
+   stand in a mote ring to mend clock and heart while foes in
+   the pollen slow. ECLIPSE darkens the room: foes hurry,
+   but the blade hits harder and kills pay extra rose. Fronts
+   are shape-coded (bolt, gust chevrons, hail diamond, pollen
+   ring, eclipse disc) so phase and kind read without colour. */
+const WEATHER_ORDER=['storm','gale','hail','pollen','eclipse'];
+const WEATHER_DEFS={
+ storm:{name:'STORM',hex:0xffe14d,css:'#ffe14d',pitch:196,
+  blurb:'lightning rings wound everyone - jump clear',
+  counter:'lure foes into the ring, jump at the flash'},
+ gale:{name:'GALE',hex:0x7ee7ff,css:'#7ee7ff',pitch:587,
+  blurb:'wind shoves saint, pack and projectiles',
+  counter:'ride the gust, arrows bend with it'},
+ hail:{name:'HAIL',hex:0xdff4ff,css:'#dff4ff',pitch:1244,
+  blurb:'shard volleys fall on telegraphed diamonds',
+  counter:'keep moving, shards crack foes too'},
+ pollen:{name:'POLLEN',hex:0xffb7d5,css:'#ffb7d5',pitch:880,
+  blurb:'mote rings mend you and slow the pack',
+  counter:'hold the ring, fight from inside it'},
+ eclipse:{name:'ECLIPSE',hex:0xb388ff,css:'#b388ff',pitch:330,
+  blurb:'foes hurry, blade hits harder, kills pay rose',
+  counter:'trade fast, the dark pays the bold'}
+};
+const WEATHER_PHASES=[
+ {id:'calm',name:'CALM',time:5,intensity:.25},
+ {id:'rising',name:'RISING',time:6,intensity:.65},
+ {id:'peak',name:'PEAK',time:7,intensity:1},
+ {id:'fading',name:'FADING',time:6,intensity:.45}
+];
+SAVE.weather=SAVE.weather&&typeof SAVE.weather==='object'?
+ SAVE.weather:{};
+SAVE.weather.strikes=Math.max(0,+SAVE.weather.strikes||0);
+SAVE.weather.struckFoes=Math.max(0,+SAVE.weather.struckFoes||0);
+SAVE.weather.motes=Math.max(0,+SAVE.weather.motes||0);
+SAVE.weather.frontsSeen=SAVE.weather.frontsSeen&&
+ typeof SAVE.weather.frontsSeen==='object'?
+ SAVE.weather.frontsSeen:{};
+let weather=null;
+let weatherStrikes=[];
+let weatherMotes=[];
+let weatherBanner=null;
+let weatherFx=[];
+let weatherRunStrikes=0;
+
+function weatherDef(id){
+ return WEATHER_DEFS[id||(weather&&weather.id)]||
+  WEATHER_DEFS.storm;
+}
+function weatherForRoom(r){
+ if(!r||!['fight','key','boss'].includes(r.kind))return null;
+ const hash=Math.abs((r.gx*11+r.gy*17+level*5+
+  (r.layout||0)*3)|0);
+ const id=WEATHER_ORDER[hash%WEATHER_ORDER.length];
+ return{
+  id:id,room:r,phase:0,phaseT:WEATHER_PHASES[0].time,
+  age:0,windA:(hash%8)*Math.PI/4,windTurn:hash%2?1:-1,
+  strikeT:2.2,moteT:1.2,hinted:false
+ };
+}
+function weatherRoomSetup(r){
+ weather=weatherForRoom(r);
+ weatherStrikes=[];
+ weatherMotes=[];
+ weatherFx=[];
+ if(weather&&state==='play'&&r&&!r.weatherHinted){
+  r.weatherHinted=true;
+  const def=weatherDef();
+  if(toast&&toast.roomBanner){
+   weather.hintT=3.4;
+  }else{
+   toast={kind:'star',t:2.8,
+    label:def.name+' FRONT - '+def.counter};
+  }
+ }
+ if(weather){
+  SAVE.weather.frontsSeen[weather.id]=
+   (SAVE.weather.frontsSeen[weather.id]||0)+1;
+  save();
+ }
+}
+function weatherPhase(){
+ return weather?WEATHER_PHASES[weather.phase]:
+  WEATHER_PHASES[0];
+}
+function weatherIntensity(){
+ if(!weather)return 0;
+ const base=weatherPhase().intensity;
+ const levelBoost=1+Math.min(.35,(level-1)*.035);
+ return clamp(base*levelBoost,0,1.25);
+}
+function weatherWind(){
+ if(!weather||(weather.id!=='gale'&&weather.id!=='storm')){
+  return{x:0,z:0,power:0};
+ }
+ const power=(weather.id==='gale'?1.55:.8)*
+  weatherIntensity();
+ return{
+  x:Math.sin(weather.windA)*power,
+  z:Math.cos(weather.windA)*power,
+  power:power
+ };
+}
+function weatherWindName(){
+ if(!weather)return'';
+ const names=['N','NE','E','SE','S','SW','W','NW'];
+ const idx=((Math.round(weather.windA/(Math.PI/4))%8)+8)%8;
+ return names[idx];
+}
+function weatherSlashBonus(){
+ if(weather&&weather.id==='eclipse'){
+  return .5*weatherIntensity();
+ }
+ return 0;
+}
+function weatherEnemySpeedMul(e){
+ if(!weather)return 1;
+ if(weather.id==='eclipse'){
+  return 1+.22*weatherIntensity();
+ }
+ if(weather.id==='pollen'&&e){
+  for(const mote of weatherMotes){
+   if(Math.hypot(e.x-mote.x,e.z-mote.z)<mote.r){
+    return .68;
+   }
+  }
+ }
+ if(weather.id==='hail'&&weatherPhase().id==='peak'){
+  return .92;
+ }
+ return 1;
+}
+function weatherPlayerSpeedMul(){
+ if(!weather)return 1;
+ if(weather.id==='pollen'){
+  for(const mote of weatherMotes){
+   if(Math.hypot(P.x-mote.x,P.z-mote.z)<mote.r){
+    return 1.08;
+   }
+  }
+ }
+ return 1;
+}
+function weatherKillEssence(e){
+ if(weather&&weather.id==='eclipse'){
+  return Math.round((e&&e.elite?4:2)*weatherIntensity());
+ }
+ return 0;
+}
+function weatherShowBanner(text,css){
+ weatherBanner={text:text,css:css||'#ffffff',t:1.5};
+}
+function weatherRingFx(x,z,hex,maxR){
+ weatherFx.push({x:x,z:z,hex:hex,r:.3,maxR:maxR||2.4,t:.45});
+ if(weatherFx.length>12)weatherFx.shift();
+}
+function weatherQueueStrike(x,z,kind){
+ const def=weatherDef();
+ weatherStrikes.push({
+  x:clamp(x,-RX+.7,RX-.7),z:clamp(z,-RZ+.7,RZ-.7),
+  kind:kind,t:kind==='bolt'?.95:.7,
+  r:kind==='bolt'?1.35:.85,hex:def.hex
+ });
+ if(weatherStrikes.length>8)weatherStrikes.shift();
+ beep(kind==='bolt'?1568:1244,.07,'sine');
+}
+function weatherStrikeTarget(){
+ const foes=enemies.filter(e=>!e.dead&&
+  !(e.mimic&&!e.awake));
+ const roll=rnd();
+ if(foes.length&&roll<.55){
+  const e=foes[(rnd()*foes.length)|0];
+  return{x:e.x+(rnd()-.5)*1.4,z:e.z+(rnd()-.5)*1.4};
+ }
+ if(roll<.8){
+  return{x:P.x+(rnd()-.5)*2.2,z:P.z+(rnd()-.5)*2.2};
+ }
+ return{x:(rnd()*2-1)*3.4,z:(rnd()*2-1)*4.4};
+}
+function weatherResolveStrike(strike){
+ const def=weatherDef();
+ weatherRunStrikes++;
+ SAVE.weather.strikes++;
+ weatherRingFx(strike.x,strike.z,strike.hex,strike.r*1.9);
+ burst(strike.x,1.4,strike.z,strike.hex,
+  reducedFlashes?8:30,4.6);
+ beep(strike.kind==='bolt'?132:880,.24,
+  strike.kind==='bolt'?'sawtooth':'triangle');
+ shake=Math.max(shake,reducedFlashes?.05:
+  strike.kind==='bolt'?.22:.12);
+ let hitFoes=0;
+ for(const e of[...enemies]){
+  if(e.dead||(e.mimic&&!e.awake))continue;
+  const d=Math.hypot(e.x-strike.x,e.z-strike.z);
+  if(d<strike.r+(e.r||.5)){
+   hitFoes++;
+   const n=strike.kind==='bolt'?
+    (e.boss?1.6:3.2):(e.boss?.8:1.7);
+   damageEnemy(e,n,(e.x-strike.x)*3.2,
+    (e.z-strike.z)*3.2);
+   if(!e.dead&&strike.kind==='bolt'){
+    aetherApply(e,'volt',1,'weather-storm');
+   }
+   if(!e.dead&&strike.kind==='shard'){
+    aetherApply(e,'frost',1,'weather-hail');
+   }
+  }
+ }
+ if(hitFoes){
+  SAVE.weather.struckFoes+=hitFoes;
+  addScore(40*hitFoes);
+  if(hitFoes>=2){
+   weatherShowBanner(
+    (strike.kind==='bolt'?'LIGHTNING':'HAIL')+
+    ' x'+hitFoes,def.css);
+  }
+ }
+ save();
+ const pd=Math.hypot(P.x-strike.x,P.z-strike.z);
+ if(pd<strike.r&&P.y<.55){
+  hurt(1,strike.x,strike.z,
+   strike.kind==='bolt'?'STORM':'HAIL');
+ }
+}
+function weatherSpawnMote(){
+ const spots=[[-2.6,-3],[2.6,-3],[0,-.6],[-2.6,2.4],
+  [2.6,2.4],[0,3.6]];
+ const spot=spots[(rnd()*spots.length)|0];
+ weatherMotes.push({
+  x:spot[0]+(rnd()-.5)*.8,z:spot[1]+(rnd()-.5)*.8,
+  r:1.45,t:7,tick:0
+ });
+ if(weatherMotes.length>3)weatherMotes.shift();
+ burst(spot[0],1,spot[1],WEATHER_DEFS.pollen.hex,16,2.4);
+}
+function weatherAdvancePhase(){
+ if(!weather)return;
+ weather.phase=(weather.phase+1)%WEATHER_PHASES.length;
+ weather.phaseT=WEATHER_PHASES[weather.phase].time;
+ weather.windA+=weather.windTurn*Math.PI/4;
+ const def=weatherDef();
+ const phase=weatherPhase();
+ if(phase.id==='peak'){
+  weatherShowBanner(def.name+' PEAK',def.css);
+  toast={kind:'star',t:2,
+   label:def.name+' PEAK - '+def.blurb};
+  beep(def.pitch,.2,'triangle');
+ }else if(phase.id==='calm'){
+  weatherShowBanner(def.name+' CALMS',def.css);
+ }
+}
+function weatherUpdate(dt){
+ if(weatherBanner){
+  weatherBanner.t-=dt;
+  if(weatherBanner.t<=0)weatherBanner=null;
+ }
+ for(const fx of weatherFx){
+  fx.t-=dt;
+  fx.r=lerp(fx.r,fx.maxR,1-Math.pow(.001,dt));
+ }
+ weatherFx=weatherFx.filter(fx=>fx.t>0);
+ if(state!=='play'||!weather)return;
+ if(!room||weather.room!==room)return;
+ weather.age+=dt;
+ if(weather.hintT>0){
+  weather.hintT-=dt;
+  if(weather.hintT<=0&&!(toast&&toast.roomBanner)){
+   const def=weatherDef();
+   toast={kind:'star',t:2.8,
+    label:def.name+' FRONT - '+def.counter};
+  }
+ }
+ weather.phaseT-=dt;
+ if(weather.phaseT<=0)weatherAdvancePhase();
+ const intensity=weatherIntensity();
+ const wind=weatherWind();
+ if(wind.power>0){
+  const gust=1+.35*Math.sin(t*1.7);
+  if(P.y<1.4){
+   P.x=clamp(P.x+wind.x*gust*dt,-RX+.4,RX-.4);
+   P.z=clamp(P.z+wind.z*gust*dt,-RZ+.4,RZ-.4);
+  }
+  for(const e of enemies){
+   if(e.dead||e.boss)continue;
+   e.x=clamp(e.x+wind.x*gust*.55*dt,-RX+.6,RX-.6);
+   e.z=clamp(e.z+wind.z*gust*.55*dt,-RZ+.6,RZ-.6);
+  }
+  for(const pr of projs){
+   pr.vx+=wind.x*dt*2.2;
+   pr.vz+=wind.z*dt*2.2;
+  }
+  for(const orb of orbs){
+   orb.vx+=wind.x*dt*1.4;
+   orb.vz+=wind.z*dt*1.4;
+  }
+  if(Math.floor(t*6)%5===0){
+   burst(P.x-wind.x*2,1.1+P.y,P.z-wind.z*2,
+    weatherDef().hex,2,1.6);
+  }
+ }
+ if(weather.id==='storm'||weather.id==='hail'){
+  weather.strikeT-=dt*(0.55+intensity);
+  if(weather.strikeT<=0&&enemies.some(e=>!e.dead)){
+   weather.strikeT=weather.id==='storm'?
+    2.6-intensity*1.1:1.7-intensity*.6;
+   const target=weatherStrikeTarget();
+   weatherQueueStrike(target.x,target.z,
+    weather.id==='storm'?'bolt':'shard');
+   if(weatherPhase().id==='peak'&&rnd()<.55){
+    const second=weatherStrikeTarget();
+    weatherQueueStrike(second.x,second.z,
+     weather.id==='storm'?'bolt':'shard');
+   }
+  }
+ }
+ for(const strike of weatherStrikes){
+  strike.t-=dt;
+  if(strike.t<=0&&!strike.done){
+   strike.done=true;
+   weatherResolveStrike(strike);
+  }
+ }
+ weatherStrikes=weatherStrikes.filter(s=>!s.done);
+ if(weather.id==='pollen'){
+  weather.moteT-=dt;
+  if(weather.moteT<=0&&weatherMotes.length<3){
+   weather.moteT=3.4;
+   weatherSpawnMote();
+  }
+  for(const mote of weatherMotes){
+   mote.t-=dt;
+   mote.tick-=dt;
+   const inside=Math.hypot(P.x-mote.x,P.z-mote.z)<mote.r&&
+    P.y<.9;
+   if(inside&&mote.tick<=0){
+    mote.tick=.8;
+    life=Math.min(maxLife,life+.45*intensity+.2);
+    essence+=1;
+    SAVE.weather.motes++;
+    save();
+    burst(P.x,1.2+P.y,P.z,WEATHER_DEFS.pollen.hex,8,2);
+    beep(1046,.08,'sine');
+   }
+   if(inside&&P.hp<P.maxhp&&Math.floor(t*2)%4===0){
+    P.hp=Math.min(P.maxhp,P.hp+.25);
+   }
+  }
+  weatherMotes=weatherMotes.filter(m=>m.t>0);
+ }
+ if(weather.id==='eclipse'&&
+  Math.floor(t*4)%7===0&&enemies.length){
+  burst(P.x,1.6+P.y,P.z,WEATHER_DEFS.eclipse.hex,3,1.8);
+ }
+}
+function weatherOnKill(e){
+ const bonus=weatherKillEssence(e);
+ if(bonus)essence+=bonus;
+}
+function weatherResetRun(){
+ weather=null;
+ weatherStrikes=[];
+ weatherMotes=[];
+ weatherBanner=null;
+ weatherFx=[];
+ weatherRunStrikes=0;
+}
+function weatherDraw(){
+ if(state!=='play'||!weather)return;
+ const def=weatherDef();
+ const intensity=weatherIntensity();
+ for(const fx of weatherFx){
+  const alpha=clamp(fx.t/.45,0,1)*.8;
+  torus(fx.x,.14,fx.z,fx.r,.06,fx.hex,0,0,alpha,26,6);
+ }
+ for(const strike of weatherStrikes){
+  const warn=clamp(1-strike.t/(strike.kind==='bolt'?.95:.7),
+   0,1);
+  const pulse=.55+.45*Math.sin(t*14);
+  torus(strike.x,.1,strike.z,strike.r,.07,def.hex,
+   0,0,.45+.5*warn*pulse,24,6);
+  torus(strike.x,.16,strike.z,strike.r*warn,.045,
+   0xffffff,0,0,.7,20,6);
+  if(strike.kind==='bolt'){
+   box(strike.x,2.6,strike.z,.09,2.6,.09,def.hex,
+    0,.45,.35+.5*warn);
+   sph(strike.x,3.9,strike.z,.22,def.hex,1,.8);
+  }else{
+   cone(strike.x,2.7,strike.z,.3,.9,def.hex,
+    0,Math.PI,.75,8);
+   cone(strike.x,3.5,strike.z,.2,.6,0xffffff,
+    0,Math.PI,.6,8);
+  }
+ }
+ for(const mote of weatherMotes){
+  const pulse=.5+.5*Math.sin(t*3.1);
+  torus(mote.x,.1,mote.z,mote.r,.055,def.hex,
+   0,0,.5+.35*pulse,26,6);
+  torus(mote.x,.18,mote.z,mote.r*.68,.04,0xffffff,
+   0,0,.35+.3*pulse,22,6);
+  for(let i=0;i<7;i++){
+   const a=t*1.6+i*.898;
+   const mx=mote.x+Math.cos(a)*mote.r*.72;
+   const mz=mote.z+Math.sin(a)*mote.r*.72;
+   sph(mx,.55+Math.sin(t*3+i)*.22,mz,.09,def.hex,1,.9);
+  }
+  ell(mote.x,1.15+Math.sin(t*2.3)*.14,mote.z,
+   .22,.3,.22,def.hex,t,.4,.92,9,7);
+ }
+ const count=Math.floor(10+intensity*22);
+ for(let i=0;i<count;i++){
+  const fall=(t*(.7+(i%5)*.17)+i*1.61)%4.8;
+  const wx=((i*67)%88)/10-4.4+Math.sin(t*1.4+i)*.3;
+  const wy=4.8-fall;
+  const wz=((i*43)%110)/10-5.5;
+  if(weather.id==='storm'){
+   box(wx,wy,wz,.045,.5,.045,def.hex,0,.3,.75);
+  }else if(weather.id==='gale'){
+   const wind=weatherWind();
+   box(wx,wy*.55,wz,.42,.05,.08,def.hex,
+    Math.atan2(wind.x,wind.z),0,.8);
+  }else if(weather.id==='hail'){
+   cone(wx,wy,wz,.09,.3,def.hex,0,Math.PI,.9,7);
+  }else if(weather.id==='pollen'){
+   sph(wx,wy*.7,wz,.09,def.hex,1,.9);
+  }else{
+   box(wx,wy,wz,.13,.13,.05,def.hex,t*3+i,0,.9);
+  }
+ }
+ if(weather.id==='eclipse'){
+  const ex=0,ez=-4.6;
+  sph(ex,4.4,ez,.72,0x2a1638,1,.96);
+  torus(ex,4.4,ez,.92,.09,def.hex,0,0,.9,24,6);
+  for(let i=0;i<8;i++){
+   const a=t*.8+i*.785;
+   sph(ex+Math.cos(a)*1.25,4.4+Math.sin(a)*1.25,ez,
+    .09,def.hex,1,.9);
+  }
+ }
+}
+function weatherDrawIcon(id,cx,cy,s,css){
+ x.save();
+ x.translate(cx,cy);
+ x.scale(s,s);
+ x.fillStyle=css;
+ x.strokeStyle=css;
+ if(id==='storm'){
+  x.beginPath();
+  x.moveTo(6,-24);x.lineTo(-13,4);x.lineTo(-1,4);
+  x.lineTo(-7,24);x.lineTo(15,-6);x.lineTo(2,-6);
+  x.closePath();x.fill();
+ }else if(id==='gale'){
+  x.lineWidth=6;x.lineCap='round';
+  for(const yy of[-14,0,14]){
+   x.beginPath();
+   x.moveTo(-22,yy);
+   x.quadraticCurveTo(2,yy-8,16,yy);
+   x.stroke();
+   x.beginPath();
+   x.moveTo(8,yy-8);x.lineTo(20,yy);x.lineTo(8,yy+8);
+   x.stroke();
+  }
+ }else if(id==='hail'){
+  for(const p of[[-13,-10],[13,-13],[0,4],[-14,14],[14,13]]){
+   x.beginPath();
+   x.moveTo(p[0],p[1]-11);x.lineTo(p[0]+8,p[1]);
+   x.lineTo(p[0],p[1]+11);x.lineTo(p[0]-8,p[1]);
+   x.closePath();x.fill();
+  }
+ }else if(id==='pollen'){
+  x.lineWidth=5;
+  x.beginPath();x.arc(0,0,19,0,6.29);x.stroke();
+  for(let i=0;i<6;i++){
+   const a=i*Math.PI/3;
+   x.beginPath();
+   x.arc(Math.cos(a)*11,Math.sin(a)*11,4.5,0,6.29);
+   x.fill();
+  }
+  x.beginPath();x.arc(0,0,5,0,6.29);x.fill();
+ }else{
+  x.beginPath();x.arc(0,0,19,0,6.29);x.fill();
+  x.fillStyle='#241428';
+  x.beginPath();x.arc(4,-3,16,0,6.29);x.fill();
+  x.strokeStyle=css;x.lineWidth=3;
+  x.beginPath();x.arc(0,0,23,0,6.29);x.stroke();
+ }
+ x.restore();
+}
+function weatherHud(){
+ if(state!=='play'||paused||!weather)return;
+ const def=weatherDef();
+ const phase=weatherPhase();
+ x.save();
+ x.fillStyle='rgba(22,10,42,.74)';
+ x.beginPath();
+ x.roundRect(18,452,196,66,14);
+ x.fill();
+ x.strokeStyle=def.css;
+ x.lineWidth=2;
+ x.stroke();
+ weatherDrawIcon(weather.id,48,485,.78,def.css);
+ x.textAlign='left';
+ x.fillStyle='#ffffff';
+ x.font='900 18px system-ui,sans-serif';
+ x.fillText(def.name+' '+phase.name,76,480);
+ x.font='800 14px system-ui,sans-serif';
+ x.fillStyle=def.css;
+ const wind=weatherWind();
+ const detail=wind.power>0?
+  'WIND '+weatherWindName()+' '+wind.power.toFixed(1):
+  weather.id==='pollen'?
+   'MOTES '+weatherMotes.length+' · HOLD RING':
+   weather.id==='eclipse'?'BLADE + · ROSE +':
+   'JUMP THE RING';
+ x.fillText(detail,76,503);
+ x.restore();
+ if(weatherBanner){
+  const alpha=clamp(weatherBanner.t/.45,0,1);
+  x.save();
+  x.globalAlpha=alpha;
+  x.textAlign='center';
+  x.font='900 34px system-ui,sans-serif';
+  x.lineWidth=7;
+  x.strokeStyle='rgba(22,10,42,.9)';
+  x.strokeText(weatherBanner.text,360,428);
+  x.fillStyle=weatherBanner.css;
+  x.fillText(weatherBanner.text,360,428);
+  x.restore();
+ }
+}
+function weatherSelftest(ok){
+ const saved={
+  state:state,paused:paused,enemies:enemies,room:room,
+  essence:essence,life:life,score:score,toast:toast,
+  shake:shake,invuln:invuln,hitstop:hitstop,kills:kills,
+  pickups:pickups,projs:projs,orbs:orbs,level:level,
+  px:P.x,pz:P.z,py:P.y,php:P.hp,
+  weather:weather,strikes:weatherStrikes,
+  motes:weatherMotes,banner:weatherBanner,fx:weatherFx,
+  runStrikes:weatherRunStrikes,
+  saveWeather:JSON.parse(JSON.stringify(SAVE.weather))
+ };
+ const foe=(x,z,hp)=>({x:x,z:z,r:.5,hp:hp||40,maxhp:hp||40,
+  vx:0,vz:0,ph:0,cd:9,flash:0,tele:0});
+ try{
+  state='play';paused=false;level=3;
+  pickups=[];projs=[];orbs=[];
+  ok('weather-five-fronts',
+   WEATHER_ORDER.length===5&&
+   WEATHER_ORDER.every(id=>WEATHER_DEFS[id].counter.length>12));
+  ok('weather-phase-cycle',
+   WEATHER_PHASES.length===4&&
+   WEATHER_PHASES[2].intensity>WEATHER_PHASES[0].intensity);
+  const fight={kind:'fight',gx:1,gy:2,layout:3,cleared:false};
+  const rolled=weatherForRoom(fight);
+  ok('weather-deterministic-room',
+   !!rolled&&WEATHER_ORDER.includes(rolled.id)&&
+   weatherForRoom(fight).id===rolled.id&&
+   weatherForRoom({kind:'shop',gx:1,gy:2})===null&&
+   !!weatherForRoom({kind:'boss',gx:2,gy:0,layout:0}));
+  room=fight;
+  weatherRoomSetup(fight);
+  ok('weather-room-setup',weather&&weather.room===fight);
+  weather={id:'storm',room:fight,phase:2,phaseT:7,age:0,
+   windA:0,windTurn:1,strikeT:99,moteT:1,hinted:true};
+  weatherStrikes=[];weatherMotes=[];
+  ok('weather-peak-intensity',weatherIntensity()>0.9);
+  const a=foe(0,-2,40),b=foe(1,-2,40);
+  enemies=[a,b];P.x=3.4;P.z=3.8;P.y=0;P.hp=3;invuln=0;
+  weatherQueueStrike(0,-2,'bolt');
+  ok('weather-strike-telegraphed',
+   weatherStrikes.length===1&&weatherStrikes[0].t>0);
+  const aHp=a.hp;
+  weatherUpdate(1.1);
+  ok('weather-lightning-wounds-pack',
+   a.hp<aHp&&weatherStrikes.length===0);
+  ok('weather-lightning-volts',
+   !!aetherMark(a,'volt')||a.dead);
+  const c=foe(-3,-4,40);
+  enemies=[c];P.x=0;P.z=0;P.y=0;P.hp=3;invuln=0;
+  weatherQueueStrike(0,0,'bolt');
+  weatherUpdate(1.1);
+  ok('weather-lightning-wounds-saint',P.hp<3);
+  P.hp=3;invuln=0;P.y=1.2;
+  weatherQueueStrike(0,0,'bolt');
+  weatherUpdate(1.1);
+  ok('weather-jump-clears-ring',P.hp===3);
+  P.y=0;
+  weather={id:'gale',room:fight,phase:2,phaseT:7,age:0,
+   windA:Math.PI/2,windTurn:1,strikeT:99,moteT:1,hinted:true};
+  enemies=[];P.x=0;P.z=0;
+  projs=[{kind:'arrow',x:0,z:0,vx:0,vz:-10,t:0,life:1}];
+  orbs=[{x:0,z:-2,vx:0,vz:2,life:2}];
+  const wind=weatherWind();
+  weatherUpdate(.5);
+  ok('weather-gale-shoves-saint',wind.x>0&&P.x>0);
+  ok('weather-gale-bends-projectiles',
+   projs[0].vx>0&&orbs[0].vx>0);
+  ok('weather-wind-name',weatherWindName()==='E');
+  weatherAdvancePhase();
+  ok('weather-phase-advances',
+   weather.phase===3&&weather.windA>Math.PI/2);
+  weather={id:'hail',room:fight,phase:2,phaseT:7,age:0,
+   windA:0,windTurn:1,strikeT:99,moteT:1,hinted:true};
+  const h=foe(1,1,40);
+  enemies=[h];P.x=-3.4;P.z=3.8;P.hp=3;
+  weatherQueueStrike(1,1,'shard');
+  const hHp=h.hp;
+  weatherUpdate(.8);
+  ok('weather-hail-shard',h.hp<hHp);
+  weather={id:'pollen',room:fight,phase:1,phaseT:6,age:0,
+   windA:0,windTurn:1,strikeT:99,moteT:0,hinted:true};
+  weatherMotes=[];enemies=[foe(0,0,40)];
+  P.x=0;P.z=0;P.hp=2;life=5;
+  weatherSpawnMote();
+  weatherMotes[0].x=0;weatherMotes[0].z=0;
+  const lifeBefore=life;
+  weatherUpdate(.1);
+  ok('weather-pollen-mends',life>lifeBefore&&essence>=0);
+  ok('weather-pollen-slows-pack',
+   weatherEnemySpeedMul(enemies[0])<1);
+  ok('weather-pollen-speeds-saint',
+   weatherPlayerSpeedMul()>1);
+  weather={id:'eclipse',room:fight,phase:2,phaseT:7,age:0,
+   windA:0,windTurn:1,strikeT:99,moteT:1,hinted:true};
+  ok('weather-eclipse-trade',
+   weatherSlashBonus()>0&&
+   weatherEnemySpeedMul(foe(0,0))>1&&
+   weatherKillEssence(foe(0,0))>=1);
+  const essBefore=essence;
+  weatherOnKill(foe(0,0,1));
+  ok('weather-eclipse-kill-rose',essence>essBefore);
+  const labels=[];
+  const oldFill=x.fillText;
+  try{
+   x.fillText=function(text){labels.push(String(text))};
+   weatherHud();
+  }finally{
+   x.fillText=oldFill;
+  }
+  ok('weather-hud-readout',
+   labels.some(label=>label.includes('ECLIPSE')));
+  const oldV=V;
+  V=[];
+  try{
+   weatherDraw();
+   ok('weather-draw-builds-geometry',V.length>200);
+  }finally{
+   V=oldV;
+  }
+  ok('weather-save-shape',
+   SAVE.weather.strikes>=0&&
+   SAVE.weather.frontsSeen&&
+   typeof SAVE.weather.frontsSeen==='object');
+ }finally{
+  state=saved.state;paused=saved.paused;
+  enemies=saved.enemies;room=saved.room;
+  essence=saved.essence;life=saved.life;score=saved.score;
+  toast=saved.toast;shake=saved.shake;invuln=saved.invuln;
+  hitstop=saved.hitstop;kills=saved.kills;
+  pickups=saved.pickups;projs=saved.projs;orbs=saved.orbs;
+  level=saved.level;
+  P.x=saved.px;P.z=saved.pz;P.y=saved.py;P.hp=saved.php;
+  weather=saved.weather;weatherStrikes=saved.strikes;
+  weatherMotes=saved.motes;weatherBanner=saved.banner;
+  weatherFx=saved.fx;weatherRunStrikes=saved.runStrikes;
+  SAVE.weather=saved.saveWeather;
+  save();
+ }
+}
 /* ONE clean cluster: core 2x2 bottom-right, sword only accent.
    Tools appear only once unlocked, one small rail above the core.
    Locked tools are not drawn at all - no grey clutter. */
@@ -3450,7 +4129,7 @@ function bossExpansionSelftest(ok){
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
- setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);
+ setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
  pickups=r.savedPickups?r.savedPickups.slice():[];
  if(r.props.gate&&!r.props.chestTaken&&!pickups.some(pk=>pk.kind==='chest'))
@@ -3672,7 +4351,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -3764,7 +4443,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-  augKillReward();aetherOnDeath(e);stanceOnKill(e);
+  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -3885,7 +4564,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  const fx=Math.sin(P.face),fz=Math.cos(P.face);beep(heavy?760:980,.07);
  if(air)P.vy=Math.max(P.vy,2.4); /* air slash hover keeps the juggle alive */
  const range=(relics.includes('thorn')?2.6:2.1)+(heavy?.75:0)+(onBeat?.4:0)+(swordForm?.25:0)+augRank('reach')*.12+stanceRangeBonus();
- const dmg=1+up.slash+(life<=3?1:0)+(heavy?2:0)+(onBeat?1:0)+augSlashDamage(heavy)+stanceSlashBonus(heavy,air);
+ const dmg=1+up.slash+(life<=3?1:0)+(heavy?2:0)+(onBeat?1:0)+augSlashDamage(heavy)+stanceSlashBonus(heavy,air)+weatherSlashBonus();
  let hitAny=false;const killsBeforeWeapon=kills;
  for(const e of[...enemies]){const dx=e.x-P.x,dz=e.z-P.z,d=Math.hypot(dx,dz);
   if(d<range+e.r&&(heavy||(dx*fx+dz*fz)/(d||1)>0.15)){hitAny=true;
@@ -3949,7 +4628,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt;if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -3984,7 +4663,7 @@ function update(dt){t+=dt;
  if(keysDown.a)mx-=1;if(keysDown.d)mx+=1;if(keysDown.w)my-=1;if(keysDown.s)my+=1;
  const ml=Math.hypot(mx,my);if(ml>1){mx/=ml;my/=ml}
  const momentum=augRank('streak')&&combo>=8?1+Math.min(.24,augRank('streak')*.025+augSynergyRank('fervor-streak')*.02):1;
- const sp=(4.7+up.speed*.55+(relics.includes('paw')?.7:0)+(fxT.boots>0?1.5:0))*momentum*biome.pspd*(feverT>0?1.22:1)*(blocking?.42:1)*(hook&&hook.phase==='pull'?0:1)*stanceSpeedMul();
+ const sp=(4.7+up.speed*.55+(relics.includes('paw')?.7:0)+(fxT.boots>0?1.5:0))*momentum*biome.pspd*(feverT>0?1.22:1)*(blocking?.42:1)*(hook&&hook.phase==='pull'?0:1)*stanceSpeedMul()*weatherPlayerSpeedMul();
  P.vx=lerp(P.vx,mx*sp,1-Math.pow(.0001,dt));P.vz=lerp(P.vz,my*sp,1-Math.pow(.0001,dt));
  P.moving=clamp(Math.hypot(P.vx,P.vz)/sp,0,1.4);
  if(ml>.18&&!blocking&&!(hook&&hook.phase==='pull'))P.face=Math.atan2(mx,my);
@@ -4148,7 +4827,7 @@ function update(dt){t+=dt;
    if(sd>0&&sd<e.r+o.r+.15){e.x+=sx/sd*dt*1.6;e.z+=sz/sd*dt*1.6}}
   for(const ob of room.props.obstacles){const ox=e.x-ob.x,oz=e.z-ob.z,od=Math.hypot(ox,oz);
    if(od>0&&od<ob.r+e.r){e.x=ob.x+ox/od*(ob.r+e.r);e.z=ob.z+oz/od*(ob.r+e.r)}}
-  const spd=(e.wisp?1.45:e.brute?.62:1)*biome.es*(fxT.greed>0?1.3:1)*eliteSpeed(e)*(fxT.hourglass>0?.5:1)*aetherSlow(e);
+  const spd=(e.wisp?1.45:e.brute?.62:1)*biome.es*(fxT.greed>0?1.3:1)*eliteSpeed(e)*(fxT.hourglass>0?.5:1)*aetherSlow(e)*weatherEnemySpeedMul(e);
   e.x=clamp(e.x+e.vx*spd*dt,-RX+.6,RX-.6);e.z=clamp(e.z+e.vz*spd*dt,-RZ+.6,RZ-.6);
   const pd=Math.hypot(P.x-e.x,P.z-e.z);if(pd<e.r+.45){P.x=clamp(P.x+(P.x-e.x)/(pd||1)*dt*3.2,-RX+.4,RX-.4);P.z=clamp(P.z+(P.z-e.z)/(pd||1)*dt*3.2,-RZ+.4,RZ-.4)}
   if(pd<e.r+.42&&!(e.y>.3))hurt(1,e.x,e.z,e.boss?'BOSS':'FOE')}
@@ -4885,7 +5564,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
- aetherDraw();stanceDraw();
+ aetherDraw();stanceDraw();weatherDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -5388,7 +6067,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();waveHud();}
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();waveHud();}
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -6316,6 +6995,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   waveSelftest(ok);
   aetherSelftest(ok);
   stanceSelftest(ok);
+  weatherSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
