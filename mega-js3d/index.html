@@ -3609,6 +3609,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilChallengeInit',typeof debilChallengeInit==='function');
   ok('debil-debilCabinetInit',typeof debilCabinetInit==='function');
   ok('debil-debilSlotsInit',typeof debilSlotsInit==='function');
   ok('debil-debilTutorialInit',typeof debilTutorialInit==='function');
@@ -6494,6 +6495,144 @@ function debilCabinetPanel(store){
  document.body.appendChild(panel);
 }
 debilCabinetInit();
+
+
+/* ===== debil: challenge modes (Shift+C) =====
+   Self-imposed run contracts observed and graded live:
+   pacifist-ish, glass saint, speed saint, collector, minimalist.
+   Contracts never change sim rules; breaking one is recorded,
+   finishing a run under one earns a ledger note and toast. */
+const DEBIL_CHALLENGES=[
+ {id:'glass',name:'GLASS SAINT',
+  text:'Finish a run segment without taking damage.',
+  broken:(s)=>P.hp<s.hpAtStart,
+  progress:(s)=>'hp '+P.hp+'/'+s.hpAtStart},
+ {id:'speed',name:'SPEED SAINT',
+  text:'Reach floor 3 within 4 minutes of run start.',
+  broken:(s)=>Date.now()-s.startedAt>240000&&floorN<3,
+  done:()=>floorN>=3,
+  progress:(s)=>'floor '+floorN+' · '+
+   Math.round((Date.now()-s.startedAt)/1000)+'s'},
+ {id:'collector',name:'COLLECTOR',
+  text:'Hold 120 essence at once.',
+  broken:()=>false,done:()=>essence>=120,
+  progress:()=>'essence '+essence+'/120'},
+ {id:'combo-keeper',name:'COMBO KEEPER',
+  text:'Reach combo x25.',
+  broken:()=>false,done:()=>combo>=25,
+  progress:()=>'combo x'+combo+'/25'},
+ {id:'perfect-chain',name:'PERFECT CHAIN',
+  text:'Land 8 perfect weaves in one run.',
+  broken:()=>false,
+  done:(s)=>perfects-s.perfectsAtStart>=8,
+  progress:(s)=>'perfects '+(perfects-s.perfectsAtStart)+'/8'},
+ {id:'minimalist',name:'MINIMALIST',
+  text:'Reach floor 2 holding at most 20 essence.',
+  broken:()=>essence>20,done:()=>floorN>=2,
+  progress:()=>'essence '+essence+' · floor '+floorN},
+];
+function debilChallengesLoad(){
+ try{
+  const raw=localStorage.getItem('mega-debil-challenges');
+  if(raw)return JSON.parse(raw);
+ }catch(e){}
+ return{done:{},attempts:{}};
+}
+function debilChallengeInit(){
+ const store=debilChallengesLoad();
+ let active=null;
+ const save=()=>{
+  try{localStorage.setItem('mega-debil-challenges',
+   JSON.stringify(store))}catch(e){}
+ };
+ const el=document.createElement('div');
+ el.id='debilChallenge';
+ el.style.cssText=[
+  'position:fixed','left:50%','top:44px','transform:translateX(-50%)',
+  'z-index:94','background:rgba(10,9,8,.88)',
+  'border:1px solid #ff5d8f','color:#ece3d0',
+  'font-family:monospace','font-size:12px','letter-spacing:.06em',
+  'padding:5px 10px','pointer-events:none','display:none',
+  'text-align:center',
+ ].join(';');
+ document.body.appendChild(el);
+ const start=(challenge)=>{
+  active={
+   challenge:challenge,startedAt:Date.now(),
+   hpAtStart:P.hp,perfectsAtStart:perfects,
+  };
+  store.attempts[challenge.id]=
+   (store.attempts[challenge.id]||0)+1;
+  save();
+  debilToast('CHALLENGE · '+challenge.name);
+ };
+ const finish=(ok)=>{
+  debilToast((ok?'CHALLENGE DONE · ':'CHALLENGE BROKEN · ')+
+   active.challenge.name);
+  if(ok){
+   store.done[active.challenge.id]=new Date().toISOString();
+   save();
+  }
+  active=null;el.style.display='none';
+ };
+ setInterval(()=>{
+  if(!active)return;
+  if(state!=='play'){
+   if(active.challenge.id==='glass')finish(true);
+   else{active=null;el.style.display='none'}
+   return;
+  }
+  const c=active.challenge;
+  if(c.done&&c.done(active)){finish(true);return}
+  if(c.broken&&c.broken(active)){finish(false);return}
+  el.textContent='CHALLENGE '+c.name+' · '+c.progress(active);
+  el.style.display='block';
+ },400);
+ addEventListener('keydown',e=>{
+  if(e.shiftKey&&e.key.toLowerCase()==='c'){
+   e.preventDefault();
+   debilChallengePanel(store,start);
+  }
+ });
+ window.__DEBIL_CHALLENGES__={
+  get active(){return active?active.challenge.id:null},
+  get done(){return Object.keys(store.done).length},
+ };
+}
+function debilChallengePanel(store,start){
+ let panel=document.getElementById('debilChallenges');
+ if(panel){panel.remove();return}
+ panel=document.createElement('div');
+ panel.id='debilChallenges';
+ panel.style.cssText=[
+  'position:fixed','inset:9% 7%','z-index:124','overflow:auto',
+  'background:rgba(10,9,8,.97)','border:2px solid #ff5d8f',
+  'color:#ece3d0','font-family:monospace','padding:18px 20px',
+ ].join(';');
+ const title=document.createElement('div');
+ title.textContent='CHALLENGE MODES · SHIFT+C closes';
+ title.style.cssText='font-size:15px;letter-spacing:.14em;color:#ff5d8f;margin-bottom:12px';
+ panel.appendChild(title);
+ DEBIL_CHALLENGES.forEach(c=>{
+  const row=document.createElement('button');
+  row.type='button';
+  const done=!!store.done[c.id];
+  const attempts=store.attempts[c.id]||0;
+  row.textContent=(done?'✓ ':'· ')+c.name+' — '+c.text+
+   ' (attempts '+attempts+')';
+  row.style.cssText=[
+   'display:block','width:100%','text-align:left','margin:7px 0',
+   'padding:11px 13px','line-height:1.6','font-size:13px',
+   'background:'+(done?'rgba(255,93,143,.14)':'rgba(236,227,208,.06)'),
+   'border:1px solid rgba(236,227,208,.45)','color:#ece3d0',
+   'font-family:monospace','cursor:pointer',
+  ].join(';');
+  row.onclick=()=>{panel.remove();start(c)};
+  panel.appendChild(row);
+ });
+ document.body.appendChild(panel);
+}
+debilChallengeInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
