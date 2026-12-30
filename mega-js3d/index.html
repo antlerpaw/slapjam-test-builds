@@ -3609,6 +3609,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilPwaInit',typeof debilPwaInit==='function');
   ok('debil-debilProfilerInit',typeof debilProfilerInit==='function');
   ok('debil-debilBoardInit',typeof debilBoardInit==='function');
   ok('debil-debilFoesInit',typeof debilFoesInit==='function');
@@ -6919,6 +6920,33 @@ function debilProfilerPanel(statsFn){
  document.body.appendChild(panel);
 }
 debilProfilerInit();
+
+
+/* ===== debil: PWA registration =====
+   Registers the offline service worker and links the manifest
+   when served over http(s). file:// and itch embeds skip
+   silently — the game must never depend on this layer. */
+function debilPwaInit(){
+ try{
+  const link=document.createElement('link');
+  link.rel='manifest';
+  link.href='manifest.webmanifest';
+  document.head.appendChild(link);
+ }catch(e){}
+ if(!('serviceWorker' in navigator))return;
+ if(location.protocol!=='https:'&&location.hostname!=='localhost')
+  return;
+ addEventListener('load',()=>{
+  navigator.serviceWorker.register('sw.js')
+   .then(reg=>{
+    window.__DEBIL_PWA__={scope:reg.scope,offline:true};
+   })
+   .catch(()=>{
+    window.__DEBIL_PWA__={offline:false};
+   });
+ });
+}
+debilPwaInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
