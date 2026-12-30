@@ -28196,6 +28196,10 @@ function falconSelftest(ok){
    lone.dead&&SAVE.falcon.quarry===1&&
    falcon.state==='circle');
   ok('falcon-bind-banks',comboT>=comboBefore);
+  /* the killing stoop cleared the room, so the
+     fixture room must be uncleared again before
+     the next setup or falcon stays null */
+  r.cleared=false;
   /* golden talons strike wider */
   falconRoomSetup(r);room=r;combo=0;
   const edgeFoe={x:1.35,z:0,r:.4,hp:40,maxhp:40,
