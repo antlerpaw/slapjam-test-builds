@@ -2451,8 +2451,8 @@ function update(dt){t+=dt;
    e.vx=lerp(e.vx,ux*(d>3.6?1.2:-.8),dt*2);e.vz=lerp(e.vz,uz*(d>3.6?1.2:-.8),dt*2);
    if(e.cd<0&&d<6){e.cd=2.1;orbs.push({x:e.x,z:e.z,vx:ux*3.6,vz:uz*3.6,life:3});beep(500,.08)}}
   else if(e.charger){e.tele-=dt;
-   if(e.tele>0){e.vx*=.9;e.vz*=.9;if(e.tele<=dt){e.vx=ux*8.5;e.vz=uz*8.5}}
-   else if(d<3.4&&Math.hypot(e.vx,e.vz)<2&&rnd()<dt*.9)e.tele=.45;
+   if(e.tele>0){e.vx*=.9;e.vz*=.9;if(e.tele<=dt){e.vx=(e.teleX??ux)*8.5;e.vz=(e.teleZ??uz)*8.5}}
+   else if(d<3.4&&Math.hypot(e.vx,e.vz)<2&&rnd()<dt*.9){e.tele=.45;e.teleX=ux;e.teleZ=uz}
    else{e.vx=lerp(e.vx,ux*1.7,dt*2);e.vz=lerp(e.vz,uz*1.7,dt*2)}}
   else{e.vx=lerp(e.vx,ux*1.9,dt*2.4);e.vz=lerp(e.vz,uz*1.9,dt*2.4)}
   packTactics(e,dt);
@@ -2725,7 +2725,14 @@ function guardian(e){if(e.variant){drawNewBoss(e);return}if(e.support){drawSuppo
  if(e.maxhp==null)e.maxhp=e.hp;const pips=typeof hpPips==='function'?hpPips(e.hp,e.maxhp):0;
  for(let i=0;i<pips;i++)ell(e.x-(pips-1)*.14+i*.28,2.12*gs+bob,e.z,
    .09,.07,.06,e.hp<=2?0xff3344:0xffd166,face,0,1,8,6);
- if(e.tele>0)torus(e.x,.07,e.z,.68,.05,0xff3344,t*4,0,.65,18,6)}
+ if(e.tele>0){torus(e.x,.07,e.z,.68,.05,0xff3344,t*4,0,.65,18,6);
+  const tx=e.teleX||0,tz=e.teleZ||1,ry=Math.atan2(tx,tz),al=.3+.55*(1-e.tele/.45);
+  for(let i=1;i<=7;i++)box(e.x+tx*i*.55,.05,e.z+tz*i*.55,.74,.05,.5,0xff2233,ry,0,al*(1-i*.07));
+  box(e.x+tx*4.1,.07,e.z+tz*4.1,1.15,.06,.22,0xff3344,ry+.78,0,.95);
+  box(e.x+tx*4.1,.07,e.z+tz*4.1,1.15,.06,.22,0xff3344,ry-.78,0,.95);
+  box(e.x,2.05+bob,e.z,.16,.62,.16,0xff3344,0,0,.95);box(e.x,1.62+bob,e.z,.16,.16,.16,0xff3344,0,0,.95)} /* arena telegraph: locked lane + ! */
+ if((e.shooter||e.orbiter)&&e.cd>0&&e.cd<.38){const ry=Math.atan2(P.x-e.x,P.z-e.z),ux2=Math.sin(ry),uz2=Math.cos(ry);
+  for(let i=1;i<=5;i++)box(e.x+ux2*i*.6,.06,e.z+uz2*i*.6,.2,.05,.34,0xff8833,ry,0,.35+.5*(1-e.cd/.38))} /* aim telegraph */}
 
 function mochi(){const fb=Math.abs(Math.sin(t*9))*.07;
  const face=fam.face,fx=Math.sin(face),fz=Math.cos(face),
@@ -2960,9 +2967,12 @@ function scene(){V=[];
   for(const ox of[-.3,0,.3])for(const oz of[-.3,0,.3])
    cone(sp.x+ox,.34+Math.sin(t*3+sp.ph)*.04,sp.z+oz,.13,.62,0xd9d2ff,0,0,1,5)}
  if(boss&&boss.variant&&boss.warning)drawBossWarning(boss.warning,boss.color);
- if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
+ if(boss&&boss.slamT>0){for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
+  const sa=.45+.5*(1-boss.slamT/.85);
+  box(boss.slamX,.07,boss.slamZ,3.1,.05,.34,0xff2233,.78,0,sa);
+  box(boss.slamX,.07,boss.slamZ,3.1,.05,.34,0xff2233,-.78,0,sa)} /* slam X telegraph */
  if(room.cleared&&state==='play'){const dirs2=[[0,-1],[0,1],[-1,0],[1,0]];
   const tgt=dirs2.map(d=>({d,n:doorTo(room,d[0],d[1])}))
    .find(o=>o.n&&(!o.n.seen||(o.n.kind==='boss'&&keys>=2)));
@@ -4803,6 +4813,9 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    ok('low-hp-vignette-hud',hud.toString().includes("dangerVignette(state==='play',P.hp,life,t,REDUCED_MOTION)"))}
   ok('debil-lowtime-tick',lowTimeTick(3.01,2.99)&&lowTimeTick(1.01,.99)&&!lowTimeTick(5.01,4.99)&&!lowTimeTick(2.5,2.4));
   ok('debil-hp-pips',hpPips(5,5)===0&&hpPips(2,5)===2&&hpPips(20,30)===8&&guardian.toString().includes('hpPips(e.hp'));
+  ok('charger-lane-telegraph',guardian.toString().includes('arena telegraph')&&update.toString().includes('e.teleX=ux')&&update.toString().includes('(e.teleX??ux)*8.5'));
+  ok('aim-telegraph',guardian.toString().includes('aim telegraph'));
+  ok('slam-x-telegraph',scene.toString().includes('slam X telegraph'));
   {const oldBoss=boss,oldEnemies=enemies,oldFillText=x.fillText,oldRoundRect=x.roundRect,labels=[],bars=[];
    try{x.fillText=function(...a){labels.push(a);return oldFillText.apply(this,a)};
     x.roundRect=function(...a){bars.push(a);return oldRoundRect.apply(this,a)};
