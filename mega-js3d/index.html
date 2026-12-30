@@ -4270,6 +4270,9 @@ function bossHpPct(hp,maxhp){return Math.max(0,Math.min(100,Math.round(100*hp/Ma
 /* expiring buffs read urgent: count disc turns red in the
    last two seconds so expiry is not a surprise (debil) */
 function statusUrgent(n){return n!=null&&n<=2}
+/* current-room marker breathes so 'you are here' survives
+   a glance at phone size (debil) */
+function mapHereAlpha(time){return .55+.35*Math.sin(time*5)}
 const HUD_FONT='"Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
 function hudFont(w,size,spacing){x.font=w+' '+size+'px '+HUD_FONT;
  try{x.letterSpacing=(spacing||0)+'px'}catch(e){}}
@@ -4678,8 +4681,8 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
   const rx=mx0+r.gx*mw,ry=my0+r.gy*mw;
   x.fillStyle=r===room?'#ffd166':r.kind==='secret'?'rgba(255,209,102,.85)':!r.seen?'rgba(255,255,255,.16)':r.cleared?'rgba(255,255,255,.34)':'rgba(255,93,143,.75)';
   x.beginPath();x.roundRect(rx+1.5,ry+1.5,mw-3,mw-3,6);x.fill();
-  if(r===room){x.strokeStyle='#fff';x.lineWidth=2;
-   x.beginPath();x.roundRect(rx+.5,ry+.5,mw-1,mw-1,7);x.stroke()}
+  if(r===room){x.strokeStyle='rgba(255,255,255,'+mapHereAlpha(t)+')';x.lineWidth=2.6;
+   x.beginPath();x.roundRect(rx-.5,ry-.5,mw+1,mw+1,8);x.stroke()}
   if(r.kind==='boss'&&r.seen)skullIcon(rx+mw/2,ry+mw/2,.44,'#fff');
   else if(r.kind==='key'&&r.seen&&!r.cleared)keyIcon(rx+mw/2,ry+mw/2,.4,'#241428');
   else if(r.kind==='gift'&&r.seen&&!r.cleared)giftIcon(rx+mw/2,ry+mw/2,.4);
@@ -5146,6 +5149,8 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('boss-hp-pct-wired',hud.toString().includes('bossHpPct(boss.hp,boss.maxhp)'));
   ok('status-urgent',statusUrgent(2)&&statusUrgent(1)&&!statusUrgent(3)&&!statusUrgent(null));
   ok('status-urgent-wired',hud.toString().includes('statusUrgent(n)'));
+  ok('map-here-pulse',mapHereAlpha(0)===.55&&mapHereAlpha(Math.PI/10)>.89);
+  ok('map-here-wired',hud.toString().includes('mapHereAlpha(t)'));
   {const svT2={toast,toastQ,toastSeen,life,state};
    toastHist.clear();life=9;state='play';toastQ=[];toastSeen=null;
    toast={kind:'rose',t:2,label:'CULL CHECK ROSE'};toastTick(.01);
