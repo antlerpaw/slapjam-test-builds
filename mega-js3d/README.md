@@ -34,8 +34,6 @@ debil, all documented in `docs/DEBIL-SYSTEMS.md`:
 - `tools/audit-accessibility.mjs` — accessibility surface audit.
 - `tools/stats.mjs` — author commits/lines for the repo.
 - `tools/changelog.mjs` — devlog grouped by author and theme.
-- `editor.html` — room layout editor with reachability checks.
-- `analytics.html` — ledger/save export analytics, local only.
 
 ## Docs
 

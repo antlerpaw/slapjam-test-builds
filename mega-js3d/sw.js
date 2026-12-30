@@ -6,8 +6,6 @@ const CACHE = 'die-again-saint-v1';
 const ASSETS = [
   './',
   './index.html',
-  './editor.html',
-  './analytics.html',
   './manifest.webmanifest',
 ];
 
