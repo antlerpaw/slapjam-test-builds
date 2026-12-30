@@ -726,7 +726,7 @@ function timerIcon(value,maximum){
  x.fill()
 }
 function timerPulse(value,time){return value<=2?28+Math.sin(time*10)*2.5:28}
-function comboDuration(){return 2.2+up.combo*.5}
+function comboDuration(){return 2.2+up.combo*.5+stanceComboBonus()}
 function comboHudY(isBoss,fever){return isBoss?176:fever>0?154:126} /* combo pill never sits on fever/boss bars */
 function heroOccluded(z){return z>3.05} /* south wall + camera hide the hero past here */
 const REDUCED_MOTION=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -2058,6 +2058,692 @@ function aetherSelftest(ok){
   save();
  }
 }
+/* ---------- SAINT STANCES: four ways to hold the blade ----------
+   One stance is always active and bends the core verbs, not a side
+   menu: ROSE feeds essence and pulls pickups in on the heavy,
+   THORN trades footspeed for slash damage, bleed and thorn
+   reflect, MOON shortens dash recovery, lengthens dash i-frames
+   and phase-steps through the heavy target, SUN runs faster,
+   jumps higher, holds combo longer and shockwaves on the heavy.
+   Hits, kills and parries build FLOW; switching stance (U key,
+   Shift+U back, or the stance button) with FLOW banked unleashes
+   that stance's entry nova, and the first seconds in a fresh
+   stance are its GIFT window with doubled passive. Kills in a
+   stance earn its mastery, which deepens the passive for good.
+   Stance is shape-coded in 3D and on the HUD (rose bloom, thorn
+   spike, moon crescent, sun disc) so it reads without colour. */
+const STANCE_ORDER=['rose','thorn','moon','sun'];
+const STANCE_DEFS={
+ rose:{name:'ROSE',hex:0xff5d8f,css:'#ff5d8f',dark:'#7a1e3e',pitch:880,
+  blurb:'kills pay +1 rose, heavy pulls pickups to you',
+  nova:'PETAL BURST - petals stun and mark the pack'},
+ thorn:{name:'THORN',hex:0x7dff6a,css:'#7dff6a',dark:'#1e5c14',pitch:330,
+  blurb:'slash +1 damage, heavy bleeds, thorns reflect',
+  nova:'THORN RING - spikes wound everything close'},
+ moon:{name:'MOON',hex:0x9be7ff,css:'#9be7ff',dark:'#14586e',pitch:1244,
+  blurb:'dash recharges fast, longer i-frames, heavy phases',
+  nova:'MOON VEIL - time slows, foes stagger'},
+ sun:{name:'SUN',hex:0xffd166,css:'#ffd166',dark:'#7a5c00',pitch:1568,
+  blurb:'run faster, jump higher, combo lasts longer',
+  nova:'SUN FLARE - blind flash stuns the pack'}
+};
+const STANCE_BTN={x:624,y:690,r:46};
+const STANCE_NOVA_COST=25;
+const STANCE_GIFT_TIME=3;
+SAVE.stance=SAVE.stance&&typeof SAVE.stance==='object'?SAVE.stance:{};
+SAVE.stance.mastery=Object.assign(
+ {rose:0,thorn:0,moon:0,sun:0},SAVE.stance.mastery||{});
+for(const id of STANCE_ORDER){
+ const v=+SAVE.stance.mastery[id];
+ SAVE.stance.mastery[id]=Number.isFinite(v)&&v>0?Math.min(400,v):0;
+}
+SAVE.stance.switches=Math.max(0,+SAVE.stance.switches||0);
+SAVE.stance.novas=Math.max(0,+SAVE.stance.novas||0);
+SAVE.stance.bestFlow=Math.max(0,+SAVE.stance.bestFlow||0);
+let stanceCurrent=STANCE_ORDER.includes(SAVE.stance.last)?
+ SAVE.stance.last:'rose';
+let stanceFlow=0;
+let stanceGiftT=0;
+let stanceSwitchCd=0;
+let stanceBanner=null;
+let stanceFx=[];
+let stanceBleeds=[];
+let stancePhaseCd=0;
+let stanceMagnetCd=0;
+let stanceShockCd=0;
+let stanceRunSwitches=0;
+let stanceHintShown=!!SAVE.stance.seenHint;
+
+function stanceDef(id){
+ return STANCE_DEFS[id||stanceCurrent]||STANCE_DEFS.rose;
+}
+function stanceMasteryRank(id){
+ const xp=SAVE.stance.mastery[id||stanceCurrent]||0;
+ return Math.min(5,Math.floor(xp/40));
+}
+function stanceGiftMul(){
+ return stanceGiftT>0?2:1;
+}
+function stancePotency(id){
+ return 1+stanceMasteryRank(id)*.1;
+}
+function stanceGainMastery(id,n){
+ const before=stanceMasteryRank(id);
+ SAVE.stance.mastery[id]=Math.min(400,
+  (SAVE.stance.mastery[id]||0)+n);
+ const after=stanceMasteryRank(id);
+ if(after>before){
+  toast={kind:'star',t:2.2,
+   label:stanceDef(id).name+' STANCE MASTERY '+after};
+  beep(1318,.16,'triangle');
+ }
+ save();
+ return after;
+}
+function stanceFlowGain(n,why){
+ const before=stanceFlow;
+ stanceFlow=clamp(stanceFlow+n,0,100);
+ if(stanceFlow>SAVE.stance.bestFlow){
+  SAVE.stance.bestFlow=Math.floor(stanceFlow);
+ }
+ if(before<STANCE_NOVA_COST&&stanceFlow>=STANCE_NOVA_COST){
+  beep(1568,.12,'triangle');
+  if(!stanceHintShown){
+   stanceHintShown=true;
+   SAVE.stance.seenHint=true;
+   save();
+   toast={kind:'star',t:3,
+    label:'FLOW FULL - press U to switch stance with a nova'};
+  }else if(why){
+   toast={kind:'star',t:1.3,label:'FLOW READY - U switches with nova'};
+  }
+ }
+ return stanceFlow;
+}
+function stanceShowBanner(text,css){
+ stanceBanner={text:text,css:css||'#ffffff',t:1.6};
+}
+function stanceRingFx(x,z,hex,maxR){
+ stanceFx.push({x:x,z:z,hex:hex,r:.3,maxR:maxR||2.6,t:.5});
+ if(stanceFx.length>12)stanceFx.shift();
+}
+function stanceNearby(radius,includeBoss){
+ const out=[];
+ for(const e of enemies){
+  if(e.dead)continue;
+  if(e.boss&&!includeBoss)continue;
+  if(e.mimic&&!e.awake)continue;
+  const d=Math.hypot(e.x-P.x,e.z-P.z);
+  if(d<=radius+(e.r||.5))out.push({e:e,d:d});
+ }
+ out.sort((a,b)=>a.d-b.d);
+ return out.map(entry=>entry.e);
+}
+function stanceSlashBonus(heavy,air){
+ if(stanceCurrent==='thorn'){
+  return (heavy?1:.5)*stanceGiftMul()*stancePotency('thorn');
+ }
+ if(stanceCurrent==='sun'&&air){
+  return .5*stanceGiftMul();
+ }
+ if(stanceCurrent==='moon'&&air){
+  return .5;
+ }
+ return 0;
+}
+function stanceRangeBonus(){
+ if(stanceCurrent==='thorn')return .25*stanceGiftMul();
+ if(stanceCurrent==='rose')return .15;
+ return 0;
+}
+function stanceSlashCdMul(){
+ if(stanceCurrent==='moon')return .88;
+ if(stanceCurrent==='thorn')return 1.08;
+ if(stanceCurrent==='sun')return .94;
+ return 1;
+}
+function stanceSpeedMul(){
+ if(stanceCurrent==='sun')return 1.12*stancePotency('sun');
+ if(stanceCurrent==='thorn')return .94;
+ if(stanceCurrent==='moon')return 1.04;
+ return 1;
+}
+function stanceDashCdMul(){
+ if(stanceCurrent==='moon'){
+  return clamp(.72-(stanceGiftT>0?.12:0),.5,1);
+ }
+ if(stanceCurrent==='sun')return .9;
+ if(stanceCurrent==='thorn')return 1.1;
+ return 1;
+}
+function stanceDashPower(){
+ if(stanceCurrent==='moon')return 1.18;
+ if(stanceCurrent==='sun')return 1.1;
+ if(stanceCurrent==='thorn')return .92;
+ return 1;
+}
+function stanceDashInvuln(){
+ if(stanceCurrent==='moon')return .18*stanceGiftMul();
+ if(stanceCurrent==='rose')return .05;
+ return 0;
+}
+function stanceJumpMul(){
+ if(stanceCurrent==='sun')return 1.16;
+ if(stanceCurrent==='moon')return 1.08;
+ return 1;
+}
+function stanceComboBonus(){
+ if(stanceCurrent==='sun')return .7*stanceGiftMul();
+ if(stanceCurrent==='rose')return .3;
+ return 0;
+}
+function stanceKillEssence(e){
+ if(stanceCurrent!=='rose')return 0;
+ return Math.round((e&&e.elite?3:1)*stanceGiftMul());
+}
+function stanceDamageTaken(n){
+ if(stanceCurrent==='thorn'&&stanceGiftT>0){
+  return Math.max(0,n-.5);
+ }
+ return n;
+}
+function stanceOnHurt(n,sx,sz){
+ if(stanceCurrent!=='thorn')return;
+ const targets=stanceNearby(2.1,false);
+ for(const e of targets){
+  damageEnemy(e,.8*stancePotency('thorn'),
+   (e.x-P.x)*2.4,(e.z-P.z)*2.4);
+ }
+ if(targets.length){
+  burst(P.x,1,P.z,STANCE_DEFS.thorn.hex,
+   reducedFlashes?6:18,3.4);
+  stanceRingFx(P.x,P.z,STANCE_DEFS.thorn.hex,2.1);
+  toast={kind:'star',t:1.2,label:'THORNS ANSWER'};
+ }
+}
+function stanceOnHit(e,heavy,air){
+ stanceFlowGain(heavy?5:3,'hit');
+ if(!e||e.dead)return;
+ if(stanceCurrent==='thorn'&&heavy){
+  stanceBleeds.push({e:e,t:3,tick:.6,
+   n:.55*stancePotency('thorn')});
+  if(stanceBleeds.length>10)stanceBleeds.shift();
+  burst(e.x,1.1,e.z,STANCE_DEFS.thorn.hex,10,2.6);
+ }
+ if(stanceCurrent==='rose'&&heavy&&stanceMagnetCd<=0){
+  stanceMagnetCd=1.2;
+  let pulled=0;
+  for(const pk of pickups){
+   if(pk.got||pk.kind==='shopitem'||pk.kind==='chest')continue;
+   const d=Math.hypot(pk.x-P.x,pk.z-P.z);
+   if(d<5.5){
+    pk.x=lerp(pk.x,P.x,.55);
+    pk.z=lerp(pk.z,P.z,.55);
+    pulled++;
+   }
+  }
+  if(pulled){
+   burst(P.x,1.3+P.y,P.z,STANCE_DEFS.rose.hex,16,3);
+   toast={kind:'rose',t:1.2,
+    label:'PETALS GATHER - '+pulled+' pulled in'};
+  }
+ }
+ if(stanceCurrent==='moon'&&heavy&&stancePhaseCd<=0&&!e.boss){
+  stancePhaseCd=1.4;
+  const dx=e.x-P.x,dz=e.z-P.z;
+  const d=Math.hypot(dx,dz)||1;
+  const tx=clamp(e.x+dx/d*1.15,-RX+.5,RX-.5);
+  const tz=clamp(e.z+dz/d*1.15,-RZ+.5,RZ-.5);
+  burst(P.x,1+P.y,P.z,STANCE_DEFS.moon.hex,18,3);
+  P.x=tx;P.z=tz;
+  P.face=Math.atan2(e.x-P.x,e.z-P.z);
+  invuln=Math.max(invuln,.45);
+  burst(P.x,1+P.y,P.z,0xffffff,14,2.6);
+  beep(1244,.14,'sine');
+  stanceShowBanner('PHASE STEP',STANCE_DEFS.moon.css);
+ }
+ if(stanceCurrent==='sun'&&heavy&&stanceShockCd<=0){
+  stanceShockCd=1.1;
+  for(const other of stanceNearby(2.5,true)){
+   if(other===e)continue;
+   const dx=other.x-P.x,dz=other.z-P.z;
+   const d=Math.hypot(dx,dz)||1;
+   damageEnemy(other,1.1*stancePotency('sun'),
+    dx/d*4.6,dz/d*4.6);
+   if(!other.boss)other.stun=Math.max(other.stun||0,.35);
+  }
+  stanceRingFx(P.x,P.z,STANCE_DEFS.sun.hex,2.6);
+  burst(P.x,1.2+P.y,P.z,STANCE_DEFS.sun.hex,
+   reducedFlashes?8:26,4.2);
+  shake=Math.max(shake,reducedFlashes?.06:.16);
+ }
+}
+function stanceOnKill(e){
+ stanceFlowGain(e&&e.boss?40:e&&e.elite?22:9,'kill');
+ stanceGainMastery(stanceCurrent,e&&e.elite?6:2);
+ const bonus=stanceKillEssence(e);
+ if(bonus)essence+=bonus;
+}
+function stanceOnParry(){
+ stanceFlowGain(16,'parry');
+ if(stanceCurrent==='moon'){
+  slowT=Math.max(slowT,.7);
+  stanceShowBanner('MOON PARRY',STANCE_DEFS.moon.css);
+ }
+}
+function stanceOnDash(){
+ stanceFlowGain(stanceCurrent==='moon'?6:3,'dash');
+ if(stanceCurrent==='sun'&&stanceGiftT>0){
+  combo+=1;
+  comboT=comboDuration();
+ }
+}
+function stanceNova(id){
+ const def=stanceDef(id);
+ const power=stancePotency(id);
+ SAVE.stance.novas++;
+ save();
+ stanceRingFx(P.x,P.z,def.hex,3.1);
+ burst(P.x,1.3+P.y,P.z,def.hex,reducedFlashes?10:36,5);
+ beep(def.pitch,.22,'triangle');
+ beep(def.pitch*1.5,.16,'sine');
+ shake=Math.max(shake,reducedFlashes?.06:.18);
+ if(id==='rose'){
+  for(const e of stanceNearby(3,true)){
+   e.stun=Math.max(e.stun||0,e.boss?.25:.7);
+   damageEnemy(e,1*power,(e.x-P.x)*2.2,(e.z-P.z)*2.2);
+   if(!e.dead)aetherApply(e,'venom',1,'stance-rose');
+  }
+  essence+=3;
+  life=Math.min(maxLife,life+.8);
+ }else if(id==='thorn'){
+  for(const e of stanceNearby(2.7,true)){
+   const dx=e.x-P.x,dz=e.z-P.z;
+   const d=Math.hypot(dx,dz)||1;
+   damageEnemy(e,2.1*power,dx/d*5.4,dz/d*5.4);
+   if(!e.dead&&!e.boss){
+    stanceBleeds.push({e:e,t:3,tick:.6,n:.55*power});
+   }
+  }
+  hitstop=Math.max(hitstop,.06);
+ }else if(id==='moon'){
+  slowT=Math.max(slowT,1.1);
+  invuln=Math.max(invuln,.8);
+  for(const e of stanceNearby(3.4,true)){
+   e.stun=Math.max(e.stun||0,e.boss?.3:.9);
+   damageEnemy(e,.8*power,0,0);
+   if(!e.dead)aetherApply(e,'frost',1,'stance-moon');
+  }
+ }else if(id==='sun'){
+  for(const e of stanceNearby(3.2,true)){
+   e.stun=Math.max(e.stun||0,e.boss?.35:1.1);
+   damageEnemy(e,1.3*power,(e.x-P.x)*3,(e.z-P.z)*3);
+   if(!e.dead)aetherApply(e,'burn',1,'stance-sun');
+  }
+  combo+=3;
+  comboT=comboDuration();
+ }
+ addScore(120);
+ toast={kind:'star',t:2,label:def.nova};
+ stanceShowBanner(def.name+' STANCE',def.css);
+}
+function stanceSwitch(dir){
+ if(state!=='play'||paused)return false;
+ if(stanceSwitchCd>0){
+  toast={kind:'lock',t:.9,label:'STANCE SETTLING - a breath'};
+  return false;
+ }
+ const i=STANCE_ORDER.indexOf(stanceCurrent);
+ const step=dir&&dir<0?-1:1;
+ stanceCurrent=STANCE_ORDER[
+  (i+step+STANCE_ORDER.length)%STANCE_ORDER.length];
+ stanceSwitchCd=.9;
+ stanceGiftT=STANCE_GIFT_TIME;
+ stanceRunSwitches++;
+ SAVE.stance.switches++;
+ SAVE.stance.last=stanceCurrent;
+ save();
+ const def=stanceDef();
+ beep(def.pitch,.14,'sine');
+ burst(P.x,1.2+P.y,P.z,def.hex,reducedFlashes?6:22,3.6);
+ stanceRingFx(P.x,P.z,def.hex,1.9);
+ if(stanceFlow>=STANCE_NOVA_COST){
+  stanceFlow-=STANCE_NOVA_COST;
+  stanceNova(stanceCurrent);
+ }else{
+  stanceShowBanner(def.name+' STANCE',def.css);
+  toast={kind:'star',t:1.8,
+   label:def.name+' - '+def.blurb};
+ }
+ return true;
+}
+function stanceButton(){
+ return stanceSwitch(1);
+}
+function stanceUpdate(dt){
+ if(stanceBanner){
+  stanceBanner.t-=dt;
+  if(stanceBanner.t<=0)stanceBanner=null;
+ }
+ for(const fx of stanceFx){
+  fx.t-=dt;
+  fx.r=lerp(fx.r,fx.maxR,1-Math.pow(.001,dt));
+ }
+ stanceFx=stanceFx.filter(fx=>fx.t>0);
+ if(state!=='play')return;
+ stanceGiftT=Math.max(0,stanceGiftT-dt);
+ stanceSwitchCd=Math.max(0,stanceSwitchCd-dt);
+ stancePhaseCd=Math.max(0,stancePhaseCd-dt);
+ stanceMagnetCd=Math.max(0,stanceMagnetCd-dt);
+ stanceShockCd=Math.max(0,stanceShockCd-dt);
+ stanceFlow=Math.max(0,stanceFlow-dt*1.1);
+ for(const bleed of stanceBleeds){
+  bleed.t-=dt;
+  bleed.tick-=dt;
+  if(bleed.tick<=0&&bleed.e&&!bleed.e.dead){
+   bleed.tick=.6;
+   burst(bleed.e.x,.9,bleed.e.z,STANCE_DEFS.thorn.hex,5,1.8);
+   damageEnemy(bleed.e,bleed.n,0,0);
+  }
+ }
+ stanceBleeds=stanceBleeds.filter(
+  bleed=>bleed.t>0&&bleed.e&&!bleed.e.dead);
+}
+function stanceResetRun(){
+ stanceFlow=20;
+ stanceGiftT=0;
+ stanceSwitchCd=0;
+ stanceBanner=null;
+ stanceFx=[];
+ stanceBleeds=[];
+ stanceRunSwitches=0;
+}
+function stanceDraw(){
+ if(state!=='play')return;
+ const def=stanceDef();
+ for(const fx of stanceFx){
+  const alpha=clamp(fx.t/.5,0,1)*.8;
+  torus(fx.x,.13,fx.z,fx.r,.065,fx.hex,0,0,alpha,26,6);
+  torus(fx.x,.3,fx.z,fx.r*.76,.04,0xffffff,0,0,alpha*.55,22,6);
+ }
+ const gift=stanceGiftT>0;
+ const ringR=gift?1.02:.84;
+ torus(P.x,.1+P.y,P.z,ringR,.05,def.hex,0,0,gift?.95:.6,24,6);
+ const orbit=stanceCurrent==='rose'?5:
+  stanceCurrent==='thorn'?4:
+  stanceCurrent==='moon'?3:6;
+ for(let i=0;i<orbit;i++){
+  const a=t*(gift?3.4:2.1)+i*6.283/orbit;
+  const mx=P.x+Math.cos(a)*ringR;
+  const mz=P.z+Math.sin(a)*ringR;
+  const my=.72+P.y+Math.sin(t*3.2+i*1.9)*.2;
+  if(stanceCurrent==='rose'){
+   ell(mx,my,mz,.13,.07,.09,def.hex,a,.5,.95,9,6);
+  }else if(stanceCurrent==='thorn'){
+   cone(mx,my,mz,.09,.34,def.hex,0,.7,.95,7);
+  }else if(stanceCurrent==='moon'){
+   torus(mx,my,mz,.13,.04,def.hex,a,.9,.95,12,5);
+  }else{
+   sph(mx,my,mz,.1,def.hex,1,.95);
+   box(mx,my+.17,mz,.05,.2,.05,def.hex,0,.4,.9);
+  }
+ }
+ for(const bleed of stanceBleeds){
+  if(!bleed.e||bleed.e.dead)continue;
+  cone(bleed.e.x,1.85+(bleed.e.y||0),bleed.e.z,
+   .13,.36,STANCE_DEFS.thorn.hex,0,Math.PI,.95,7);
+ }
+}
+function stanceDrawIcon(id,cx,cy,s,css){
+ x.save();
+ x.translate(cx,cy);
+ x.scale(s,s);
+ x.fillStyle=css;
+ x.strokeStyle=css;
+ if(id==='rose'){
+  for(let i=0;i<5;i++){
+   const a=i*6.283/5-Math.PI/2;
+   x.beginPath();
+   x.ellipse(Math.cos(a)*11,Math.sin(a)*11,10,7,a,0,6.29);
+   x.fill();
+  }
+  x.fillStyle='#ffd166';
+  x.beginPath();x.arc(0,0,6,0,6.29);x.fill();
+ }else if(id==='thorn'){
+  x.beginPath();
+  x.moveTo(0,-24);x.lineTo(9,14);x.lineTo(2,8);
+  x.lineTo(2,24);x.lineTo(-4,24);x.lineTo(-4,6);
+  x.lineTo(-12,16);x.closePath();x.fill();
+ }else if(id==='moon'){
+  x.beginPath();x.arc(0,0,20,0,6.29);x.fill();
+  x.globalCompositeOperation='destination-out';
+  x.beginPath();x.arc(10,-5,17,0,6.29);x.fill();
+  x.globalCompositeOperation='source-over';
+ }else{
+  x.beginPath();x.arc(0,0,12,0,6.29);x.fill();
+  x.lineWidth=5;x.lineCap='round';
+  for(let i=0;i<8;i++){
+   const a=i*Math.PI/4;
+   x.beginPath();
+   x.moveTo(Math.cos(a)*16,Math.sin(a)*16);
+   x.lineTo(Math.cos(a)*24,Math.sin(a)*24);
+   x.stroke();
+  }
+ }
+ x.restore();
+}
+function stanceHud(){
+ if(state!=='play'||paused)return;
+ const def=stanceDef();
+ const b=STANCE_BTN;
+ const ready=stanceFlow>=STANCE_NOVA_COST;
+ x.save();
+ x.beginPath();
+ x.arc(b.x,b.y,b.r+7,0,Math.PI*2);
+ x.fillStyle='rgba(22,10,42,.78)';
+ x.fill();
+ x.lineWidth=3;
+ x.strokeStyle=ready||stanceGiftT>0?def.css:
+  'rgba(255,255,255,.4)';
+ x.stroke();
+ x.beginPath();
+ x.arc(b.x,b.y,b.r+2,-Math.PI/2,
+  -Math.PI/2+Math.PI*2*clamp(stanceFlow/100,0,1));
+ x.lineWidth=6;
+ x.strokeStyle=def.css;
+ x.stroke();
+ if(ready&&flashActive(Math.floor(t*3)%2===0)){
+  x.beginPath();
+  x.arc(b.x,b.y,b.r+13,0,Math.PI*2);
+  x.lineWidth=3;
+  x.strokeStyle=def.css;
+  x.stroke();
+ }
+ stanceDrawIcon(stanceCurrent,b.x,b.y-7,1,def.css);
+ x.textAlign='center';
+ x.fillStyle='#ffffff';
+ x.font='900 17px system-ui,sans-serif';
+ x.fillText(def.name,b.x,b.y+34);
+ x.font='800 14px system-ui,sans-serif';
+ x.fillStyle=stanceGiftT>0?def.css:
+  ready?'#ffd166':'rgba(255,255,255,.75)';
+ const label=stanceGiftT>0?'GIFT '+stanceGiftT.toFixed(1):
+  ready?'NOVA · U':'FLOW '+Math.floor(stanceFlow)+'%';
+ x.fillText(label,b.x,b.y+b.r+24);
+ x.restore();
+ x.save();
+ STANCE_ORDER.forEach((id,i)=>{
+  const d=STANCE_DEFS[id];
+  const cx=b.x-57+i*38;
+  const cy=b.y-b.r-30;
+  x.beginPath();
+  x.arc(cx,cy,id===stanceCurrent?15:11,0,Math.PI*2);
+  x.fillStyle=id===stanceCurrent?d.css:'rgba(22,10,42,.72)';
+  x.fill();
+  x.strokeStyle=d.css;
+  x.lineWidth=2;
+  x.stroke();
+  stanceDrawIcon(id,cx,cy,.42,
+   id===stanceCurrent?'#241428':d.css);
+ });
+ x.restore();
+ if(stanceBanner){
+  const alpha=clamp(stanceBanner.t/.45,0,1);
+  x.save();
+  x.globalAlpha=alpha;
+  x.textAlign='center';
+  x.font='900 36px system-ui,sans-serif';
+  x.lineWidth=7;
+  x.strokeStyle='rgba(22,10,42,.9)';
+  x.strokeText(stanceBanner.text,360,356);
+  x.fillStyle=stanceBanner.css;
+  x.fillText(stanceBanner.text,360,356);
+  x.restore();
+ }
+}
+function stanceSelftest(ok){
+ const saved={
+  state:state,paused:paused,enemies:enemies,room:room,
+  essence:essence,life:life,score:score,combo:combo,
+  comboT:comboT,toast:toast,shake:shake,slowT:slowT,
+  invuln:invuln,hitstop:hitstop,kills:kills,pickups:pickups,
+  px:P.x,pz:P.z,py:P.y,pface:P.face,
+  current:stanceCurrent,flow:stanceFlow,giftT:stanceGiftT,
+  switchCd:stanceSwitchCd,banner:stanceBanner,fx:stanceFx,
+  bleeds:stanceBleeds,runSwitches:stanceRunSwitches,
+  saveStance:JSON.parse(JSON.stringify(SAVE.stance))
+ };
+ const foe=(x,z,hp)=>({x:x,z:z,r:.5,hp:hp||40,maxhp:hp||40,
+  vx:0,vz:0,ph:0,cd:9,flash:0,tele:0});
+ try{
+  state='play';paused=false;
+  room={kind:'boss',gx:2,gy:0,cleared:false};
+  pickups=[];enemies=[];
+  stanceResetRun();
+  stanceCurrent='rose';
+  ok('stance-four-stances',
+   STANCE_ORDER.length===4&&
+   STANCE_ORDER.every(id=>STANCE_DEFS[id].blurb.length>12));
+  ok('stance-rose-passive',
+   stanceKillEssence(foe(0,0))>=1&&stanceRangeBonus()>0);
+  stanceCurrent='thorn';
+  ok('stance-thorn-passive',
+   stanceSlashBonus(true,false)>=1&&stanceSpeedMul()<1&&
+   stanceSlashCdMul()>1);
+  stanceCurrent='moon';
+  ok('stance-moon-passive',
+   stanceDashCdMul()<.8&&stanceDashInvuln()>0&&
+   stanceSlashCdMul()<1);
+  stanceCurrent='sun';
+  ok('stance-sun-passive',
+   stanceSpeedMul()>1.1&&stanceJumpMul()>1&&
+   stanceComboBonus()>0);
+  stanceCurrent='rose';stanceGiftT=3;
+  ok('stance-gift-doubles',
+   stanceKillEssence(foe(0,0))===2);
+  stanceGiftT=0;
+  stanceFlow=10;stanceFlowGain(20,'test');
+  ok('stance-flow-gain',stanceFlow===30);
+  stanceFlow=100;
+  ok('stance-flow-cap',stanceFlowGain(50,'test')===100);
+  const a=foe(1,-1,40),b=foe(-1,-1,40);
+  enemies=[a,b];P.x=0;P.z=0;P.y=0;
+  stanceCurrent='rose';stanceSwitchCd=0;stanceFlow=60;
+  const aHp=a.hp;
+  ok('stance-switch-nova',
+   stanceSwitch(1)&&stanceCurrent==='thorn'&&
+   stanceFlow===35&&a.hp<aHp&&stanceGiftT>0);
+  ok('stance-thorn-nova-bleeds',stanceBleeds.length>=1);
+  const bleedFoe=stanceBleeds[0].e;
+  const bleedHp=bleedFoe.hp;
+  stanceUpdate(1);
+  ok('stance-bleed-ticks',bleedFoe.hp<bleedHp);
+  stanceSwitchCd=0;stanceFlow=0;
+  stanceSwitch(-1);
+  ok('stance-switch-back',
+   stanceCurrent==='rose'&&stanceFlow===0);
+  const c=foe(0,-1.4,40);
+  enemies=[c];P.x=0;P.z=0;P.face=Math.PI;
+  stanceCurrent='moon';stancePhaseCd=0;
+  stanceOnHit(c,true,false);
+  ok('stance-moon-phase-step',P.z<c.z&&invuln>=.45);
+  P.x=0;P.z=0;
+  const d=foe(0,-1.2,40),e2=foe(1.4,-1.2,40);
+  enemies=[d,e2];
+  stanceCurrent='sun';stanceShockCd=0;
+  const e2Hp=e2.hp;
+  stanceOnHit(d,true,false);
+  ok('stance-sun-shockwave',e2.hp<e2Hp&&e2.stun>0);
+  pickups=[{x:3,z:-3,kind:'rose',ph:0},
+   {x:-3,z:3,kind:'heart',ph:0}];
+  stanceCurrent='rose';stanceMagnetCd=0;
+  const pkDist=Math.hypot(pickups[0].x-P.x,pickups[0].z-P.z);
+  stanceOnHit(foe(0,-1,40),true,false);
+  ok('stance-rose-petal-gather',
+   Math.hypot(pickups[0].x-P.x,pickups[0].z-P.z)<pkDist);
+  const f=foe(1,0,40);
+  enemies=[f];P.x=0;P.z=0;
+  stanceCurrent='thorn';
+  const fHp=f.hp;
+  stanceOnHurt(1,f.x,f.z);
+  ok('stance-thorn-reflect',f.hp<fHp);
+  stanceGiftT=2;
+  ok('stance-thorn-gift-armor',
+   stanceDamageTaken(1)===.5);
+  stanceGiftT=0;
+  const essBefore=essence;
+  stanceCurrent='rose';
+  stanceOnKill(foe(0,0,1));
+  ok('stance-kill-flow-and-essence',
+   essence>essBefore&&stanceFlow>0);
+  stanceCurrent='moon';
+  stanceOnParry();
+  ok('stance-moon-parry-slow',slowT>=.7);
+  const labels=[];
+  const oldFill=x.fillText;
+  try{
+   x.fillText=function(text){labels.push(String(text))};
+   stanceHud();
+  }finally{
+   x.fillText=oldFill;
+  }
+  ok('stance-hud-readout',
+   labels.some(label=>label.includes('MOON'))&&
+   labels.some(label=>label.includes('FLOW')||
+    label.includes('GIFT')||label.includes('NOVA')));
+  const oldV=V;
+  V=[];
+  try{
+   stanceDraw();
+   ok('stance-draw-builds-geometry',V.length>200);
+  }finally{
+   V=oldV;
+  }
+  ok('stance-save-shape',
+   SAVE.stance.mastery&&SAVE.stance.switches>=0&&
+   SAVE.stance.novas>=1);
+  ok('stance-mastery-rank',
+   stanceMasteryRank('rose')>=0&&stancePotency('rose')>=1);
+  stanceCurrent='rose';stanceSwitchCd=5;
+  ok('stance-switch-cooldown',stanceSwitch(1)===false&&
+   stanceCurrent==='rose');
+ }finally{
+  state=saved.state;paused=saved.paused;
+  enemies=saved.enemies;room=saved.room;
+  essence=saved.essence;life=saved.life;score=saved.score;
+  combo=saved.combo;comboT=saved.comboT;toast=saved.toast;
+  shake=saved.shake;slowT=saved.slowT;invuln=saved.invuln;
+  hitstop=saved.hitstop;kills=saved.kills;pickups=saved.pickups;
+  P.x=saved.px;P.z=saved.pz;P.y=saved.py;P.face=saved.pface;
+  stanceCurrent=saved.current;stanceFlow=saved.flow;
+  stanceGiftT=saved.giftT;stanceSwitchCd=saved.switchCd;
+  stanceBanner=saved.banner;stanceFx=saved.fx;
+  stanceBleeds=saved.bleeds;
+  stanceRunSwitches=saved.runSwitches;
+  SAVE.stance=saved.saveStance;
+  save();
+ }
+}
 /* ONE clean cluster: core 2x2 bottom-right, sword only accent.
    Tools appear only once unlocked, one small rail above the core.
    Locked tools are not drawn at all - no grey clutter. */
@@ -2986,7 +3672,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -3078,7 +3764,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-  augKillReward();aetherOnDeath(e);
+  augKillReward();aetherOnDeath(e);stanceOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -3190,7 +3876,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  if(onBeat){beatSlashes++;combo+=2;comboT=comboDuration();addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
  const swordForm=SAVE.weaponVariants.sword||0;
- slashCd=heavy?.52:swordForm?.34:.26;slashFx=heavy?.42:.3;beep(heavy?520:720+chain*90,.08);
+ slashCd=(heavy?.52:swordForm?.34:.26)*stanceSlashCdMul();slashFx=heavy?.42:.3;beep(heavy?520:720+chain*90,.08);
  let near=null,nd=3.1;const priority=synergyFocusTarget(P.x,P.z);
  if(priority&&Math.hypot(priority.x-P.x,priority.z-P.z)<nd+priority.r)near=priority;
  for(const e of enemies){const d=Math.hypot(e.x-P.x,e.z-P.z);
@@ -3198,14 +3884,14 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  if(near)P.face=Math.atan2(near.x-P.x,near.z-P.z);slashDir=P.face;
  const fx=Math.sin(P.face),fz=Math.cos(P.face);beep(heavy?760:980,.07);
  if(air)P.vy=Math.max(P.vy,2.4); /* air slash hover keeps the juggle alive */
- const range=(relics.includes('thorn')?2.6:2.1)+(heavy?.75:0)+(onBeat?.4:0)+(swordForm?.25:0)+augRank('reach')*.12;
- const dmg=1+up.slash+(life<=3?1:0)+(heavy?2:0)+(onBeat?1:0)+augSlashDamage(heavy);
+ const range=(relics.includes('thorn')?2.6:2.1)+(heavy?.75:0)+(onBeat?.4:0)+(swordForm?.25:0)+augRank('reach')*.12+stanceRangeBonus();
+ const dmg=1+up.slash+(life<=3?1:0)+(heavy?2:0)+(onBeat?1:0)+augSlashDamage(heavy)+stanceSlashBonus(heavy,air);
  let hitAny=false;const killsBeforeWeapon=kills;
  for(const e of[...enemies]){const dx=e.x-P.x,dz=e.z-P.z,d=Math.hypot(dx,dz);
   if(d<range+e.r&&(heavy||(dx*fx+dz*fz)/(d||1)>0.15)){hitAny=true;
    if(air&&!e.boss&&!e.elite){e.y=Math.max(e.y||0,.7);e.vy=5.6;juggles++;
     combo++;comboT=comboDuration();addScore(55)}
-   damageEnemy(e,dmg,fx*(heavy?10:5),fz*(heavy?10:5));aetherSlashHit(e,heavy,air)}}
+   damageEnemy(e,dmg,fx*(heavy?10:5),fz*(heavy?10:5));aetherSlashHit(e,heavy,air);stanceOnHit(e,heavy,air)}}
  if(hitAny)weaponMasteryAdd('sword',1);
  if(kills>killsBeforeWeapon)weaponMasteryAdd('sword',3*(kills-killsBeforeWeapon));
  if(heavy&&hitAny&&augRank('echo')){
@@ -3222,14 +3908,14 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1));
- if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04);augDash();augFlare();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul();stanceOnDash();
+ if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;beep(420,.1,'sine');aetherDashThrough();
+ P.vx+=Math.sin(P.face)*11*stanceDashPower();P.vz+=Math.cos(P.face)*11*stanceDashPower();beep(420,.1,'sine');aetherDashThrough();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
-function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
+function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4*stanceJumpMul();beep(560,.09,'sine')}}
 function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
  if(blocking&&sx!==undefined){const dx=sx-P.x,dz=sz-P.z,d=Math.hypot(dx,dz)||1;
   if((dx*Math.sin(P.face)+dz*Math.cos(P.face))/d>0.15){
@@ -3240,7 +3926,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
     beep(1760,.16,'triangle');
     let ne=null,nd2=3.4;for(const e of enemies){const dd=Math.hypot(e.x-P.x,e.z-P.z);
      if(dd<nd2){nd2=dd;ne=e}}
-    if(ne&&!ne.boss)ne.stun=Math.max(ne.stun||0,1.6+augRank('riposte')*.2);aetherParryArc(ne);
+    if(ne&&!ne.boss)ne.stun=Math.max(ne.stun||0,1.6+augRank('riposte')*.2);aetherParryArc(ne);stanceOnParry();
     return}
    invuln=.45;
    P.vx-=dx/d*4;P.vz-=dz/d*4;burst(P.x+Math.sin(P.face)*.6,1.1,
@@ -3250,7 +3936,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- P.hp-=n;invuln=1;combo=0;shake=.35;
+ n=stanceDamageTaken(n);stanceOnHurt(n,sx,sz);P.hp-=n;invuln=1;combo=0;shake=.35;
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -3263,7 +3949,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt;if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -3298,7 +3984,7 @@ function update(dt){t+=dt;
  if(keysDown.a)mx-=1;if(keysDown.d)mx+=1;if(keysDown.w)my-=1;if(keysDown.s)my+=1;
  const ml=Math.hypot(mx,my);if(ml>1){mx/=ml;my/=ml}
  const momentum=augRank('streak')&&combo>=8?1+Math.min(.24,augRank('streak')*.025+augSynergyRank('fervor-streak')*.02):1;
- const sp=(4.7+up.speed*.55+(relics.includes('paw')?.7:0)+(fxT.boots>0?1.5:0))*momentum*biome.pspd*(feverT>0?1.22:1)*(blocking?.42:1)*(hook&&hook.phase==='pull'?0:1);
+ const sp=(4.7+up.speed*.55+(relics.includes('paw')?.7:0)+(fxT.boots>0?1.5:0))*momentum*biome.pspd*(feverT>0?1.22:1)*(blocking?.42:1)*(hook&&hook.phase==='pull'?0:1)*stanceSpeedMul();
  P.vx=lerp(P.vx,mx*sp,1-Math.pow(.0001,dt));P.vz=lerp(P.vz,my*sp,1-Math.pow(.0001,dt));
  P.moving=clamp(Math.hypot(P.vx,P.vz)/sp,0,1.4);
  if(ml>.18&&!blocking&&!(hook&&hook.phase==='pull'))P.face=Math.atan2(mx,my);
@@ -4199,7 +4885,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
- aetherDraw();
+ aetherDraw();stanceDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -4702,7 +5388,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();waveHud();}
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();waveHud();}
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -5023,6 +5709,7 @@ function press(p){
  if(window.__shopBuy&&Math.abs(p.x-252)<220&&Math.abs(p.y-HUD.labelY)<52){
   buyShop(window.__shopBuy);return}
  if(state==='play'&&!paused&&Math.hypot(p.x-AETHER_BTN.x,p.y-AETHER_BTN.y)<AETHER_BTN.r+14){aetherButton(false);return}
+ if(state==='play'&&!paused&&Math.hypot(p.x-STANCE_BTN.x,p.y-STANCE_BTN.y)<STANCE_BTN.r+14){stanceButton();return}
  for(const b of visibleBtns())if(Math.hypot(p.x-b.x,p.y-b.y)<b.r+(bigTouchButtons?0:14)){
   if(b.id==='slash')slash();else if(b.id==='dash')dash();
   else if(b.id.startsWith('power-'))castResonance(b.id.slice(6));
@@ -5053,7 +5740,7 @@ addEventListener('keydown',e=>{unlockAudio();const k=e.key.toLowerCase();keysDow
  if(settingsOpen){if(k==='escape')closeSettings();return}
  if((k==='f'||k==='shift')&&state==='play')parryT=.24;
  if(k==='m')toggleMute();if((k==='p'||k==='escape')&&state==='play')paused=!paused;if(paused)return;if(k==='j')slash();if(k==='x')cycleWeapon(e.shiftKey?-1:1);if(k==='v')swapWeaponVariant();if(k==='k')dash();if(k==='l'||k===' ')jump();
- if(k==='y')aetherButton(e.shiftKey);if(k==='5')castResonance('pulse');if(k==='6')castResonance('aegis');if(k==='7')castResonance('bloom');if(k==='8')castResonance('echo');
+ if(k==='y')aetherButton(e.shiftKey);if(k==='u')stanceSwitch(e.shiftKey?-1:1);if(k==='5')castResonance('pulse');if(k==='6')castResonance('aegis');if(k==='7')castResonance('bloom');if(k==='8')castResonance('echo');
  if(k==='q'||k==='1')hookshot();if(k==='e'||k==='2')placeBomb();
  if(k==='r'||k==='3')throwBoom();if(k==='t'||k==='4')shootBow();
  if(state==='title'&&k==='h'){state='how';return}
@@ -5628,6 +6315,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   weaponSelftest(ok);
   waveSelftest(ok);
   aetherSelftest(ok);
+  stanceSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
