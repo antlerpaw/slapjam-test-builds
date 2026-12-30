@@ -2,7 +2,7 @@
 // Offline-first for the game shell: index, editor, analytics,
 // docs. Cache-first with network refresh; versioned cache so a
 // new deploy replaces the old saint cleanly.
-const CACHE = 'die-again-saint-v1';
+const CACHE = 'die-again-saint-v2';
 const ASSETS = [
   './',
   './index.html',

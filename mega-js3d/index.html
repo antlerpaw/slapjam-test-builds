@@ -4240,6 +4240,491 @@ function treadleSelftest(ok){
   comboT=old.comboT;toast=old.toast;SAVE.treadles=old.save;
  }
 }
+/* SAINT RELIC CARRY: a heavy relic waits in every uncleared
+   fight, key and boss room, and its shrine stands across the
+   room. Walk over the relic to lift it onto the saint's back:
+   carrying slows the saint, feeds the combo clock, and every
+   third kill while carrying rings a small nova off the relic.
+   Deliver it by standing in the shrine ring until the channel
+   fills. The delivery pays rose and time and spends the
+   relic's nature at once: rose pays extra essence, bell stuns
+   the room, clock stretches the life, thorn wounds every foe
+   near the shrine. Then the next relic appears in the far
+   corner, worth more. Foes counterplay twice: a foe standing
+   in the shrine ring blocks the delivery, and a dropped relic
+   (real damage knocks it off the saint's back; parries and
+   shield blocks keep hold) is dragged home by any foe that
+   stands on it long enough. Clearing a room after a delivery
+   pays again. The route is drawn on the floor so the errand
+   reads at a glance: relic, dotted path, shrine. */
+const RELIC_CARRY_ORDER=['rose','bell','clock','thorn'];
+const RELIC_CARRY_DEFS={
+ rose:{name:'ROSE RELIC',hex:0xff5d8f,css:'#ff5d8f',note:659,
+  gift:'delivery pays extra rose'},
+ bell:{name:'BELL RELIC',hex:0xffd166,css:'#ffd166',note:784,
+  gift:'delivery stuns the room'},
+ clock:{name:'CLOCK RELIC',hex:0x9be7ff,css:'#9be7ff',note:880,
+  gift:'delivery stretches the clock'},
+ thorn:{name:'THORN RELIC',hex:0x7be4c8,css:'#7be4c8',note:988,
+  gift:'delivery wounds foes at the shrine'}
+};
+const RELIC_CARRY_PAIRS=[
+ [{x:-3.1,z:-4.1},{x:3.1,z:3.5}],
+ [{x:3.1,z:-4.1},{x:-3.1,z:3.5}],
+ [{x:-3.4,z:3.4},{x:3.4,z:-3.9}],
+ [{x:3.4,z:3.4},{x:-3.4,z:-3.9}]
+];
+SAVE.relicCarry=Object.assign(
+ {lifted:0,delivered:0,dropped:0,stolen:0,roomsPaid:0},
+ SAVE.relicCarry||{});
+for(const k of ['lifted','delivered','dropped','stolen','roomsPaid'])
+ SAVE.relicCarry[k]=Math.max(0,Math.floor(+SAVE.relicCarry[k]||0));
+let relicCarry=null,relicCarryRoom=null,relicCarryBanner=null;
+let relicCarryFx=[],relicCarryRunDelivered=0;
+function relicCarryDef(){
+ return relicCarry?RELIC_CARRY_DEFS[relicCarry.type]:null;
+}
+function relicCarryHash(r){
+ return Math.abs(((r.gx||0)*31+(r.gy||0)*17+
+  (r.layout||0)*13+level*7)|0);
+}
+function relicCarrySpawn(r,round){
+ const pair=RELIC_CARRY_PAIRS[
+  (relicCarryHash(r)+round-1)%RELIC_CARRY_PAIRS.length];
+ const flip=(round%2)===0;
+ const home=flip?pair[1]:pair[0];
+ const shrine=flip?pair[0]:pair[1];
+ relicCarry={
+  type:RELIC_CARRY_ORDER[(relicCarryHash(r)+round-1)%4],
+  x:home.x,z:home.z,homeX:home.x,homeZ:home.z,
+  shrineX:shrine.x,shrineZ:shrine.z,
+  state:'waiting',round,channel:0,stealT:0,dropT:0,
+  respawnT:0,killsCarried:0,deliveredRoom:0,paid:false,
+  inside:false
+ };
+ return relicCarry;
+}
+function relicCarryRoomSetup(r){
+ relicCarryFx=[];relicCarryBanner=null;
+ if(!r||r.cleared||!['fight','key','boss'].includes(r.kind)){
+  relicCarry=null;relicCarryRoom=null;return;
+ }
+ if(relicCarryRoom===r&&relicCarry)return;
+ relicCarryRoom=r;
+ relicCarrySpawn(r,1);
+ if(state==='play'&&!(toast&&toast.roomBanner))
+  toast={kind:'star',t:2.2,
+   label:'SAINT RELIC - carry it to the shrine ring'};
+}
+function relicCarryResetRun(){
+ relicCarry=null;relicCarryRoom=null;relicCarryBanner=null;
+ relicCarryFx=[];relicCarryRunDelivered=0;
+}
+function relicCarrySpeedMul(){
+ return relicCarry&&relicCarry.state==='carried'?.82:1;
+}
+function relicCarryRingFx(x,z,hex){
+ relicCarryFx.push({x,z,hex,t:.6});
+ if(relicCarryFx.length>20)relicCarryFx.shift();
+}
+function relicCarryShrineGuarded(){
+ if(!relicCarry)return false;
+ return enemies.some(e=>!e.dead&&!e.boss&&
+  Math.hypot(e.x-relicCarry.shrineX,
+   e.z-relicCarry.shrineZ)<.95);
+}
+function relicCarryLift(){
+ if(!relicCarry||relicCarry.state!=='waiting')return false;
+ relicCarry.state='carried';
+ relicCarry.channel=0;relicCarry.stealT=0;
+ relicCarry.killsCarried=0;
+ SAVE.relicCarry.lifted++;
+ const def=relicCarryDef();
+ relicCarryBanner={
+  text:def.name+' LIFTED - TO THE SHRINE',t:1.4};
+ relicCarryRingFx(P.x,P.z,def.hex);
+ burst(P.x,1.2,P.z,def.hex,reducedFlashes?8:22,3.2);
+ beep(def.note,.18,'triangle');
+ comboT=Math.max(comboT,comboDuration()*.7);
+ save();
+ return true;
+}
+function relicCarryDrop(reason){
+ if(!relicCarry||relicCarry.state!=='carried')return false;
+ relicCarry.state='waiting';
+ relicCarry.x=clamp(P.x,-RX+.6,RX-.6);
+ relicCarry.z=clamp(P.z,-RZ+.6,RZ-.6);
+ relicCarry.channel=0;relicCarry.stealT=0;
+ relicCarry.dropT=1.2;relicCarry.inside=true;
+ SAVE.relicCarry.dropped++;
+ relicCarryBanner={
+  text:reason||'RELIC KNOCKED LOOSE',t:1.2};
+ relicCarryRingFx(relicCarry.x,relicCarry.z,0xff704f);
+ burst(relicCarry.x,.8,relicCarry.z,0xff704f,
+  reducedFlashes?6:16,2.8);
+ beep(220,.2,'sawtooth');
+ save();
+ return true;
+}
+function relicCarryOnHurt(){
+ /* only real damage reaches here: parry and shield keep hold */
+ relicCarryDrop('RELIC KNOCKED LOOSE');
+}
+function relicCarryStealHome(){
+ if(!relicCarry)return;
+ relicCarry.x=relicCarry.homeX;
+ relicCarry.z=relicCarry.homeZ;
+ relicCarry.stealT=0;relicCarry.dropT=.8;
+ SAVE.relicCarry.stolen++;
+ relicCarryBanner={text:'FOES DRAGGED THE RELIC HOME',t:1.4};
+ relicCarryRingFx(relicCarry.x,relicCarry.z,0xff704f);
+ beep(196,.24,'square');
+ save();
+}
+function relicCarryDeliver(){
+ if(!relicCarry||relicCarry.state!=='carried')return false;
+ const def=relicCarryDef();
+ const round=relicCarry.round;
+ const deliveredRoom=relicCarry.deliveredRoom+1;
+ let gain=6+round*2+(room&&room.kind==='boss'?6:0);
+ if(relicCarry.type==='rose')gain+=6;
+ essence+=gain;
+ life=Math.min(maxLife,life+1);
+ addScore(220*round);
+ combo+=2;comboT=comboDuration();
+ SAVE.relicCarry.delivered++;
+ relicCarryRunDelivered++;
+ relicCarry.deliveredRoom=deliveredRoom;
+ if(relicCarry.type==='bell'){
+  for(const e of enemies)if(!e.dead)
+   e.stun=Math.max(e.stun||0,e.boss?.7:1.6);
+ }else if(relicCarry.type==='clock'){
+  life=Math.min(maxLife,life+2.5);
+ }else if(relicCarry.type==='thorn'){
+  for(const e of[...enemies])
+   if(!e.dead&&Math.hypot(e.x-relicCarry.shrineX,
+    e.z-relicCarry.shrineZ)<2.6){
+    const d=Math.hypot(e.x-relicCarry.shrineX,
+     e.z-relicCarry.shrineZ)||1;
+    damageEnemy(e,3,(e.x-relicCarry.shrineX)/d*3,
+     (e.z-relicCarry.shrineZ)/d*3);
+   }
+ }
+ relicCarryBanner={
+  text:def.name+' DELIVERED +'+gain+' ROSE',t:1.8};
+ toast={kind:'star',t:2,
+  label:def.name+' delivered - '+def.gift};
+ relicCarryRingFx(relicCarry.shrineX,relicCarry.shrineZ,def.hex);
+ burst(relicCarry.shrineX,1.2,relicCarry.shrineZ,def.hex,
+  reducedFlashes?10:34,4.2);
+ beep(def.note,.22,'triangle');
+ beep(def.note*1.5,.3,'sine');
+ const paid=relicCarry.paid;
+ relicCarrySpawn(relicCarryRoom||room,round+1);
+ relicCarry.deliveredRoom=deliveredRoom;
+ relicCarry.paid=paid;
+ relicCarry.state='respawn';
+ relicCarry.respawnT=1.2;
+ save();
+ return true;
+}
+function relicCarryOnKill(e){
+ if(!e||!relicCarry||relicCarry.state!=='carried')return;
+ relicCarry.killsCarried++;
+ comboT=Math.max(comboT,comboDuration()*.8);
+ if(relicCarry.killsCarried%3!==0)return;
+ const def=relicCarryDef();
+ relicCarryBanner={text:'RELIC RINGS - NOVA',t:1};
+ relicCarryRingFx(P.x,P.z,def.hex);
+ burst(P.x,1,P.z,def.hex,reducedFlashes?8:26,3.8);
+ beep(def.note*2,.16,'sine');
+ for(const foe of[...enemies]){
+  if(foe.dead||Math.hypot(foe.x-P.x,foe.z-P.z)>2.2)continue;
+  const d=Math.hypot(foe.x-P.x,foe.z-P.z)||1;
+  foe.stun=Math.max(foe.stun||0,foe.boss?.4:.9);
+  damageEnemy(foe,1.5,(foe.x-P.x)/d*2.6,(foe.z-P.z)/d*2.6);
+ }
+}
+function relicCarryOnRoomClear(){
+ if(!relicCarry||relicCarryRoom!==room||relicCarry.paid||
+  !relicCarry.deliveredRoom)return;
+ relicCarry.paid=true;
+ const gain=4+relicCarry.deliveredRoom*3+
+  (room.kind==='boss'?8:0);
+ essence+=gain;addScore(180*relicCarry.deliveredRoom);
+ SAVE.relicCarry.roomsPaid++;
+ relicCarryBanner={
+  text:'RELIC ROOM +'+gain+' ROSE',t:1.6};
+ toast={kind:'star',t:2,
+  label:'RELIC DELIVERED x'+relicCarry.deliveredRoom+
+   ' - +'+gain+' rose'};
+ save();
+}
+function relicCarryUpdate(dt){
+ if(relicCarryBanner&&(relicCarryBanner.t-=dt)<=0)
+  relicCarryBanner=null;
+ for(const f of relicCarryFx)f.t-=dt;
+ relicCarryFx=relicCarryFx.filter(f=>f.t>0);
+ if(!relicCarry||state!=='play'||room!==relicCarryRoom)return;
+ const rc=relicCarry;
+ rc.dropT=Math.max(0,rc.dropT-dt);
+ if(rc.state==='respawn'){
+  rc.respawnT-=dt;
+  if(rc.respawnT<=0){
+   rc.state='waiting';
+   relicCarryBanner={
+    text:relicCarryDef().name+' APPEARS - ROUND '+rc.round,
+    t:1.3};
+   relicCarryRingFx(rc.x,rc.z,relicCarryDef().hex);
+   beep(relicCarryDef().note,.16,'triangle');
+  }
+  return;
+ }
+ if(rc.state==='waiting'){
+  const near=P.y<.6&&
+   Math.hypot(P.x-rc.x,P.z-rc.z)<.8;
+  if(near&&!rc.inside&&rc.dropT<=0)relicCarryLift();
+  rc.inside=near;
+  const thief=enemies.find(e=>!e.dead&&!e.boss&&
+   Math.hypot(e.x-rc.x,e.z-rc.z)<.8);
+  if(thief&&rc.dropT<=0&&
+   Math.hypot(rc.x-rc.homeX,rc.z-rc.homeZ)>.4){
+   rc.stealT+=dt;
+   if(rc.stealT>=2.5)relicCarryStealHome();
+  }else rc.stealT=Math.max(0,rc.stealT-dt*2);
+  return;
+ }
+ /* carried */
+ rc.x=P.x;rc.z=P.z;
+ const atShrine=Math.hypot(P.x-rc.shrineX,
+  P.z-rc.shrineZ)<.95;
+ if(atShrine&&P.y<.6){
+  if(relicCarryShrineGuarded()){
+   rc.channel=Math.max(0,rc.channel-dt*2);
+   if(!relicCarryBanner)relicCarryBanner={
+    text:'SHRINE GUARDED - CLEAR THE RING',t:.9};
+  }else{
+   rc.channel+=dt/.8;
+   if(rc.channel>=1){relicCarryDeliver();return}
+  }
+ }else rc.channel=Math.max(0,rc.channel-dt*1.5);
+}
+function relicCarryDrawShape(type,px,py,pz,hex,alpha,spin){
+ if(type==='rose'){
+  torus(px,py,pz,.3,.07,hex,spin,0,alpha,20,6);
+  for(let i=0;i<5;i++){
+   const a=spin+i/5*6.283;
+   sph(px+Math.cos(a)*.3,py,pz+Math.sin(a)*.3,.13,hex,.7,alpha);
+  }
+  sph(px,py+.05,pz,.14,0xffe14d,1,alpha);
+ }else if(type==='bell'){
+  box(px,py+.22,pz,.34,.16,.34,hex,spin,0,alpha);
+  box(px,py,pz,.52,.3,.52,hex,spin,0,alpha);
+  box(px,py-.24,pz,.66,.14,.66,hex,spin,0,alpha);
+  sph(px,py-.42,pz,.12,0xfff3c4,1,alpha);
+ }else if(type==='clock'){
+  torus(px,py,pz,.36,.06,hex,0,0,alpha,24,6);
+  box(px,py,pz+.02,.07,.07,.34,0xffffff,spin,0,alpha);
+  box(px,py,pz+.02,.3,.07,.07,0xffffff,spin+1.1,0,alpha);
+  sph(px,py,pz,.09,hex,1,alpha);
+ }else{
+  for(let i=0;i<4;i++){
+   const a=i/4*6.283+.4;
+   box(px+Math.cos(a)*.24,py,pz+Math.sin(a)*.24,
+    .13,.62,.13,hex,a,.5,alpha);
+  }
+  sph(px,py-.18,pz,.17,hex,.8,alpha);
+ }
+}
+function relicCarryDraw(){
+ if(state!=='play'||!relicCarry)return;
+ const rc=relicCarry,def=relicCarryDef();
+ for(const f of relicCarryFx)
+  torus(f.x,.12,f.z,.4+(1-f.t/.6)*1.2,.05,f.hex,0,0,
+   clamp(f.t/.6,0,1)*.85,26,5);
+ /* shrine: pedestal, ring, beam, guard cross */
+ box(rc.shrineX,.22,rc.shrineZ,1.1,.44,1.1,0x33244d,0,0,.96);
+ box(rc.shrineX,.52,rc.shrineZ,.8,.18,.8,def.hex,0,0,.8);
+ torus(rc.shrineX,.1,rc.shrineZ,.95,.06,def.hex,0,0,.9,32,6);
+ torus(rc.shrineX,.14,rc.shrineZ,
+  .95*clamp(rc.channel,0,1)+.05,.07,0xffffff,0,0,.95,32,6);
+ cyl(rc.shrineX,1.6,rc.shrineZ,.16,2.2,def.hex,0,0,.28);
+ relicCarryDrawShape(rc.type,rc.shrineX,1.15+
+  Math.sin(t*2.2)*.06,rc.shrineZ,def.hex,.55,t*.5);
+ if(relicCarryShrineGuarded()){
+  box(rc.shrineX,.7,rc.shrineZ,1.3,.1,.14,0xff704f,.7,0,.95);
+  box(rc.shrineX,.7,rc.shrineZ,1.3,.1,.14,0xff704f,-.7,0,.95);
+ }
+ if(rc.state==='respawn')return;
+ /* dotted route: relic (or carrier) to shrine */
+ const fromX=rc.state==='carried'?P.x:rc.x;
+ const fromZ=rc.state==='carried'?P.z:rc.z;
+ const dist=Math.hypot(rc.shrineX-fromX,rc.shrineZ-fromZ);
+ const dots=Math.max(2,Math.floor(dist/.55));
+ for(let i=1;i<dots;i++){
+  const f=i/dots;
+  const dx=fromX+(rc.shrineX-fromX)*f;
+  const dz=fromZ+(rc.shrineZ-fromZ)*f;
+  const pulse=.35+.4*Math.abs(Math.sin(t*3-i*.7));
+  box(dx,.07,dz,.16,.05,.16,def.hex,t*.8,0,pulse);
+ }
+ if(rc.state==='carried'){
+  torus(P.x,.1,P.z,.62,.05,def.hex,0,0,.9,28,5);
+  relicCarryDrawShape(rc.type,P.x,1.95+P.y+
+   Math.sin(t*3)*.07,P.z,def.hex,1,t*.9);
+  cyl(P.x,1.35+P.y,P.z,.1,.7,def.hex,0,0,.35);
+ }else{
+  box(rc.x,.16,rc.z,.9,.32,.9,0x33244d,0,0,.96);
+  torus(rc.x,.08,rc.z,.68,.055,def.hex,0,0,.9,28,5);
+  if(rc.stealT>0)
+   torus(rc.x,.12,rc.z,.68*clamp(rc.stealT/2.5,0,1)+.05,
+    .07,0xff704f,0,0,.95,28,5);
+  cyl(rc.x,1.2,rc.z,.13,1.7,def.hex,0,0,.3);
+  relicCarryDrawShape(rc.type,rc.x,.95+
+   Math.sin(t*2.6)*.08,rc.z,def.hex,1,t*.7);
+ }
+}
+function relicCarryHudIcon(type,cx,cy,s,css){
+ x.save();x.strokeStyle=css;x.fillStyle=css;x.lineWidth=3*s;
+ if(type==='rose'){
+  x.beginPath();x.arc(cx,cy,10*s,0,6.29);x.stroke();
+  x.beginPath();x.arc(cx,cy,4*s,0,6.29);x.fill();
+ }else if(type==='bell'){
+  x.beginPath();
+  x.moveTo(cx-11*s,cy+9*s);x.lineTo(cx-6*s,cy-8*s);
+  x.lineTo(cx+6*s,cy-8*s);x.lineTo(cx+11*s,cy+9*s);
+  x.closePath();x.stroke();
+  x.beginPath();x.arc(cx,cy+13*s,3*s,0,6.29);x.fill();
+ }else if(type==='clock'){
+  x.strokeRect(cx-10*s,cy-10*s,20*s,20*s);
+  x.beginPath();x.moveTo(cx,cy);x.lineTo(cx,cy-8*s);
+  x.moveTo(cx,cy);x.lineTo(cx+6*s,cy+3*s);x.stroke();
+ }else{
+  x.beginPath();
+  x.moveTo(cx,cy-13*s);x.lineTo(cx+11*s,cy+10*s);
+  x.lineTo(cx-11*s,cy+10*s);x.closePath();x.stroke();
+ }
+ x.restore();
+}
+function relicCarryHud(){
+ if(state!=='play'||paused||!relicCarry)return;
+ const rc=relicCarry,def=relicCarryDef();
+ const desktop=typeof matchMedia==='function'&&
+  matchMedia('(min-width: 701px)').matches;
+ if(desktop){
+  x.save();
+  x.fillStyle='rgba(22,10,42,.74)';
+  x.beginPath();x.roundRect(18,674,214,58,14);x.fill();
+  x.strokeStyle=def.css;x.lineWidth=2;x.stroke();
+  relicCarryHudIcon(rc.type,46,703,.85,def.css);
+  x.textAlign='left';x.fillStyle='#ffffff';
+  x.font='900 15px system-ui,sans-serif';
+  x.fillText(def.name+' R'+rc.round,72,697);
+  x.fillStyle=def.css;x.font='800 12px system-ui,sans-serif';
+  const detail=rc.state==='carried'?
+   (relicCarryShrineGuarded()?'SHRINE GUARDED':
+    rc.channel>0?'DELIVERING '+Math.floor(rc.channel*100)+'%':
+    'CARRY TO SHRINE · SLOW'):
+   rc.state==='respawn'?'NEXT RELIC INCOMING':
+   rc.stealT>0?'FOES DRAGGING IT HOME':'LIFT IT · WALK OVER';
+  x.fillText(detail,72,717,152);
+  x.restore();
+ }
+ if(relicCarryBanner){
+  x.save();x.textAlign='center';
+  x.globalAlpha=clamp(relicCarryBanner.t/.3,0,1);
+  x.font='900 28px system-ui,sans-serif';x.lineWidth=6;
+  x.strokeStyle='rgba(15,12,35,.9)';
+  x.strokeText(relicCarryBanner.text,360,760);
+  x.fillStyle='#ffffff';
+  x.fillText(relicCarryBanner.text,360,760);
+  x.restore();
+ }
+}
+function relicCarrySelftest(ok){
+ const old={room,state,paused,rc:relicCarry,
+  rroom:relicCarryRoom,banner:relicCarryBanner,
+  fx:relicCarryFx,run:relicCarryRunDelivered,enemies,
+  Px:P.x,Pz:P.z,Py:P.y,essence,life,combo,comboT,toast,
+  save:JSON.parse(JSON.stringify(SAVE.relicCarry))};
+ try{
+  room={kind:'fight',gx:1,gy:2,layout:3,cleared:false};
+  state='play';paused=false;enemies=[];
+  relicCarryRoom=null;relicCarryRoomSetup(room);
+  ok('relic-carry-spawns-across-room',
+   !!relicCarry&&relicCarry.state==='waiting'&&
+   Math.hypot(relicCarry.x-relicCarry.shrineX,
+    relicCarry.z-relicCarry.shrineZ)>5);
+  P.x=relicCarry.x;P.z=relicCarry.z;P.y=0;
+  relicCarryUpdate(.016);
+  ok('relic-carry-lift-slows',
+   relicCarry.state==='carried'&&
+   relicCarrySpeedMul()<1);
+  const guard={x:relicCarry.shrineX,z:relicCarry.shrineZ,
+   r:.4,hp:9,maxhp:9,vx:0,vz:0,dead:false};
+  enemies=[guard];
+  P.x=relicCarry.shrineX;P.z=relicCarry.shrineZ;
+  relicCarryUpdate(.2);
+  ok('relic-carry-shrine-guarded',
+   relicCarry.state==='carried'&&relicCarry.channel===0);
+  guard.x+=3;guard.z+=3;
+  const beforeEss=essence,beforeDel=SAVE.relicCarry.delivered;
+  relicCarryUpdate(.9);
+  ok('relic-carry-delivery-pays',
+   essence>beforeEss&&
+   SAVE.relicCarry.delivered===beforeDel+1&&
+   relicCarry.state==='respawn'&&
+   relicCarry.deliveredRoom===1);
+  relicCarryUpdate(1.3);
+  ok('relic-carry-next-round-appears',
+   relicCarry.state==='waiting'&&relicCarry.round===2);
+  P.x=relicCarry.x;P.z=relicCarry.z;relicCarry.inside=false;
+  relicCarryUpdate(.016);
+  ok('relic-carry-relift',relicCarry.state==='carried');
+  relicCarryOnHurt();
+  ok('relic-carry-hurt-drops',
+   relicCarry.state==='waiting'&&relicCarry.dropT>0);
+  relicCarry.x=0;relicCarry.z=0;relicCarry.dropT=0;
+  enemies=[{x:0,z:0,r:.4,hp:9,maxhp:9,vx:0,vz:0,dead:false}];
+  P.x=3;P.z=3;
+  relicCarryUpdate(2.6);
+  ok('relic-carry-foe-drags-home',
+   relicCarry.x===relicCarry.homeX&&
+   relicCarry.z===relicCarry.homeZ);
+  const foe={x:P.x+.5,z:P.z,r:.4,hp:20,maxhp:20,
+   vx:0,vz:0,dead:false};
+  enemies=[foe];
+  relicCarry.state='carried';
+  relicCarry.killsCarried=2;
+  relicCarryOnKill({x:P.x,z:P.z});
+  ok('relic-carry-third-kill-nova',foe.hp<20);
+  const oldV=V;V=[];relicCarryDraw();
+  const geo=V.length>0;V=oldV;
+  ok('relic-carry-builds-3d-geometry',geo);
+  const labels=[],oldFill=x.fillText;
+  try{
+   x.fillText=v=>labels.push(String(v));
+   relicCarryBanner={text:'ROSE RELIC DELIVERED',t:1};
+   relicCarryHud();
+  }finally{x.fillText=oldFill}
+  ok('relic-carry-hud-and-banner',
+   labels.some(v=>v.includes('RELIC DELIVERED')));
+  room.cleared=false;
+  const beforeClear=essence;
+  relicCarryOnRoomClear();
+  ok('relic-carry-clear-pays',
+   essence>beforeClear&&relicCarry.paid);
+ }finally{
+  room=old.room;state=old.state;paused=old.paused;
+  relicCarry=old.rc;relicCarryRoom=old.rroom;
+  relicCarryBanner=old.banner;relicCarryFx=old.fx;
+  relicCarryRunDelivered=old.run;enemies=old.enemies;
+  P.x=old.Px;P.z=old.Pz;P.y=old.Py;
+  essence=old.essence;life=old.life;combo=old.combo;
+  comboT=old.comboT;toast=old.toast;
+  SAVE.relicCarry=old.save;
+ }
+}
 /* GRAVE BLOOMS: foe deaths leave a short-lived, room-local harvest. */
 const BLOOM_ORDER=['rose','clock','thorn','shield','fever'];
 const BLOOM_DEFS={
@@ -7493,7 +7978,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
- bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);
+ bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -7718,7 +8203,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -7759,7 +8244,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -7784,7 +8269,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
- if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();
+ if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -7810,7 +8295,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);
+  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -7982,7 +8467,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -7995,7 +8480,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -8030,7 +8515,7 @@ function update(dt){t+=dt;
  if(keysDown.a)mx-=1;if(keysDown.d)mx+=1;if(keysDown.w)my-=1;if(keysDown.s)my+=1;
  const ml=Math.hypot(mx,my);if(ml>1){mx/=ml;my/=ml}
  const momentum=augRank('streak')&&combo>=8?1+Math.min(.24,augRank('streak')*.025+augSynergyRank('fervor-streak')*.02):1;
- const sp=(4.7+up.speed*.55+(relics.includes('paw')?.7:0)+(fxT.boots>0?1.5:0))*momentum*biome.pspd*(feverT>0?1.22:1)*(blocking?.42:1)*(hook&&hook.phase==='pull'?0:1)*stanceSpeedMul()*weatherPlayerSpeedMul()*vowSpeedMul()*lanternPlayerSpeedMul();
+ const sp=(4.7+up.speed*.55+(relics.includes('paw')?.7:0)+(fxT.boots>0?1.5:0))*momentum*biome.pspd*(feverT>0?1.22:1)*(blocking?.42:1)*(hook&&hook.phase==='pull'?0:1)*stanceSpeedMul()*weatherPlayerSpeedMul()*vowSpeedMul()*lanternPlayerSpeedMul()*relicCarrySpeedMul();
  P.vx=lerp(P.vx,mx*sp,1-Math.pow(.0001,dt));P.vz=lerp(P.vz,my*sp,1-Math.pow(.0001,dt));
  P.moving=clamp(Math.hypot(P.vx,P.vz)/sp,0,1.4);
  if(ml>.18&&!blocking&&!(hook&&hook.phase==='pull'))P.face=Math.atan2(mx,my);
@@ -8931,7 +9416,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
- aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();
+ aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -9166,25 +9651,25 @@ function hud(){x.clearRect(0,0,W,H);
   if(state==='title'){
    sparkles(14,120,1180);
    x.fillStyle='rgba(255,255,255,.82)';x.font='800 22px system-ui,sans-serif';
-   LORE.forEach((line,i)=>x.fillText(line,360,132+i*29));
+   LORE.forEach((line,i)=>x.fillText(line,360,92+i*29));
    x.fillStyle='#ffd166';x.font='900 22px system-ui,sans-serif';
-   x.fillText(bestLabel(best),360,205);
-   x.fillStyle='#fff';x.font='900 76px system-ui,sans-serif';x.fillText('DIE AGAIN,',360,250);
-   x.fillStyle='#ffd166';x.font='900 124px system-ui,sans-serif';x.fillText('SAINT',360,372);
-   pill(360,452,560,62);skullIcon(128,452,.9,'#fff');clockIcon(184,452,.85);
+   x.fillText(bestLabel(best),360,158);
+   x.fillStyle='#fff';x.font='900 76px system-ui,sans-serif';x.fillText('DIE AGAIN,',360,214);
+   x.fillStyle='#ffd166';x.font='900 124px system-ui,sans-serif';x.fillText('SAINT',360,332);
+   pill(360,408,560,56);skullIcon(128,408,.9,'#fff');clockIcon(184,408,.85);
    x.fillStyle='#fff';x.font='900 34px system-ui,sans-serif';
-   x.fillText('DIE EVERY 10s - KILL = +TIME',452,464);
-   const mb=[{id:'story',cx:360,cy:612,w:560,h:132,label:'PLAY  LV '+SAVE.unlocked},
-    {id:'levels',cx:150,cy:776,w:196,h:128,label:'LEVELS'},
-    {id:'arcade',cx:360,cy:776,w:196,h:128,label:'ARCADE'},
-    {id:'daily',cx:570,cy:776,w:196,h:128,label:'DAILY'},
-    {id:'eshop',cx:360,cy:944,w:560,h:116,label:'\u221e UP'},
-    {id:'how',cx:205,cy:514,w:300,h:50,label:'? HOW TO PLAY'},
-    {id:'armory',cx:360,cy:570,w:300,h:44,label:'✦ SAINT ARMORY'},
-    {id:'ach',cx:520,cy:514,w:300,h:50,label:'* TROPHIES '+achCount()+'/12'},
-    {id:'bestiary',cx:360,cy:1125,w:300,h:50,label:'BESTIARY'},
-    {id:'credits',cx:200,cy:1185,w:280,h:64,label:'CREDITS'},
-    {id:'settings',cx:520,cy:1185,w:280,h:64,label:'SETTINGS'}];
+   x.fillText('DIE EVERY 10s - KILL = +TIME',452,420);
+   const mb=[{id:'story',cx:360,cy:608,w:560,h:118,label:'PLAY  LV '+SAVE.unlocked},
+    {id:'levels',cx:150,cy:748,w:196,h:128,label:'LEVELS'},
+    {id:'arcade',cx:360,cy:748,w:196,h:128,label:'ARCADE'},
+    {id:'daily',cx:570,cy:748,w:196,h:128,label:'DAILY'},
+    {id:'eshop',cx:360,cy:884,w:560,h:104,label:'\u221e UP'},
+    {id:'how',cx:205,cy:462,w:300,h:48,label:'? HOW TO PLAY'},
+    {id:'armory',cx:360,cy:512,w:300,h:42,label:'✦ SAINT ARMORY'},
+    {id:'ach',cx:520,cy:462,w:300,h:48,label:'* TROPHIES '+achCount()+'/12'},
+    {id:'bestiary',cx:360,cy:1072,w:300,h:48,label:'BESTIARY'},
+    {id:'credits',cx:200,cy:1152,w:280,h:64,label:'CREDITS'},
+    {id:'settings',cx:520,cy:1152,w:280,h:64,label:'SETTINGS'}];
    window.__menu=mb;window.__nav=[];window.__passStrip=null;window.__featured=null;
    for(const b of mb){
     panel(b.cx,b.cy,b.w,b.h,32,b.id==='story'?'rgba(255,93,143,.95)':null,
@@ -9205,17 +9690,17 @@ function hud(){x.clearRect(0,0,W,H);
      x.fillText('\u221e',b.cx,iy+24)}
     else calIcon(b.cx,iy,1.05);
     x.fillStyle='#fff';x.font='900 30px system-ui,sans-serif';
-    x.fillText(b.label,b.cx,b.cy+(b.id==='daily'?28:46));
+    x.fillText(b.label,b.cx,b.cy+(b.id==='daily'?16:46));
     if(b.id==='daily'){x.fillStyle='#ffd166';x.font='800 20px system-ui,sans-serif';
-     const day=dailyKey();x.fillText(day,b.cx,b.cy+52);
-     if(SAVE.daily[day])x.fillText('BEST '+SAVE.daily[day],b.cx,b.cy+82)}}
+     const day=dailyKey();x.fillText(day,b.cx,b.cy+40);
+     if(SAVE.daily[day])x.fillText('BEST '+SAVE.daily[day],b.cx,b.cy+60)}}
    x.fillStyle='rgba(255,255,255,.65)';x.font='700 24px system-ui,sans-serif';
    /* tool progression row: sword+shield start, rest unlock */
    const trow=[['sword',1],['shield',1],['bomb',hasTool('bomb')],
     ['boom',hasTool('boom')],['bow',hasTool('bow')],['hook',hasTool('hook')]];
-   trow.forEach((tr,i)=>{const cx=150+i*84,cy=1064;
+   trow.forEach((tr,i)=>{const cx=150+i*84,cy=982;
     x.fillStyle=tr[1]?'rgba(255,209,102,.25)':'rgba(70,55,95,.55)';
-    x.beginPath();x.arc(cx,cy,36,0,6.29);x.fill();
+    x.beginPath();x.arc(cx,cy,32,0,6.29);x.fill();
     x.strokeStyle='rgba(255,209,102,.7)';x.lineWidth=3;x.stroke();
     if(tr[0]==='sword')swordIcon(cx,cy,.85);
     else if(tr[0]==='shield')shieldIcon(cx,cy,.8);
@@ -9226,7 +9711,7 @@ function hud(){x.clearRect(0,0,W,H);
     if(!tr[1])lockIcon(cx+24,cy+24,.55);
     x.fillStyle=tr[1]?'#ffd166':'rgba(255,255,255,.55)';
     x.font='900 17px system-ui,sans-serif';x.textAlign='center';
-    x.fillText(tr[0]==='boom'?'BOOM':tr[0].toUpperCase(),cx,cy+56)});
+    x.fillText(tr[0]==='boom'?'BOOM':tr[0].toUpperCase(),cx,cy+50)});
    return}
   if(state==='bossarchive'){
    x.fillStyle='#ffd166';x.font='900 54px system-ui,sans-serif';x.fillText('BOSS ARCHIVE',360,135);
@@ -9304,8 +9789,8 @@ function hud(){x.clearRect(0,0,W,H);
    x.fillText('\u2039 BACK',360,1180);return}
   if(state==='how'){sparkles(14,130,1100);
    x.fillStyle='#ffd166';x.font='900 64px system-ui,sans-serif';
-   x.fillText('HOW TO PLAY',360,190);
-   panel(360,640,640,800,36,'rgba(30,14,52,.92)','rgba(255,209,102,.8)');
+   x.fillText('HOW TO PLAY',360,150);
+   panel(360,650,640,840,36,'rgba(30,14,52,.92)','rgba(255,209,102,.8)');
    const lines=[['SURVIVE THE CLOCK','You have 10 seconds. Defeat foes to gain time.'],
     ['MOVE','Drag the left joystick or use WASD.'],
     ['ATTACK + DASH','Tap sword / J to attack; tap dash / K to dash.'],
@@ -9320,11 +9805,15 @@ function hud(){x.clearRect(0,0,W,H);
     ['ROSES + RELICS','Collect roses for upgrades and find relics in rooms.'],
     ['RESONANCE POWERS','Spend rose essence: Pulse 5, Aegis 7, Bloom 9, Echo 6. Tap a power or press 5-8.'],
     ['GOAL','Collect boss keys and defeat the Saint.']];
-   lines.forEach((L,i)=>{const ly=262+i*62;
-    x.fillStyle='#ffd166';x.font='900 30px system-ui,sans-serif';
+   let ly=272;
+   for(const L of lines){
+    x.fillStyle='#ffd166';x.font='900 26px system-ui,sans-serif';
     x.fillText(L[0],360,ly);
-    x.fillStyle='rgba(255,255,255,.8)';x.font='700 23px system-ui,sans-serif';
-    x.fillText(L[1],360,ly+32)});
+    x.fillStyle='rgba(255,255,255,.85)';x.font='700 21px system-ui,sans-serif';
+    const wrapped=wrapLines(L[1],560,text=>x.measureText(text).width);
+    wrapped.forEach((line,j)=>x.fillText(line,360,ly+28+j*24));
+    ly+=52+(wrapped.length-1)*24;
+   }
    x.fillStyle='#fff';x.font='900 44px system-ui,sans-serif';
    x.fillText('\u2039 BACK',360,1180);return}
   if(state==='ach'){sparkles(14,130,1100);
@@ -9434,7 +9923,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();}bloomHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();}bloomHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -9796,7 +10285,7 @@ addEventListener('keydown',e=>{unlockAudio();const k=e.key.toLowerCase();keysDow
  if(state==='armory'&&k==='escape')state='title';
  if(state==='bossarchive'&&k==='escape'){state='bestiary';return}
  if((state==='credits'||state==='bestiary')&&k==='escape')state='title';
- if(state==='title'&&(k==='enter'||k===' '))press({x:360,y:612})});
+ if(state==='title'&&(k==='enter'||k===' '))press({x:360,y:608})});
 addEventListener('keyup',e=>keysDown[e.key.toLowerCase()]=false);
 /* demo / screenshot hooks */
 const qs=new URLSearchParams(location.search);
@@ -9903,10 +10392,20 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     x.fillText=function(...a){labels.push(a[0]);return oldFillText.apply(this,a)};hud();
     ok('how-controls-render', ['MOVE','ATTACK + DASH','JUMP + SHIELD','TOOLS','TOOL ORDER','PAUSE + SOUND'].every(label=>labels.includes(label)));
     ok('how-keyboard-render',labels.some(label=>label.includes('WASD'))&&labels.some(label=>label.includes('Q / 1'))&&labels.some(label=>label.includes('P / Esc')));
+    ok('how-text-fits-panel',labels.every(label=>{x.font='700 21px system-ui,sans-serif';return x.measureText(String(label)).width<=600}));
     press({x:360,y:1180});ok('how-back',state==='title');
     window.dispatchEvent(new KeyboardEvent('keydown',{key:'h'}));const opened=state==='how';
     window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));ok('how-key-navigation',opened&&state==='title');
    }finally{x.fillText=oldFillText}}
+  {state='title';paused=false;hud();
+   const boxes=window.__menu.map(b=>({id:b.id,x0:b.cx-b.w/2,x1:b.cx+b.w/2,y0:b.cy-b.h/2,y1:b.cy+b.h/2}));
+   let overlap=null;
+   for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){
+    const a=boxes[i],b=boxes[j];
+    if(a.x0<b.x1&&b.x0<a.x1&&a.y0<b.y1&&b.y0<a.y1)overlap=a.id+'/'+b.id;
+   }
+   ok('title-menu-no-overlap',!overlap);
+   ok('title-menu-inside-screen',boxes.every(b=>b.x0>=0&&b.x1<=720&&b.y0>=0&&b.y1<=1280));}
   {const oldAch=SAVE.ach,oldToast=achToast,oldQueue=achQueue;
    try{SAVE.ach={};achToast=null;achQueue=[];
     unlock('kills10');unlock('kills50');unlock('combo20');unlock('kills10');
@@ -10371,6 +10870,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   choirSelftest(ok);
   mirrorSelftest(ok);
   treadleSelftest(ok);
+  relicCarrySelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
@@ -12780,8 +13280,8 @@ function debilTutorialInit(){
  const el=document.createElement('div');
  el.id='debilLesson';
  el.style.cssText=[
-  'position:fixed','left:50%','top:8px','transform:translateX(-50%)',
-  'z-index:94','max-width:90vw','background:rgba(10,9,8,.85)',
+  'position:fixed','left:50%','top:12.5vh','transform:translateX(-50%)',
+  'z-index:94','max-width:min(90vw,560px)','background:rgba(10,9,8,.85)',
   'border:1px solid rgba(201,162,39,.75)','color:#ece3d0',
   'font-family:monospace','font-size:12px','line-height:1.6',
   'padding:6px 11px','pointer-events:none','text-align:center',
@@ -12790,7 +13290,7 @@ function debilTutorialInit(){
  document.body.appendChild(el);
  setInterval(()=>{
   const lesson=current();
-  if(!lesson||state!=='play'){
+  if(!lesson||state!=='play'||paused){
    el.style.display='none';return;
   }
   let v=0;try{v=lesson.get()}catch(e){}
