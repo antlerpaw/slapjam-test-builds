@@ -3470,9 +3470,11 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    enemies=svE;smoke=svS;P.hp=svHp;invuln=svInv;P.x=svPx;P.z=svPz;P.vx=0;P.vz=0;
   }
   {const svB={room,enemies,pickups,briars,hp:P.hp,x:P.x,z:P.z,y:P.y,vx:P.vx,vz:P.vz,invuln};
-   const br=rooms.find(r=>r.on&&r.kind==='key'&&r.layout===7);
-   const brState=br&&{spawned:br.spawned,cleared:br.cleared,seen:br.seen,props:br.props,savedPickups:br.savedPickups};
-   if(br){room=br;br.spawned=false;br.cleared=false;spawnRoom(br)}
+   /* dungeon seed decides which room gets layout 7, so borrow any
+      fight room and dress it as key/7 for the spawn check */
+   const br=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const brState=br&&{spawned:br.spawned,cleared:br.cleared,seen:br.seen,props:br.props,savedPickups:br.savedPickups,kind:br.kind,layout:br.layout};
+   if(br){room=br;br.kind='key';br.layout=7;br.spawned=false;br.cleared=false;spawnRoom(br)}
    const spawned=!!br&&briars.length===3&&briars.every(b=>Math.abs(b.x)>0||Math.abs(b.z)>0)&&
     briars.every(b=>Math.hypot(b.x,b.z)>1.5);
    ok('briar-spawn-layout',spawned);
@@ -3493,7 +3495,8 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    room=svB.room;enemies=svB.enemies;pickups=svB.pickups;briars=svB.briars;
    P.hp=svB.hp;P.x=svB.x;P.z=svB.z;P.y=svB.y;P.vx=svB.vx;P.vz=svB.vz;invuln=svB.invuln;
    if(brState){br.spawned=brState.spawned;br.cleared=brState.cleared;br.seen=brState.seen;
-    br.props=brState.props;br.savedPickups=brState.savedPickups}
+    br.props=brState.props;br.savedPickups=brState.savedPickups;
+    br.kind=brState.kind;br.layout=brState.layout}
   }
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
