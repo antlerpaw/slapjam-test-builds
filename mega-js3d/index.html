@@ -24421,6 +24421,748 @@ function bookcaseSelftest(ok){
   V=old.V;parts=old.parts;
  }
 }
+/* SAINT SHEPHERD: a flock of six sheep grazes every
+   uncleared fight, key and boss room, and a fenced pen
+   waits in a seeded corner with its gate facing the
+   middle of the floor. Sheep wander and graze, shy
+   away from the saint who comes too close, and panic
+   outright when a foe gets among them, bolting in a
+   stampede that tramples any foe in their path. Herd
+   them by position: stand on the far side of a sheep
+   from the pen and it shies pen-ward, and a sheep that
+   reaches the pen slips through the gate and stays
+   penned, paying on the spot. Kills charge the crook;
+   dashing spends that charge on a whistle that sends
+   every sheep within earshot trotting straight for the
+   pen, while a dash with an uncharged crook is a soft
+   gather-whistle that calms panic and calls the flock
+   to the saint instead. Standing in the crook ring in
+   the opposite corner banks combo time and charges the
+   crook. Foes crowding the pen gate drain the charge
+   and, given time, frighten a penned sheep back out
+   through the gate; getting hurt panics the whole
+   flock and halves the charge, and either spoils a
+   perfect flock. Penning all six completes the flock
+   and pays, more if it was never spoiled, and a fresh
+   flock is turned out to graze. At combo x8 the sheep
+   wear golden bells: faster legs, a longer whistle and
+   a harder stampede. Clearing pays for penned sheep,
+   completed flocks and stampede kills, more if the
+   flock was never spoiled. */
+const SHEPHERD_ROOMS=['fight','key','boss']; const SHEPHERD_FLOCK=6; const SHEPHERD_PEN_R=1.25; const SHEPHERD_GATE_R=1.35; const SHEPHERD_CROOK_R=1.05; const SHEPHERD_BOUND=4.85; const SHEPHERD_SHY_R=1.7; const SHEPHERD_FOE_R=1.5; const SHEPHERD_BASE_CAP=1.45; const SHEPHERD_PANIC_CAP=2.5; const SHEPHERD_WHISTLE_CAP=2.25; const SHEPHERD_STAMPEDE_SPEED=1.85; const SHEPHERD_STAMPEDE_DMG=1.6; const SHEPHERD_GOLD_STAMPEDE_DMG=2.3; const SHEPHERD_KILL_CHARGE=.14; const SHEPHERD_GOLD_KILL_CHARGE=.2; const SHEPHERD_CROOK_CHARGE=.28; const SHEPHERD_CHARGE_DECAY=.02; const SHEPHERD_WHISTLE_COST=.35; const SHEPHERD_WHISTLE_TIME=1.8; const SHEPHERD_GOLD_WHISTLE_TIME=2.4; const SHEPHERD_GATHER_TIME=1.2; const SHEPHERD_BOLT_TIME=2.2;
+SAVE.shepherd=Object.assign(
+ {penned:0,flocks:0,perfectFlocks:0,stampedeHits:0,
+  stampedeKills:0,kills:0,whistles:0,panics:0,
+  drains:0,bolts:0,bestPenned:0,clears:0,perfect:0},
+ SAVE.shepherd||{});
+for(const k of ['penned','flocks','perfectFlocks',
+ 'stampedeHits','stampedeKills','kills','whistles',
+ 'panics','drains','bolts','bestPenned','clears',
+ 'perfect']){
+ const v=+SAVE.shepherd[k];
+ SAVE.shepherd[k]=Number.isFinite(v)&&v>0
+  ?Math.floor(v):0;
+}
+let shepherdRoom=null;
+let shepherdFlock=null;
+let shepherdBanner=null;
+let shepherdClearPaid=false;
+function shepherdEligible(r){
+ return !!r&&SHEPHERD_ROOMS.includes(r.kind)&&
+  !r.cleared;
+}
+function shepherdGolden(){
+ return combo>=8;
+}
+function shepherdResetRun(){
+ shepherdRoom=null;
+ shepherdFlock=null;
+ shepherdBanner=null;
+ shepherdClearPaid=false;
+}
+function shepherdSeed(r){
+ const gx=Number.isFinite(r&&r.gx)?r.gx:2;
+ const gy=Number.isFinite(r&&r.gy)?r.gy:2;
+ const penX=(gx%2===0?1:-1)*4;
+ const penZ=(gy%2===0?1:-1)*4;
+ return {penX,penZ,crookX:-penX,crookZ:-penZ};
+}
+function shepherdTurnOut(p){
+ /* a fresh flock grazes the corner opposite the pen */
+ p.sheep=[];
+ for(let i=0;i<SHEPHERD_FLOCK;i++){
+  const a=i/SHEPHERD_FLOCK*Math.PI*2;
+  p.sheep.push({
+   x:-p.penX*.5+Math.sin(a)*1.15,
+   z:-p.penZ*.5+Math.cos(a)*1.15,
+   vx:0,vz:0,penned:false,panic:0,
+   whistled:false,seed:i*1.37+.4
+  });
+ }
+ p.pennedCount=0;
+ p.flockPerfect=true;
+ p.whistleT=0;
+ p.whistleMode=null;
+}
+function shepherdRoomSetup(r){
+ shepherdBanner=null;
+ shepherdClearPaid=false;
+ shepherdRoom=shepherdEligible(r)?r:null;
+ if(shepherdRoom){
+  const s=shepherdSeed(r);
+  shepherdFlock={
+   penX:s.penX,penZ:s.penZ,
+   crookX:s.crookX,crookZ:s.crookZ,
+   sheep:[],pennedCount:0,flocksDone:0,
+   pennedTotal:0,stampedeHits:0,stampedeKills:0,
+   kills:0,charge:0,whistleT:0,whistleMode:null,
+   crookT:0,drainT:0,drainWarnT:0,gateT:0,
+   perfect:true,flockPerfect:true,elapsed:0
+  };
+  shepherdTurnOut(shepherdFlock);
+  shepherdBanner={
+   text:'SAINT SHEPHERD - PEN THE FLOCK',t:1.7};
+ }else shepherdFlock=null;
+}
+function shepherdSpeedCap(sheep){
+ const p=shepherdFlock;
+ let cap=SHEPHERD_BASE_CAP;
+ if(sheep.panic>.4)cap=SHEPHERD_PANIC_CAP;
+ else if(p.whistleT>0&&sheep.whistled)
+  cap=SHEPHERD_WHISTLE_CAP;
+ return cap*(shepherdGolden()?1.15:1);
+}
+function shepherdOnKill(e){
+ if(!shepherdRoom||room!==shepherdRoom||
+  !shepherdFlock)return;
+ shepherdFlock.kills++;
+ SAVE.shepherd.kills++;
+ shepherdFlock.charge=Math.min(1,
+  shepherdFlock.charge+(shepherdGolden()
+   ?SHEPHERD_GOLD_KILL_CHARGE
+   :SHEPHERD_KILL_CHARGE));
+ for(const sheep of shepherdFlock.sheep)
+  sheep.panic=Math.max(0,sheep.panic-.25);
+}
+function shepherdOnDash(){
+ if(!shepherdRoom||room!==shepherdRoom||
+  !shepherdFlock)return;
+ SAVE.shepherd.whistles++;
+ const p=shepherdFlock;
+ const earshot=3.2+p.charge*2.4;
+ if(p.charge>=SHEPHERD_WHISTLE_COST){
+  /* a charged whistle sends the flock pen-ward */
+  p.charge-=SHEPHERD_WHISTLE_COST;
+  p.whistleMode='pen';
+  p.whistleT=shepherdGolden()
+   ?SHEPHERD_GOLD_WHISTLE_TIME
+   :SHEPHERD_WHISTLE_TIME;
+  let heard=0;
+  for(const sheep of p.sheep){
+   sheep.whistled=!sheep.penned&&
+    Math.hypot(sheep.x-P.x,sheep.z-P.z)<=earshot;
+   if(sheep.whistled)heard++;
+  }
+  shepherdBanner={
+   text:'WHISTLE - '+heard+' TO THE PEN',t:.9};
+  beep(1180,.14,'sine');
+ }else{
+  /* a soft whistle calms and gathers the flock */
+  p.whistleMode='gather';
+  p.whistleT=SHEPHERD_GATHER_TIME;
+  for(const sheep of p.sheep){
+   sheep.whistled=!sheep.penned&&
+    Math.hypot(sheep.x-P.x,sheep.z-P.z)<=earshot;
+   if(sheep.whistled)sheep.panic=0;
+  }
+  shepherdBanner={text:'GATHER TO ME',t:.8};
+  beep(880,.12,'sine');
+ }
+}
+function shepherdOnHurt(){
+ if(!shepherdRoom||room!==shepherdRoom||
+  !shepherdFlock)return;
+ const p=shepherdFlock;
+ p.perfect=false;
+ p.flockPerfect=false;
+ p.charge*=.5;
+ p.whistleT=0;
+ p.whistleMode=null;
+ for(const sheep of p.sheep){
+  sheep.whistled=false;
+  if(!sheep.penned)sheep.panic=1;
+ }
+ SAVE.shepherd.panics++;
+ shepherdBanner={text:'THE FLOCK PANICS',t:.9};
+}
+function shepherdOnPenned(sheep){
+ const p=shepherdFlock;
+ sheep.penned=true;
+ sheep.panic=0;
+ sheep.whistled=false;
+ p.pennedCount++;
+ p.pennedTotal++;
+ SAVE.shepherd.penned++;
+ addScore(90);
+ burst(p.penX,1,p.penZ,0xf2ead8,12,2.6);
+ beep(740,.1,'triangle');
+ if(p.pennedCount>=SHEPHERD_FLOCK){
+  p.flocksDone++;
+  SAVE.shepherd.flocks++;
+  const perfectFlock=p.flockPerfect;
+  if(perfectFlock){
+   SAVE.shepherd.perfectFlocks++;
+   essence+=2;
+   life=Math.min(maxLife,life+1);
+  }
+  addScore(perfectFlock?550:300);
+  shepherdBanner={
+   text:perfectFlock?'PERFECT FLOCK PENNED'
+    :'FLOCK PENNED',t:1.5};
+  burst(p.penX,1.6,p.penZ,
+   perfectFlock?0xffd166:0xf2ead8,26,3.6);
+  shepherdTurnOut(p);
+ }else{
+  shepherdBanner={
+   text:'PENNED '+p.pennedCount+'/'+SHEPHERD_FLOCK,
+   t:.9};
+ }
+}
+function shepherdBolt(){
+ /* a foe at the gate frightens one sheep back out */
+ const p=shepherdFlock;
+ const sheep=p.sheep.find(s=>s.penned);
+ if(!sheep)return;
+ sheep.penned=false;
+ sheep.panic=1;
+ p.pennedCount--;
+ p.perfect=false;
+ p.flockPerfect=false;
+ const a=Math.atan2(-p.penX,-p.penZ);
+ sheep.x=p.penX+Math.sin(a)*(SHEPHERD_PEN_R+.5);
+ sheep.z=p.penZ+Math.cos(a)*(SHEPHERD_PEN_R+.5);
+ sheep.vx=Math.sin(a)*2.2;
+ sheep.vz=Math.cos(a)*2.2;
+ SAVE.shepherd.bolts++;
+ shepherdBanner={text:'A SHEEP BOLTS THE PEN',t:1};
+ beep(420,.14,'square');
+}
+function shepherdStampede(sheep,speed){
+ const p=shepherdFlock;
+ if(speed<SHEPHERD_STAMPEDE_SPEED)return;
+ const dmg=shepherdGolden()
+  ?SHEPHERD_GOLD_STAMPEDE_DMG
+  :SHEPHERD_STAMPEDE_DMG;
+ for(const e of[...enemies]){
+  if(e.dead)continue;
+  e.shepherdCd=Math.max(0,(e.shepherdCd||0)-.016);
+  if(Math.hypot(e.x-sheep.x,e.z-sheep.z)>.6)
+   continue;
+  if(e.shepherdCd>0)continue;
+  e.shepherdCd=.9;
+  p.stampedeHits++;
+  SAVE.shepherd.stampedeHits++;
+  const kx=sheep.vx/speed*3.4;
+  const kz=sheep.vz/speed*3.4;
+  damageEnemy(e,dmg,kx,kz);
+  burst(e.x,.8,e.z,0xf2ead8,10,2.6);
+  if(e.dead){
+   p.stampedeKills++;
+   SAVE.shepherd.stampedeKills++;
+  }
+ }
+}
+function shepherdUpdateSheep(sheep,dt){
+ const p=shepherdFlock;
+ if(sheep.penned){
+  /* penned sheep mill about their slots in the pen */
+  const a=sheep.seed+p.elapsed*.25;
+  const tx=p.penX+Math.sin(a)*.55;
+  const tz=p.penZ+Math.cos(a)*.55;
+  sheep.vx=(tx-sheep.x)*2;
+  sheep.vz=(tz-sheep.z)*2;
+  sheep.x+=sheep.vx*dt;
+  sheep.z+=sheep.vz*dt;
+  return;
+ }
+ sheep.panic=Math.max(0,sheep.panic-dt*.35);
+ let ax=Math.sin(p.elapsed*.7+sheep.seed)*.7;
+ let az=Math.cos(p.elapsed*.55+sheep.seed*1.7)*.7;
+ const whistled=p.whistleT>0&&sheep.whistled;
+ if(whistled&&p.whistleMode==='pen'){
+  const dx=p.penX-sheep.x,dz=p.penZ-sheep.z;
+  const d=Math.hypot(dx,dz)||1;
+  ax+=dx/d*6.5;az+=dz/d*6.5;
+ }else if(whistled&&p.whistleMode==='gather'){
+  const dx=P.x-sheep.x,dz=P.z-sheep.z;
+  const d=Math.hypot(dx,dz)||1;
+  if(d>1.35){ax+=dx/d*5.5;az+=dz/d*5.5;}
+  else{ax-=sheep.vx*2.4;az-=sheep.vz*2.4;}
+ }else{
+  /* sheep shy away from a saint who crowds them */
+  const dx=sheep.x-P.x,dz=sheep.z-P.z;
+  const d=Math.hypot(dx,dz);
+  if(d<SHEPHERD_SHY_R&&d>.001){
+   const push=(SHEPHERD_SHY_R-d)*4.4;
+   ax+=dx/d*push;az+=dz/d*push;
+  }
+ }
+ /* foes among the flock are panic, always */
+ for(const e of enemies){
+  if(e.dead)continue;
+  const dx=sheep.x-e.x,dz=sheep.z-e.z;
+  const d=Math.hypot(dx,dz);
+  if(d<SHEPHERD_FOE_R&&d>.001){
+   sheep.panic=Math.min(1,sheep.panic+dt*1.6);
+   const push=(SHEPHERD_FOE_R-d)*5;
+   ax+=dx/d*push;az+=dz/d*push;
+  }
+ }
+ /* flockmates keep a little distance from each other */
+ for(const other of p.sheep){
+  if(other===sheep||other.penned)continue;
+  const dx=sheep.x-other.x,dz=sheep.z-other.z;
+  const d=Math.hypot(dx,dz);
+  if(d<.65&&d>.001){
+   ax+=dx/d*(.65-d)*3;
+   az+=dz/d*(.65-d)*3;
+  }
+ }
+ /* the open gate draws a sheep that comes close */
+ const penDx=p.penX-sheep.x,penDz=p.penZ-sheep.z;
+ const penD=Math.hypot(penDx,penDz);
+ if(penD<1.9&&penD>.001){
+  ax+=penDx/penD*2.6;
+  az+=penDz/penD*2.6;
+ }
+ sheep.vx+=ax*dt;
+ sheep.vz+=az*dt;
+ const damp=Math.max(0,1-2.2*dt);
+ sheep.vx*=damp;sheep.vz*=damp;
+ let speed=Math.hypot(sheep.vx,sheep.vz);
+ const cap=shepherdSpeedCap(sheep);
+ if(speed>cap){
+  sheep.vx*=cap/speed;
+  sheep.vz*=cap/speed;
+  speed=cap;
+ }
+ sheep.x+=sheep.vx*dt;
+ sheep.z+=sheep.vz*dt;
+ if(sheep.x>SHEPHERD_BOUND){
+  sheep.x=SHEPHERD_BOUND;sheep.vx*=-.6;
+ }else if(sheep.x<-SHEPHERD_BOUND){
+  sheep.x=-SHEPHERD_BOUND;sheep.vx*=-.6;
+ }
+ if(sheep.z>SHEPHERD_BOUND){
+  sheep.z=SHEPHERD_BOUND;sheep.vz*=-.6;
+ }else if(sheep.z<-SHEPHERD_BOUND){
+  sheep.z=-SHEPHERD_BOUND;sheep.vz*=-.6;
+ }
+ shepherdStampede(sheep,speed);
+ if(Math.hypot(sheep.x-p.penX,sheep.z-p.penZ)<=
+  SHEPHERD_PEN_R)
+  shepherdOnPenned(sheep);
+}
+function shepherdUpdate(dt){
+ if(shepherdBanner&&(shepherdBanner.t-=dt)<=0)
+  shepherdBanner=null;
+ if(!shepherdRoom||room!==shepherdRoom||
+  !shepherdFlock||state!=='play')return;
+ const p=shepherdFlock;
+ p.elapsed+=dt;
+ p.drainWarnT=Math.max(0,p.drainWarnT-dt);
+ if(p.whistleT>0){
+  p.whistleT-=dt;
+  if(p.whistleT<=0){
+   p.whistleMode=null;
+   for(const sheep of p.sheep)sheep.whistled=false;
+  }
+ }
+ /* foes crowding the gate drain and frighten */
+ let drainer=null;
+ for(const e of enemies){
+  if(e.dead)continue;
+  if(Math.hypot(e.x-p.penX,e.z-p.penZ)<
+   SHEPHERD_GATE_R){
+   drainer=e;break;
+  }
+ }
+ if(drainer){
+  p.perfect=false;
+  p.charge=Math.max(0,p.charge-.3*dt);
+  p.drainT+=dt;
+  p.gateT+=dt;
+  if(p.drainT>=1){
+   p.drainT-=1;
+   SAVE.shepherd.drains++;
+   if(p.drainWarnT<=0){
+    p.drainWarnT=2.4;
+    shepherdBanner={
+     text:'FOES AT THE PEN GATE',t:1};
+   }
+  }
+  if(p.gateT>=SHEPHERD_BOLT_TIME){
+   p.gateT=0;
+   shepherdBolt();
+  }
+ }else{
+  p.drainT=Math.max(0,p.drainT-dt*1.5);
+  p.gateT=Math.max(0,p.gateT-dt*1.5);
+ }
+ /* the crook ring banks time and charges the crook */
+ if(Math.hypot(P.x-p.crookX,P.z-p.crookZ)<
+  SHEPHERD_CROOK_R){
+  p.charge=Math.min(1,
+   p.charge+SHEPHERD_CROOK_CHARGE*dt);
+  p.crookT+=dt;
+  if(p.crookT>=2.5){
+   p.crookT-=2.5;
+   comboT=Math.min(comboDuration()+3,comboT+1);
+   addScore(35);
+   shepherdBanner={
+    text:'CROOK RING BANKED +1s',t:.8};
+  }
+ }else p.crookT=Math.max(0,p.crookT-dt*.5);
+ p.charge=Math.max(0,
+  p.charge-SHEPHERD_CHARGE_DECAY*dt);
+ for(const sheep of[...p.sheep])
+  shepherdUpdateSheep(sheep,dt);
+}
+function shepherdOnRoomClear(){
+ if(!shepherdRoom||room!==shepherdRoom||
+  !shepherdFlock||shepherdClearPaid)return;
+ shepherdClearPaid=true;
+ const p=shepherdFlock;
+ const perfect=p.perfect;
+ const rose=2+Math.floor(p.pennedTotal/2)+
+  p.flocksDone+(perfect?2:0);
+ const time=1+Math.floor(p.kills/3)+
+  (perfect?1:0);
+ const points=200+p.pennedTotal*80+
+  p.flocksDone*240+p.stampedeKills*120+
+  (perfect?260:0);
+ essence+=rose;
+ life=Math.min(maxLife,life+time);
+ addScore(points);
+ SAVE.shepherd.clears++;
+ if(perfect)SAVE.shepherd.perfect++;
+ if(p.pennedTotal>SAVE.shepherd.bestPenned)
+  SAVE.shepherd.bestPenned=p.pennedTotal;
+ shepherdBanner={
+  text:(perfect?'PERFECT FLOCK':'FLOCK PAID')+
+  ' +'+rose+' ROSE +'+time+'s',t:1.8};
+ burst(0,2.2,0,perfect?0xffd166:0xf2ead8,30,3.8);
+ save();
+}
+function shepherdDrawSheep(sheep){
+ const gold=shepherdGolden();
+ const speed=Math.hypot(sheep.vx,sheep.vz);
+ const face=speed>.15
+  ?Math.atan2(sheep.vx,sheep.vz):sheep.seed;
+ const fx=Math.sin(face),fz=Math.cos(face);
+ const bob=Math.sin(shepherdFlock.elapsed*7+
+  sheep.seed*3)*.04*Math.min(1,speed);
+ /* legs */
+ for(const side of[-1,1])for(const end of[-1,1]){
+  const lx=sheep.x+fx*end*.26-fz*side*.16;
+  const lz=sheep.z+fz*end*.26+fx*side*.16;
+  box(lx,.2,lz,.11,.4,.11,0x3a3348,0,0,.95);
+ }
+ /* woolly body and head */
+ sph(sheep.x,.62+bob,sheep.z,.42,
+  sheep.penned?0xffffff:0xf2ead8,.82,.98);
+ sph(sheep.x-fx*.2,.78+bob,sheep.z-fz*.2,.3,
+  0xe8dcc4,.8,.95);
+ box(sheep.x+fx*.48,.62+bob,sheep.z+fz*.48,
+  .26,.3,.26,0x4a3a4a,face,0,.98);
+ for(const side of[-1,1])
+  box(sheep.x+fx*.42-fz*side*.2,.78+bob,
+   sheep.z+fz*.42+fx*side*.2,.16,.08,.1,
+   0x4a3a4a,face,0,.95);
+ /* the bell: golden at combo x8, brass otherwise */
+ sph(sheep.x+fx*.36,.38,sheep.z+fz*.36,.09,
+  gold?0xffd166:0xb08a3a,1,.95);
+ if(sheep.panic>.4)
+  sph(sheep.x,1.3,sheep.z,.12,0xff5d5d,1,.9);
+ const p=shepherdFlock;
+ if(p.whistleT>0&&sheep.whistled&&!sheep.penned){
+  for(let i=0;i<6;i++){
+   const t=i/6*Math.PI*2+p.elapsed*3;
+   box(sheep.x+Math.sin(t)*.62,.1,
+    sheep.z+Math.cos(t)*.62,.2,.07,.2,
+    gold?0xffd166:0x7be4c8,t,0,.65);
+  }
+ }
+}
+function shepherdDraw(){
+ if(room!==shepherdRoom||!shepherdFlock)return;
+ const p=shepherdFlock;
+ const gold=shepherdGolden();
+ /* the pen fence, gate gap facing the room centre */
+ const gateA=Math.atan2(-p.penX,-p.penZ);
+ for(let i=0;i<16;i++){
+  const a=i/16*Math.PI*2;
+  let da=Math.abs(a-gateA)%(Math.PI*2);
+  if(da>Math.PI)da=Math.PI*2-da;
+  if(da<.42)continue;
+  const px=p.penX+Math.sin(a)*SHEPHERD_PEN_R;
+  const pz=p.penZ+Math.cos(a)*SHEPHERD_PEN_R;
+  box(px,.42,pz,.13,.84,.13,0x6a4a2e,0,0,.98);
+  box(px,.72,pz,.52,.09,.09,0x8a6238,a,0,.95);
+  box(px,.38,pz,.52,.09,.09,0x8a6238,a,0,.95);
+ }
+ /* gate posts stand taller, with a lintel */
+ for(const side of[-1,1]){
+  const a=gateA+side*.42;
+  box(p.penX+Math.sin(a)*SHEPHERD_PEN_R,.6,
+   p.penZ+Math.cos(a)*SHEPHERD_PEN_R,
+   .17,1.2,.17,0x5a3a22,0,0,.98);
+ }
+ sph(p.penX+Math.sin(gateA)*SHEPHERD_PEN_R,1.35,
+  p.penZ+Math.cos(gateA)*SHEPHERD_PEN_R,.14,
+  gold?0xffd166:0xd8b36a,1,.9);
+ /* straw bedding inside the pen */
+ for(let i=0;i<9;i++){
+  const a=i*2.4;
+  box(p.penX+Math.sin(a)*.7,.06,
+   p.penZ+Math.cos(a)*.7,.4,.06,.24,
+   0xd8b36a,a,0,.7);
+ }
+ for(const sheep of p.sheep)shepherdDrawSheep(sheep);
+ /* penned pips along the north edge */
+ for(let i=0;i<SHEPHERD_FLOCK;i++)
+  box(-1.5+i*.6,.12,-5.15,.36,.14,.2,
+   i<p.pennedCount?0xf2ead8:0x3a3348,0,0,.9);
+ /* charge pips along the south floor */
+ for(let i=0;i<10;i++){
+  const filled=p.charge>=(i+1)/10;
+  box(-1.9+i*.42,.08,5.15,.3,.07,.3,
+   filled?(gold?0xffd166:0x7be4c8):0x3a3348,
+   0,0,.75);
+ }
+ /* the crook post and its ring */
+ box(p.crookX,.7,p.crookZ,.14,1.4,.14,0x5a3a22,0,0,1);
+ box(p.crookX+.22,1.42,p.crookZ,.44,.13,.13,
+  0x5a3a22,0,0,1);
+ box(p.crookX+.42,1.24,p.crookZ,.13,.4,.13,
+  0x5a3a22,0,0,1);
+ sph(p.crookX,1.55,p.crookZ,.13,
+  gold?0xffd166:0x7be4c8,1,.9);
+ const ringHex=gold?0xffd166:0x7be4c8;
+ for(let i=0;i<12;i++){
+  const t=i/12*Math.PI*2;
+  box(p.crookX+Math.sin(t)*SHEPHERD_CROOK_R,.07,
+   p.crookZ+Math.cos(t)*SHEPHERD_CROOK_R,
+   .26,.06,.26,ringHex,t,0,.5);
+ }
+ /* a foe at the gate gets a tell */
+ for(const e of enemies){
+  if(e.dead)continue;
+  if(Math.hypot(e.x-p.penX,e.z-p.penZ)<
+   SHEPHERD_GATE_R)
+   sph(e.x,1.85,e.z,.13,0xff5d5d,1,.9);
+ }
+}
+function shepherdHud(){
+ if(!shepherdBanner)return;
+ x.save();
+ x.textAlign='center';
+ x.font='bold 23px system-ui';
+ x.lineWidth=5;
+ x.strokeStyle='rgba(20,12,30,.86)';
+ x.fillStyle=shepherdGolden()?'#ffe08a':'#ffeedd';
+ x.strokeText(shepherdBanner.text,W/2,812);
+ x.fillText(shepherdBanner.text,W/2,812);
+ x.restore();
+}
+function shepherdSelftest(ok){
+ const old={room,state,shepherdRoom,shepherdFlock,
+  banner:shepherdBanner,paid:shepherdClearPaid,
+  enemies,Px:P.x,Pz:P.z,combo,comboT,essence,life,
+  maxLife,score,save:SAVE.shepherd,V,parts};
+ try{
+  SAVE.shepherd={penned:0,flocks:0,perfectFlocks:0,
+   stampedeHits:0,stampedeKills:0,kills:0,
+   whistles:0,panics:0,drains:0,bolts:0,
+   bestPenned:0,clears:0,perfect:0};
+  parts=[];
+  const r={kind:'fight',gx:2,gy:1,cleared:false};
+  room=r;state='play';combo=0;comboT=2;essence=0;
+  life=5;maxLife=10;score=0;enemies=[];
+  P.x=0;P.z=0;
+  shepherdRoomSetup(r);
+  ok('shepherd-created',!!shepherdFlock&& shepherdRoom===r&& shepherdFlock.sheep.length===SHEPHERD_FLOCK);
+  ok('shepherd-banner', shepherdBanner.text.includes('SAINT SHEPHERD'));
+  ok('shepherd-seeded-pen', shepherdFlock.penX===4&& shepherdFlock.penZ===-4&& shepherdFlock.crookX===-4);
+  shepherdRoomSetup({kind:'shop',cleared:false});
+  ok('shepherd-shop-excluded', !shepherdFlock&&shepherdRoom===null);
+  shepherdRoomSetup({kind:'fight',cleared:true});
+  ok('shepherd-cleared-excluded',!shepherdFlock);
+  room=r;shepherdRoomSetup(r);
+  const charge0=shepherdFlock.charge;
+  shepherdOnKill(null);
+  ok('shepherd-kill-charges', shepherdFlock.charge>charge0+.1&& shepherdFlock.kills===1&& SAVE.shepherd.kills===1);
+  /* sheep shy away from a crowding saint */
+  shepherdRoomSetup(r);room=r;combo=0;enemies=[];
+  const shy=shepherdFlock.sheep[0];
+  shy.x=0;shy.z=0;shy.vx=0;shy.vz=0;
+  for(const s of shepherdFlock.sheep.slice(1)){
+   s.x=-4.5;s.z=4.5;s.vx=0;s.vz=0;
+  }
+  P.x=.8;P.z=0;
+  shepherdUpdate(.15);
+  ok('shepherd-shies-from-saint',shy.vx<0&&shy.x<0);
+  /* a sheep reaching the pen is penned and pays */
+  shepherdRoomSetup(r);room=r;combo=0;enemies=[];
+  const stray=shepherdFlock.sheep[0];
+  stray.x=shepherdFlock.penX;
+  stray.z=shepherdFlock.penZ;
+  stray.vx=0;stray.vz=0;
+  P.x=0;P.z=0;
+  const score0=score;
+  shepherdUpdate(.05);
+  ok('shepherd-penned-pays',stray.penned&& shepherdFlock.pennedCount===1&& SAVE.shepherd.penned===1&&score>score0);
+  /* a charged whistle sends sheep pen-ward */
+  shepherdRoomSetup(r);room=r;combo=0;enemies=[];
+  shepherdFlock.charge=1;
+  const called=shepherdFlock.sheep[0];
+  called.x=0;called.z=0;called.vx=0;called.vz=0;
+  for(const s of shepherdFlock.sheep.slice(1)){
+   s.x=-4.5;s.z=4.5;s.vx=0;s.vz=0;
+  }
+  P.x=1;P.z=0;
+  shepherdOnDash();
+  ok('shepherd-whistle-spends', shepherdFlock.charge<.7&& shepherdFlock.whistleMode==='pen'&& called.whistled&&SAVE.shepherd.whistles===1);
+  shepherdUpdate(.2);
+  ok('shepherd-whistle-penward',called.vx>0&& called.vz<0);
+  /* an uncharged dash gathers and calms instead */
+  shepherdRoomSetup(r);room=r;combo=0;enemies=[];
+  const lost=shepherdFlock.sheep[0];
+  lost.x=-2;lost.z=0;lost.vx=0;lost.vz=0;
+  lost.panic=.9;
+  for(const s of shepherdFlock.sheep.slice(1)){
+   s.x=-4.5;s.z=4.5;s.vx=0;s.vz=0;
+  }
+  P.x=0;P.z=0;
+  shepherdOnDash();
+  ok('shepherd-gather-calms', shepherdFlock.whistleMode==='gather'&& lost.panic===0);
+  shepherdUpdate(.2);
+  ok('shepherd-gather-approaches',lost.vx>0);
+  /* a panicking sheep stampedes through foes */
+  shepherdRoomSetup(r);room=r;combo=0;
+  const bolter=shepherdFlock.sheep[0];
+  bolter.x=0;bolter.z=0;bolter.vx=2.5;bolter.vz=0;
+  bolter.panic=1;
+  for(const s of shepherdFlock.sheep.slice(1)){
+   s.x=-4.5;s.z=4.5;s.vx=0;s.vz=0;
+  }
+  const trampled={x:.45,z:0,r:.4,hp:30,maxhp:30,
+   vx:0,vz:0,dead:false,flash:0};
+  const bystander={x:0,z:4,r:.4,hp:30,maxhp:30,
+   vx:0,vz:0,dead:false,flash:0};
+  enemies=[trampled,bystander];
+  P.x=-4.5;P.z=-4.5;
+  shepherdUpdate(.04);
+  ok('shepherd-stampede-hits',trampled.hp<29&& bystander.hp===30&& SAVE.shepherd.stampedeHits===1);
+  ok('shepherd-stampede-shoves',trampled.vx>0);
+  /* golden bells raise the speed cap */
+  combo=8;
+  ok('shepherd-golden-faster', shepherdGolden()&& shepherdSpeedCap(bolter)>SHEPHERD_PANIC_CAP);
+  combo=0;
+  /* penning the last sheep completes the flock */
+  shepherdRoomSetup(r);room=r;combo=0;enemies=[];
+  for(const s of shepherdFlock.sheep.slice(0,5)){
+   s.penned=true;s.x=shepherdFlock.penX;
+   s.z=shepherdFlock.penZ;
+  }
+  shepherdFlock.pennedCount=5;
+  const last=shepherdFlock.sheep[5];
+  last.x=shepherdFlock.penX;
+  last.z=shepherdFlock.penZ;
+  last.vx=0;last.vz=0;
+  P.x=0;P.z=0;
+  const essFlock=essence;
+  shepherdUpdate(.05);
+  ok('shepherd-perfect-flock-pays', SAVE.shepherd.flocks===1&& SAVE.shepherd.perfectFlocks===1&& essence>essFlock&& shepherdFlock.pennedCount===0&& shepherdFlock.sheep.length===SHEPHERD_FLOCK);
+  /* hurt panics the flock and halves the charge */
+  shepherdFlock.charge=.8;
+  shepherdOnHurt();
+  ok('shepherd-hurt-panics', shepherdFlock.sheep.every(s=>s.panic===1)&& Math.abs(shepherdFlock.charge-.4)<1e-9&& !shepherdFlock.perfect&& SAVE.shepherd.panics===1);
+  /* the crook ring banks combo time and charge */
+  shepherdRoomSetup(r);room=r;combo=0;comboT=2;
+  enemies=[];
+  P.x=shepherdFlock.crookX;
+  P.z=shepherdFlock.crookZ;
+  for(let i=0;i<26;i++)shepherdUpdate(.1);
+  ok('shepherd-crook-banks',comboT>2&& shepherdFlock.charge>.3);
+  /* foes at the gate drain the charge */
+  shepherdRoomSetup(r);room=r;combo=0;
+  shepherdFlock.charge=.9;
+  P.x=0;P.z=0;
+  const gateFoe={x:shepherdFlock.penX+.4,
+   z:shepherdFlock.penZ,r:.4,hp:30,maxhp:30,vx:0,
+   vz:0,dead:false,flash:0};
+  enemies=[gateFoe];
+  shepherdUpdate(1.05);
+  ok('shepherd-gate-drains', shepherdFlock.charge<.65&& !shepherdFlock.perfect&& SAVE.shepherd.drains===1);
+  /* given time, a gate foe bolts a penned sheep */
+  const pennedOne=shepherdFlock.sheep[0];
+  pennedOne.penned=true;
+  pennedOne.x=shepherdFlock.penX;
+  pennedOne.z=shepherdFlock.penZ;
+  shepherdFlock.pennedCount=1;
+  shepherdFlock.gateT=SHEPHERD_BOLT_TIME-.05;
+  shepherdUpdate(.1);
+  ok('shepherd-gate-bolts',!pennedOne.penned&& shepherdFlock.pennedCount===0&& SAVE.shepherd.bolts===1);
+  /* a stampede kill is counted */
+  shepherdRoomSetup(r);room=r;combo=0;
+  room.cleared=true;
+  const killer=shepherdFlock.sheep[0];
+  killer.x=0;killer.z=0;killer.vx=2.5;killer.vz=0;
+  killer.panic=1;
+  for(const s of shepherdFlock.sheep.slice(1)){
+   s.x=-4.5;s.z=4.5;s.vx=0;s.vz=0;
+  }
+  const frail={x:.45,z:0,r:.4,hp:1,maxhp:1,vx:0,
+   vz:0,dead:false,flash:0};
+  const witness={x:-4,z:4,r:.4,hp:30,maxhp:30,vx:0,
+   vz:0,dead:false,flash:0};
+  enemies=[frail,witness];P.x=-4.5;P.z=-4.5;
+  shepherdUpdate(.04);
+  ok('shepherd-stampede-kill-counted',frail.dead&& SAVE.shepherd.stampedeKills===1);
+  room.cleared=false;
+  /* clear pays once, perfect only when unspoiled */
+  shepherdFlock.perfect=true;
+  shepherdFlock.pennedTotal=8;
+  shepherdFlock.flocksDone=1;
+  shepherdFlock.stampedeKills=2;
+  shepherdClearPaid=false;
+  const ess0=essence;
+  shepherdOnRoomClear();
+  ok('shepherd-clear-pays',essence>ess0&& SAVE.shepherd.clears===1&& SAVE.shepherd.perfect===1&& SAVE.shepherd.bestPenned===8);
+  const ess1=essence;
+  shepherdOnRoomClear();
+  ok('shepherd-clear-once',essence===ess1);
+  V=[];shepherdDraw();
+  ok('shepherd-draw-geometry',V.length>80);
+  shepherdHud();
+  ok('shepherd-banner-only-hud',true);
+  ok('shepherd-save-sanitized', Object.values(SAVE.shepherd).every( v=>Number.isInteger(v)&&v>=0));
+  shepherdResetRun();
+  ok('shepherd-reset', shepherdFlock===null&&shepherdRoom===null);
+ }finally{
+  room=old.room;state=old.state;
+  shepherdRoom=old.shepherdRoom;
+  shepherdFlock=old.shepherdFlock;
+  shepherdBanner=old.banner;
+  shepherdClearPaid=old.paid;enemies=old.enemies;
+  P.x=old.Px;P.z=old.Pz;combo=old.combo;
+  comboT=old.comboT;essence=old.essence;
+  life=old.life;maxLife=old.maxLife;
+  score=old.score;SAVE.shepherd=old.save;
+  V=old.V;parts=old.parts;
+ }
+}
 /* SAINT VOWS: three visible altars in every uncleared fight, key and
    boss room. Stand in an altar ring to swear that vow: a real gift
    with a real price, kept until death or a new vow replaces it.
@@ -27227,7 +27969,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
-bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);myceliumRoomSetup(r);carillonRoomSetup(r);censerRoomSetup(r);lodestoneRoomSetup(r);glacierRoomSetup(r);abacusRoomSetup(r);windmillRoomSetup(r);dovecoteRoomSetup(r);sundialRoomSetup(r);anvilRoomSetup(r);greenhouseRoomSetup(r);ballistaRoomSetup(r);millstoneRoomSetup(r);derrickRoomSetup(r);portcullisRoomSetup(r);observatoryRoomSetup(r);partitionRoomSetup(r);daisRoomSetup(r);dominoRoomSetup(r);prismRoomSetup(r);pressRoomSetup(r);aqueductRoomSetup(r);billiardRoomSetup(r);knightRoomSetup(r);trebuchetRoomSetup(r);mangonelRoomSetup(r);waterwheelRoomSetup(r);bookcaseRoomSetup(r);
+bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);myceliumRoomSetup(r);carillonRoomSetup(r);censerRoomSetup(r);lodestoneRoomSetup(r);glacierRoomSetup(r);abacusRoomSetup(r);windmillRoomSetup(r);dovecoteRoomSetup(r);sundialRoomSetup(r);anvilRoomSetup(r);greenhouseRoomSetup(r);ballistaRoomSetup(r);millstoneRoomSetup(r);derrickRoomSetup(r);portcullisRoomSetup(r);observatoryRoomSetup(r);partitionRoomSetup(r);daisRoomSetup(r);dominoRoomSetup(r);prismRoomSetup(r);pressRoomSetup(r);aqueductRoomSetup(r);billiardRoomSetup(r);knightRoomSetup(r);trebuchetRoomSetup(r);mangonelRoomSetup(r);waterwheelRoomSetup(r);bookcaseRoomSetup(r);shepherdRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -27452,7 +28194,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();myceliumResetRun();carillonResetRun();censerResetRun();lodestoneResetRun();glacierResetRun();abacusResetRun();windmillResetRun();dovecoteResetRun();sundialResetRun();anvilResetRun();greenhouseResetRun();ballistaResetRun();millstoneResetRun();derrickResetRun();portcullisResetRun();observatoryResetRun();partitionResetRun();daisResetRun();dominoResetRun();prismResetRun();pressResetRun();aqueductResetRun();billiardResetRun();knightResetRun();trebuchetResetRun();mangonelResetRun();waterwheelResetRun();bookcaseResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();myceliumResetRun();carillonResetRun();censerResetRun();lodestoneResetRun();glacierResetRun();abacusResetRun();windmillResetRun();dovecoteResetRun();sundialResetRun();anvilResetRun();greenhouseResetRun();ballistaResetRun();millstoneResetRun();derrickResetRun();portcullisResetRun();observatoryResetRun();partitionResetRun();daisResetRun();dominoResetRun();prismResetRun();pressResetRun();aqueductResetRun();billiardResetRun();knightResetRun();trebuchetResetRun();mangonelResetRun();waterwheelResetRun();bookcaseResetRun();shepherdResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -27493,7 +28235,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();greenhouseOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();derrickOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();portcullisOnRoomClear();observatoryOnRoomClear();partitionOnRoomClear();daisOnRoomClear();dominoOnRoomClear();prismOnRoomClear();pressOnRoomClear();aqueductOnRoomClear();billiardOnRoomClear();knightOnRoomClear();trebuchetOnRoomClear();mangonelOnRoomClear();waterwheelOnRoomClear();bookcaseOnRoomClear();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();greenhouseOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();derrickOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();portcullisOnRoomClear();observatoryOnRoomClear();partitionOnRoomClear();daisOnRoomClear();dominoOnRoomClear();prismOnRoomClear();pressOnRoomClear();aqueductOnRoomClear();billiardOnRoomClear();knightOnRoomClear();trebuchetOnRoomClear();mangonelOnRoomClear();waterwheelOnRoomClear();bookcaseOnRoomClear();shepherdOnRoomClear();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -27518,7 +28260,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
-if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();derrickOnRoomClear();greenhouseOnRoomClear();portcullisOnRoomClear();observatoryOnRoomClear();partitionOnRoomClear();daisOnRoomClear();dominoOnRoomClear();prismOnRoomClear();pressOnRoomClear();aqueductOnRoomClear();billiardOnRoomClear();knightOnRoomClear();trebuchetOnRoomClear();mangonelOnRoomClear();waterwheelOnRoomClear();bookcaseOnRoomClear();
+if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();derrickOnRoomClear();greenhouseOnRoomClear();portcullisOnRoomClear();observatoryOnRoomClear();partitionOnRoomClear();daisOnRoomClear();dominoOnRoomClear();prismOnRoomClear();pressOnRoomClear();aqueductOnRoomClear();billiardOnRoomClear();knightOnRoomClear();trebuchetOnRoomClear();mangonelOnRoomClear();waterwheelOnRoomClear();bookcaseOnRoomClear();shepherdOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -27544,7 +28286,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);myceliumOnKill(e);carillonOnKill(e);censerOnKill(e);lodestoneOnKill(e);glacierOnKill(e);abacusOnKill(e);windmillOnKill(e);dovecoteOnKill(e);sundialOnKill(e);anvilOnKill(e);greenhouseOnKill(e);ballistaOnKill(e);millstoneOnKill(e);derrickOnKill(e);portcullisOnKill(e);observatoryOnKill(e);partitionOnKill(e);daisOnKill(e);dominoOnKill(e);prismOnKill(e);pressOnKill(e);aqueductOnKill(e);billiardOnKill(e);knightOnKill(e);trebuchetOnKill(e);mangonelOnKill(e);waterwheelOnKill(e);bookcaseOnKill(e);
+augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);myceliumOnKill(e);carillonOnKill(e);censerOnKill(e);lodestoneOnKill(e);glacierOnKill(e);abacusOnKill(e);windmillOnKill(e);dovecoteOnKill(e);sundialOnKill(e);anvilOnKill(e);greenhouseOnKill(e);ballistaOnKill(e);millstoneOnKill(e);derrickOnKill(e);portcullisOnKill(e);observatoryOnKill(e);partitionOnKill(e);daisOnKill(e);dominoOnKill(e);prismOnKill(e);pressOnKill(e);aqueductOnKill(e);billiardOnKill(e);knightOnKill(e);trebuchetOnKill(e);mangonelOnKill(e);waterwheelOnKill(e);bookcaseOnKill(e);shepherdOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -27688,7 +28430,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();myceliumOnDash();carillonOnDash();censerOnDash();lodestoneOnDash();glacierOnDash();abacusOnDash();windmillOnDash();dovecoteOnDash();sundialOnDash();anvilOnDash();greenhouseOnDash();ballistaOnDash();millstoneOnDash();derrickOnDash();portcullisOnDash();observatoryOnDash();partitionOnDash();daisOnDash();dominoOnDash();prismOnDash();pressOnDash();aqueductOnDash();billiardOnDash();knightOnDash();trebuchetOnDash();mangonelOnDash();waterwheelOnDash();bookcaseOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();myceliumOnDash();carillonOnDash();censerOnDash();lodestoneOnDash();glacierOnDash();abacusOnDash();windmillOnDash();dovecoteOnDash();sundialOnDash();anvilOnDash();greenhouseOnDash();ballistaOnDash();millstoneOnDash();derrickOnDash();portcullisOnDash();observatoryOnDash();partitionOnDash();daisOnDash();dominoOnDash();prismOnDash();pressOnDash();aqueductOnDash();billiardOnDash();knightOnDash();trebuchetOnDash();mangonelOnDash();waterwheelOnDash();bookcaseOnDash();shepherdOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -27716,7 +28458,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();myceliumOnHurt();carillonOnHurt();censerOnHurt();lodestoneOnHurt();glacierOnHurt();abacusOnHurt();windmillOnHurt();dovecoteOnHurt();sundialOnHurt();anvilOnHurt();greenhouseOnHurt();ballistaOnHurt();millstoneOnHurt();derrickOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;portcullisOnHurt();observatoryOnHurt();partitionOnHurt();daisOnHurt();dominoOnHurt();prismOnHurt();pressOnHurt();aqueductOnHurt();billiardOnHurt();knightOnHurt();trebuchetOnHurt();mangonelOnHurt();waterwheelOnHurt();bookcaseOnHurt();
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();myceliumOnHurt();carillonOnHurt();censerOnHurt();lodestoneOnHurt();glacierOnHurt();abacusOnHurt();windmillOnHurt();dovecoteOnHurt();sundialOnHurt();anvilOnHurt();greenhouseOnHurt();ballistaOnHurt();millstoneOnHurt();derrickOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;portcullisOnHurt();observatoryOnHurt();partitionOnHurt();daisOnHurt();dominoOnHurt();prismOnHurt();pressOnHurt();aqueductOnHurt();billiardOnHurt();knightOnHurt();trebuchetOnHurt();mangonelOnHurt();waterwheelOnHurt();bookcaseOnHurt();shepherdOnHurt();
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -27729,7 +28471,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
-districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);myceliumUpdate(dt);carillonUpdate(dt);censerUpdate(dt);lodestoneUpdate(dt);glacierUpdate(dt);abacusUpdate(dt);windmillUpdate(dt);dovecoteUpdate(dt);sundialUpdate(dt);anvilUpdate(dt);greenhouseUpdate(dt);ballistaUpdate(dt);millstoneUpdate(dt);derrickUpdate(dt);portcullisUpdate(dt);observatoryUpdate(dt);partitionUpdate(dt);daisUpdate(dt);dominoUpdate(dt);prismUpdate(dt);pressUpdate(dt);aqueductUpdate(dt);billiardUpdate(dt);knightUpdate(dt);trebuchetUpdate(dt);mangonelUpdate(dt);waterwheelUpdate(dt);bookcaseUpdate(dt);
+districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);myceliumUpdate(dt);carillonUpdate(dt);censerUpdate(dt);lodestoneUpdate(dt);glacierUpdate(dt);abacusUpdate(dt);windmillUpdate(dt);dovecoteUpdate(dt);sundialUpdate(dt);anvilUpdate(dt);greenhouseUpdate(dt);ballistaUpdate(dt);millstoneUpdate(dt);derrickUpdate(dt);portcullisUpdate(dt);observatoryUpdate(dt);partitionUpdate(dt);daisUpdate(dt);dominoUpdate(dt);prismUpdate(dt);pressUpdate(dt);aqueductUpdate(dt);billiardUpdate(dt);knightUpdate(dt);trebuchetUpdate(dt);mangonelUpdate(dt);waterwheelUpdate(dt);bookcaseUpdate(dt);shepherdUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -28665,7 +29407,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
-aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();myceliumDraw();carillonDraw();censerDraw();lodestoneDraw();glacierDraw();abacusDraw();windmillDraw();dovecoteDraw();sundialDraw();anvilDraw();greenhouseDraw();ballistaDraw();millstoneDraw();derrickDraw();portcullisDraw();observatoryDraw();partitionDraw();daisDraw();dominoDraw();prismDraw();pressDraw();aqueductDraw();billiardDraw();knightDraw();trebuchetDraw();mangonelDraw();waterwheelDraw();bookcaseDraw();
+aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();myceliumDraw();carillonDraw();censerDraw();lodestoneDraw();glacierDraw();abacusDraw();windmillDraw();dovecoteDraw();sundialDraw();anvilDraw();greenhouseDraw();ballistaDraw();millstoneDraw();derrickDraw();portcullisDraw();observatoryDraw();partitionDraw();daisDraw();dominoDraw();prismDraw();pressDraw();aqueductDraw();billiardDraw();knightDraw();trebuchetDraw();mangonelDraw();waterwheelDraw();bookcaseDraw();shepherdDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -29172,7 +29914,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();myceliumHud();carillonHud();censerHud();lodestoneHud();glacierHud();abacusHud();windmillHud();dovecoteHud();sundialHud();anvilHud();greenhouseHud();ballistaHud();millstoneHud();derrickHud();}bloomHud();portcullisHud();observatoryHud();partitionHud();daisHud();dominoHud();prismHud();pressHud();aqueductHud();billiardHud();knightHud();trebuchetHud();mangonelHud();waterwheelHud();bookcaseHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();myceliumHud();carillonHud();censerHud();lodestoneHud();glacierHud();abacusHud();windmillHud();dovecoteHud();sundialHud();anvilHud();greenhouseHud();ballistaHud();millstoneHud();derrickHud();}bloomHud();portcullisHud();observatoryHud();partitionHud();daisHud();dominoHud();prismHud();pressHud();aqueductHud();billiardHud();knightHud();trebuchetHud();mangonelHud();waterwheelHud();bookcaseHud();shepherdHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -30135,7 +30877,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   tideSelftest(ok);
   marionetteSelftest(ok);
   beaconSelftest(ok);myceliumSelftest(ok);
-carillonSelftest(ok);censerSelftest(ok);lodestoneSelftest(ok);glacierSelftest(ok);abacusSelftest(ok);windmillSelftest(ok);dovecoteSelftest(ok);sundialSelftest(ok);anvilSelftest(ok);greenhouseSelftest(ok);ballistaSelftest(ok);millstoneSelftest(ok);derrickSelftest(ok);portcullisSelftest(ok);observatorySelftest(ok);partitionSelftest(ok);daisSelftest(ok);dominoSelftest(ok);prismSelftest(ok);pressSelftest(ok);aqueductSelftest(ok);billiardSelftest(ok);knightSelftest(ok);trebuchetSelftest(ok);mangonelSelftest(ok);waterwheelSelftest(ok);bookcaseSelftest(ok);
+carillonSelftest(ok);censerSelftest(ok);lodestoneSelftest(ok);glacierSelftest(ok);abacusSelftest(ok);windmillSelftest(ok);dovecoteSelftest(ok);sundialSelftest(ok);anvilSelftest(ok);greenhouseSelftest(ok);ballistaSelftest(ok);millstoneSelftest(ok);derrickSelftest(ok);portcullisSelftest(ok);observatorySelftest(ok);partitionSelftest(ok);daisSelftest(ok);dominoSelftest(ok);prismSelftest(ok);pressSelftest(ok);aqueductSelftest(ok);billiardSelftest(ok);knightSelftest(ok);trebuchetSelftest(ok);mangonelSelftest(ok);waterwheelSelftest(ok);bookcaseSelftest(ok);shepherdSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
