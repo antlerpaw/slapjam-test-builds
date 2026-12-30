@@ -4725,6 +4725,452 @@ function relicCarrySelftest(ok){
   SAVE.relicCarry=old.save;
  }
 }
+/* SAINT LOOM: the saint weaves by walking. Every uncleared
+   fight, key and boss room, the saint's steps lay a glowing
+   thread behind them, knot by shape-coded knot. Walk a closed
+   shape and step back onto your own early thread to pull the
+   loop shut: every foe caught inside the weave is wounded,
+   stunned and dragged toward its heart, and the loop pays
+   rose and clock, more for a bigger weave and more again for
+   a perfect weave of three or more foes. Kills in the breath
+   after a loop closes feed the combo and stretch the clock.
+   The thread is not free: it fades knot by knot, a foe that
+   stands on it long enough snips it in two, and taking a real
+   hit snaps the whole weave at once. Clearing a room where at
+   least one loop closed pays the weaver again. */
+const LOOM_MAX_POINTS=42;
+const LOOM_POINT_GAP=.42;
+const LOOM_THREAD_LIFE=9;
+const LOOM_MIN_POINTS=10;
+const LOOM_MIN_AREA=2.2;
+const LOOM_CLOSE_DIST=.85;
+const LOOM_SNIP_TIME=.9;
+SAVE.loom=Object.assign(
+ {loops:0,foesCaught:0,perfect:0,snips:0,snaps:0,
+  roomsWoven:0,biggest:0},
+ SAVE.loom||{});
+for(const k of ['loops','foesCaught','perfect','snips','snaps',
+ 'roomsWoven','biggest'])
+ SAVE.loom[k]=Math.max(0,Math.floor(+SAVE.loom[k]||0));
+let loomThread=[],loomRoom=null,loomBanner=null,loomFx=[];
+let loomCooldown=0,loomGraceT=0,loomRoomLoops=0;
+let loomClearPaid=false,loomRunLoops=0,loomRunCaught=0;
+let loomSnipT=0,loomSnipIdx=-1;
+function loomRoomSetup(r){
+ loomFx=[];loomBanner=null;loomSnipT=0;loomSnipIdx=-1;
+ if(!r||r.cleared||!['fight','key','boss'].includes(r.kind)){
+  loomThread=[];loomRoom=null;return;
+ }
+ if(loomRoom===r)return;
+ loomRoom=r;loomThread=[];loomCooldown=0;loomGraceT=0;
+ loomRoomLoops=0;loomClearPaid=false;
+ if(state==='play'&&!(toast&&toast.roomBanner))
+  toast={kind:'star',t:2.2,
+   label:'SAINT LOOM - walk a loop shut around foes'};
+}
+function loomResetRun(){
+ loomThread=[];loomRoom=null;loomBanner=null;loomFx=[];
+ loomCooldown=0;loomGraceT=0;loomRoomLoops=0;
+ loomClearPaid=false;loomRunLoops=0;loomRunCaught=0;
+ loomSnipT=0;loomSnipIdx=-1;
+}
+function loomThreadLength(){
+ let len=0;
+ for(let i=1;i<loomThread.length;i++)
+  len+=Math.hypot(loomThread[i].x-loomThread[i-1].x,
+   loomThread[i].z-loomThread[i-1].z);
+ return len;
+}
+function loomPolygonArea(poly){
+ let a=0;
+ for(let i=0;i<poly.length;i++){
+  const p=poly[i],q=poly[(i+1)%poly.length];
+  a+=p.x*q.z-q.x*p.z;
+ }
+ return Math.abs(a)/2;
+}
+function loomCentroid(poly){
+ let x=0,z=0;
+ for(const p of poly){x+=p.x;z+=p.z}
+ return{x:x/Math.max(1,poly.length),
+  z:z/Math.max(1,poly.length)};
+}
+function loomInside(poly,px,pz){
+ let inside=false;
+ for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+  const a=poly[i],b=poly[j];
+  if((a.z>pz)!==(b.z>pz)&&
+   px<(b.x-a.x)*(pz-a.z)/(b.z-a.z)+a.x)
+   inside=!inside;
+ }
+ return inside;
+}
+function loomClosable(){
+ return loomThread.length>=LOOM_MIN_POINTS&&
+  loomCooldown<=0;
+}
+function loomAddPoint(){
+ const last=loomThread[loomThread.length-1];
+ if(last&&Math.hypot(P.x-last.x,P.z-last.z)<LOOM_POINT_GAP)
+  return false;
+ loomThread.push({x:P.x,z:P.z,age:0});
+ while(loomThread.length>LOOM_MAX_POINTS)loomThread.shift();
+ return true;
+}
+function loomFindClosure(){
+ if(!loomClosable())return null;
+ let best=null;
+ const lastIdx=loomThread.length-LOOM_MIN_POINTS;
+ for(let i=0;i<=lastIdx;i++){
+  const p=loomThread[i];
+  if(Math.hypot(P.x-p.x,P.z-p.z)>LOOM_CLOSE_DIST)continue;
+  const poly=loomThread.slice(i)
+   .map(q=>({x:q.x,z:q.z}));
+  poly.push({x:P.x,z:P.z});
+  const area=loomPolygonArea(poly);
+  if(area<LOOM_MIN_AREA)continue;
+  if(!best||area>best.area)best={poly,area};
+ }
+ return best;
+}
+function loomCloseLoop(closure){
+ const poly=closure.poly,area=closure.area;
+ const heart=loomCentroid(poly);
+ const caught=enemies.filter(e=>!e.dead&&
+  loomInside(poly,e.x,e.z));
+ const perfect=caught.length>=3;
+ const dmg=Math.min(1.6+area*.38,6.2);
+ for(const e of[...caught]){
+  const d=Math.hypot(heart.x-e.x,heart.z-e.z)||1;
+  e.stun=Math.max(e.stun||0,e.boss?.55:1.25);
+  damageEnemy(e,e.boss?dmg*.6:dmg,
+   (heart.x-e.x)/d*2.6,(heart.z-e.z)/d*2.6);
+ }
+ const gain=3+caught.length*2+Math.floor(area/3)+
+  (perfect?4:0)+(loomRoom&&loomRoom.kind==='boss'?6:0);
+ essence+=gain;
+ life=Math.min(maxLife,
+  life+.6+caught.length*.25+(perfect?.6:0));
+ combo+=2+caught.length;comboT=comboDuration();
+ addScore(180+Math.floor(area*45)+caught.length*120+
+  (perfect?350:0));
+ loomRoomLoops++;loomRunLoops++;
+ loomRunCaught+=caught.length;
+ SAVE.loom.loops++;
+ SAVE.loom.foesCaught+=caught.length;
+ if(perfect)SAVE.loom.perfect++;
+ SAVE.loom.biggest=Math.max(SAVE.loom.biggest,
+  Math.floor(area*10));
+ loomBanner={
+  text:(perfect?'PERFECT WEAVE':caught.length?
+   'LOOP WOVEN x'+caught.length:'LOOP WOVEN EMPTY')+
+   ' +'+gain+' ROSE',
+  t:1.7};
+ toast={kind:'star',t:2,
+  label:'SAINT LOOM - loop shut, +'+gain+' rose'};
+ loomFx.push({poly,heart,t:.85,caught:caught.length});
+ if(loomFx.length>4)loomFx.shift();
+ for(const p of poly)
+  burst(p.x,.55,p.z,perfect?0xffe14d:0xff8fc7,
+   reducedFlashes?2:6,2.8);
+ burst(heart.x,1,heart.z,0xffd166,
+  reducedFlashes?8:26,4);
+ beep(perfect?1175:880,.28,'triangle');
+ loomThread=[];loomCooldown=1.2;loomGraceT=2.5;
+ loomSnipT=0;loomSnipIdx=-1;
+ save();
+ return caught.length;
+}
+function loomSnip(idx){
+ const cut=loomThread[idx];
+ loomThread=loomThread.slice(idx+1);
+ loomSnipT=0;loomSnipIdx=-1;
+ SAVE.loom.snips++;
+ loomBanner={text:'THREAD SNIPPED BY A FOE',t:1.2};
+ if(cut)burst(cut.x,.6,cut.z,0xff704f,
+  reducedFlashes?5:14,2.8);
+ beep(240,.18,'sawtooth');
+ save();
+}
+function loomOnHurt(){
+ if(!loomThread.length)return;
+ if(loomThread.length>=6){
+  SAVE.loom.snaps++;
+  loomBanner={text:'HURT SNAPS THE WEAVE',t:1.2};
+  beep(196,.2,'sawtooth');
+  save();
+ }
+ loomThread=[];loomSnipT=0;loomSnipIdx=-1;
+}
+function loomOnKill(e){
+ if(!e||loomGraceT<=0||room!==loomRoom)return;
+ comboT=Math.max(comboT,comboDuration()*.85);
+ life=Math.min(maxLife,life+.25);
+ loomBanner={text:'WOVEN KILL - CLOCK FED',t:.9};
+}
+function loomOnRoomClear(){
+ if(loomRoom!==room||loomClearPaid||!loomRoomLoops)return;
+ loomClearPaid=true;
+ const gain=3+loomRoomLoops*2+
+  (room.kind==='boss'?8:0);
+ essence+=gain;addScore(150*loomRoomLoops);
+ SAVE.loom.roomsWoven++;
+ loomBanner={text:'WOVEN ROOM +'+gain+' ROSE',t:1.6};
+ toast={kind:'star',t:2,
+  label:'SAINT LOOM HELD x'+loomRoomLoops+
+   ' - +'+gain+' rose'};
+ save();
+}
+function loomUpdate(dt){
+ if(loomBanner&&(loomBanner.t-=dt)<=0)loomBanner=null;
+ for(const f of loomFx)f.t-=dt;
+ loomFx=loomFx.filter(f=>f.t>0);
+ if(state!=='play'||room!==loomRoom)return;
+ loomCooldown=Math.max(0,loomCooldown-dt);
+ loomGraceT=Math.max(0,loomGraceT-dt);
+ for(const p of loomThread)p.age+=dt;
+ while(loomThread.length&&
+  loomThread[0].age>LOOM_THREAD_LIFE)
+  loomThread.shift();
+ if(P.y<.6&&loomCooldown<=0)loomAddPoint();
+ const closure=loomFindClosure();
+ if(closure){loomCloseLoop(closure);return}
+ /* foe counterplay: stand on the middle of the thread and
+    worry at it; the knot flashes red while it is being cut */
+ let snipIdx=-1;
+ if(loomThread.length>=8){
+  for(let i=3;i<loomThread.length-3;i++){
+   const p=loomThread[i];
+   if(enemies.some(e=>!e.dead&&!e.boss&&
+    Math.hypot(e.x-p.x,e.z-p.z)<.5)){snipIdx=i;break}
+  }
+ }
+ if(snipIdx<0){
+  loomSnipT=0;loomSnipIdx=-1;
+ }else{
+  if(loomSnipIdx!==snipIdx){loomSnipIdx=snipIdx;loomSnipT=0}
+  loomSnipT+=dt;
+  if(loomSnipT>=LOOM_SNIP_TIME)loomSnip(snipIdx);
+ }
+}
+function loomDrawSegment(a,b,hex,alpha,thick){
+ const mx=(a.x+b.x)/2,mz=(a.z+b.z)/2;
+ const dx=b.x-a.x,dz=b.z-a.z;
+ const len=Math.hypot(dx,dz);
+ if(len<.01)return;
+ box(mx,.2,mz,len,thick,thick*1.7,hex,
+  -Math.atan2(dz,dx),0,alpha);
+}
+function loomDraw(){
+ if(state!=='play')return;
+ for(const f of loomFx){
+  const alpha=clamp(f.t/.85,0,1);
+  for(let i=0;i<f.poly.length;i++)
+   loomDrawSegment(f.poly[i],
+    f.poly[(i+1)%f.poly.length],
+    f.caught>=3?0xffe14d:0xff8fc7,alpha*.95,.13);
+  torus(f.heart.x,.35,f.heart.z,
+   .5+(1-alpha)*1.6,.06,0xffd166,0,0,alpha*.85,30,5);
+  sph(f.heart.x,.8+Math.sin(t*5)*.08,f.heart.z,.2,
+   0xffe14d,1,alpha);
+ }
+ const ready=loomClosable();
+ const hex=ready?0xffd166:0xff8fc7;
+ for(let i=1;i<loomThread.length;i++){
+  const fade=clamp(
+   1-loomThread[i].age/LOOM_THREAD_LIFE,0,1);
+  loomDrawSegment(loomThread[i-1],loomThread[i],hex,
+   .3+.65*fade,.08);
+ }
+ loomThread.forEach((p,i)=>{
+  const fade=clamp(1-p.age/LOOM_THREAD_LIFE,0,1);
+  /* shape-coded knots: spheres and cubes alternate, so the
+     thread reads by shape as well as by colour */
+  if(i%2===0)sph(p.x,.26,p.z,.11,hex,1,.35+.6*fade);
+  else box(p.x,.26,p.z,.17,.17,.17,hex,t*2+i,0,.35+.6*fade);
+ });
+ if(loomThread.length){
+  const start=loomThread[0];
+  torus(start.x,.24,start.z,LOOM_CLOSE_DIST,.045,
+   ready?0xffffff:0xff8fc7,0,0,ready?.95:.5,30,5);
+  sph(start.x,.55+Math.sin(t*3.2)*.07,start.z,.16,
+   ready?0xffe14d:0xff8fc7,1,.95);
+  if(ready&&!reducedFlashes)
+   torus(start.x,.3,start.z,
+    LOOM_CLOSE_DIST+.14+.07*Math.sin(t*6),.035,
+    0xffd166,0,0,.8,30,5);
+ }
+ if(loomSnipIdx>=0&&loomThread[loomSnipIdx]){
+  const p=loomThread[loomSnipIdx];
+  box(p.x,.55,p.z,.62,.09,.12,0xff704f,.7,0,.95);
+  box(p.x,.55,p.z,.62,.09,.12,0xff704f,-.7,0,.95);
+  torus(p.x,.3,p.z,.34+.1*Math.sin(t*10),.04,
+   0xff704f,0,0,.9,22,5);
+ }
+ if(loomGraceT>0)
+  torus(P.x,.16,P.z,.85,.04,0xffd166,0,0,
+   clamp(loomGraceT/2.5,0,1)*.7,28,5);
+}
+function loomHudIcon(cx,cy,s,css){
+ x.save();x.strokeStyle=css;x.fillStyle=css;
+ x.lineWidth=3*s;
+ x.beginPath();x.arc(cx,cy,11*s,0,6.29);x.stroke();
+ for(let i=0;i<4;i++){
+  const a=i/4*6.283+.4;
+  x.beginPath();
+  x.arc(cx+Math.cos(a)*11*s,cy+Math.sin(a)*11*s,
+   3*s,0,6.29);x.fill();
+ }
+ x.beginPath();x.arc(cx,cy,3.5*s,0,6.29);x.fill();
+ x.restore();
+}
+function loomHud(){
+ if(state!=='play'||paused)return;
+ const desktop=typeof matchMedia==='function'&&
+  matchMedia('(min-width: 701px)').matches;
+ if(desktop&&loomRoom===room){
+  const ready=loomClosable();
+  x.save();
+  x.fillStyle='rgba(22,10,42,.74)';
+  x.beginPath();x.roundRect(506,600,196,58,14);x.fill();
+  x.strokeStyle=ready?'#ffe14d':'#ff8fc7';
+  x.lineWidth=2;x.stroke();
+  loomHudIcon(534,629,.85,ready?'#ffe14d':'#ff8fc7');
+  x.textAlign='left';x.fillStyle='#ffffff';
+  x.font='900 14px system-ui,sans-serif';
+  x.fillText('SAINT LOOM x'+loomRoomLoops,556,622);
+  x.fillStyle=ready?'#ffe14d':'#ffb7d5';
+  x.font='800 11px system-ui,sans-serif';
+  const detail=loomCooldown>0?'LOOP SHUT - BREATHE':
+   loomSnipIdx>=0?'FOE SNIPPING THREAD':
+   ready?'STEP ON START KNOT':
+   'WALK A LOOP '+loomThread.length+'/'+LOOM_MIN_POINTS;
+  x.fillText(detail,556,640,140);
+  x.fillStyle='rgba(255,255,255,.22)';
+  x.fillRect(556,646,128,5);
+  x.fillStyle=ready?'#ffe14d':'#ff8fc7';
+  x.fillRect(556,646,128*clamp(
+   loomThread.length/LOOM_MIN_POINTS,0,1),5);
+  x.restore();
+ }
+ if(loomBanner){
+  x.save();x.textAlign='center';
+  x.globalAlpha=clamp(loomBanner.t/.3,0,1);
+  x.font='900 28px system-ui,sans-serif';x.lineWidth=6;
+  x.strokeStyle='rgba(15,12,35,.9)';
+  x.strokeText(loomBanner.text,360,820);
+  x.fillStyle='#ffffff';
+  x.fillText(loomBanner.text,360,820);
+  x.restore();
+ }
+}
+function loomSelftest(ok){
+ const old={room,state,paused,thread:loomThread,
+  lroom:loomRoom,banner:loomBanner,fx:loomFx,
+  cooldown:loomCooldown,grace:loomGraceT,
+  roomLoops:loomRoomLoops,paid:loomClearPaid,
+  runLoops:loomRunLoops,runCaught:loomRunCaught,
+  snipT:loomSnipT,snipIdx:loomSnipIdx,enemies,
+  Px:P.x,Pz:P.z,Py:P.y,essence,life,combo,comboT,toast,
+  save:JSON.parse(JSON.stringify(SAVE.loom))};
+ try{
+  room={kind:'fight',gx:4,gy:1,layout:2,cleared:false};
+  state='play';paused=false;enemies=[];loomRoom=null;
+  P.x=-2;P.z=-2;P.y=0;
+  loomRoomSetup(room);
+  ok('loom-room-setup',loomRoom===room&&
+   loomThread.length===0);
+  const foe={x:0,z:0,r:.4,hp:30,maxhp:30,
+   vx:0,vz:0,dead:false};
+  const outside={x:4.4,z:4.4,r:.4,hp:30,maxhp:30,
+   vx:0,vz:0,dead:false};
+  enemies=[foe,outside];
+  /* walk a square around the foe and back to the start */
+  const path=[[-2,-2],[2,-2],[2,2],[-2,2],[-2,-2]];
+  for(let s=0;s<path.length-1;s++){
+   const[a,b]=[path[s],path[s+1]];
+   for(let i=0;i<=8;i++){
+    P.x=a[0]+(b[0]-a[0])*i/8;
+    P.z=a[1]+(b[1]-a[1])*i/8;
+    loomUpdate(.016);
+   }
+  }
+  ok('loom-loop-wounds-caught-foe',
+   foe.hp<30&&outside.hp===30&&loomCooldown>0);
+  ok('loom-loop-pays-and-counts',
+   SAVE.loom.loops===old.save.loops+1&&
+   SAVE.loom.foesCaught===old.save.foesCaught+1&&
+   loomRoomLoops===1&&loomGraceT>0);
+  ok('loom-area-and-inside',
+   loomPolygonArea([{x:0,z:0},{x:2,z:0},
+    {x:2,z:2},{x:0,z:2}])===4&&
+   loomInside([{x:0,z:0},{x:2,z:0},{x:2,z:2},
+    {x:0,z:2}],1,1)&&
+   !loomInside([{x:0,z:0},{x:2,z:0},{x:2,z:2},
+    {x:0,z:2}],3,1));
+  /* a foe standing on the thread snips it */
+  loomCooldown=0;loomGraceT=0;loomThread=[];
+  for(let i=0;i<14;i++)
+   loomThread.push({x:-3+i*.6,z:-3,age:0});
+  const snipper={x:loomThread[7].x,z:-3,r:.4,hp:9,
+   maxhp:9,vx:0,vz:0,dead:false};
+  enemies=[snipper];
+  P.x=loomThread[13].x;P.z=loomThread[13].z;
+  loomUpdate(.5);
+  ok('loom-snip-telegraphs',loomSnipIdx===7&&
+   loomThread.length===14);
+  loomUpdate(.5);
+  ok('loom-foe-snips-thread',
+   loomThread.length<14&&
+   SAVE.loom.snips===old.save.snips+1);
+  /* hurt snaps a grown weave */
+  loomThread=[];
+  for(let i=0;i<8;i++)
+   loomThread.push({x:i*.45,z:3,age:0});
+  loomOnHurt();
+  ok('loom-hurt-snaps-weave',loomThread.length===0&&
+   SAVE.loom.snaps===old.save.snaps+1);
+  /* old knots fade off the front of the thread */
+  loomThread=[{x:0,z:0,age:LOOM_THREAD_LIFE+1},
+   {x:.5,z:0,age:0}];
+  P.x=3.5;P.z=-3.5;enemies=[];
+  loomUpdate(.016);
+  ok('loom-thread-fades',loomThread.length<=2&&
+   loomThread.every(p=>p.age<=LOOM_THREAD_LIFE));
+  const oldV=V;V=[];
+  loomThread=[];
+  for(let i=0;i<12;i++)
+   loomThread.push({x:-2+i*.35,z:Math.sin(i)*.6,age:0});
+  loomDraw();
+  const geo=V.length>0;V=oldV;
+  ok('loom-builds-3d-geometry',geo);
+  const labels=[],oldFill=x.fillText;
+  try{
+   x.fillText=v=>labels.push(String(v));
+   loomBanner={text:'LOOP WOVEN x1 +5 ROSE',t:1};
+   loomHud();
+  }finally{x.fillText=oldFill}
+  ok('loom-hud-banner',
+   labels.some(v=>v.includes('LOOP WOVEN')));
+  room.cleared=false;
+  const beforeClear=essence;
+  loomOnRoomClear();
+  ok('loom-clear-pays',essence>beforeClear&&
+   loomClearPaid);
+ }finally{
+  room=old.room;state=old.state;paused=old.paused;
+  loomThread=old.thread;loomRoom=old.lroom;
+  loomBanner=old.banner;loomFx=old.fx;
+  loomCooldown=old.cooldown;loomGraceT=old.grace;
+  loomRoomLoops=old.roomLoops;loomClearPaid=old.paid;
+  loomRunLoops=old.runLoops;loomRunCaught=old.runCaught;
+  loomSnipT=old.snipT;loomSnipIdx=old.snipIdx;
+  enemies=old.enemies;
+  P.x=old.Px;P.z=old.Pz;P.y=old.Py;
+  essence=old.essence;life=old.life;combo=old.combo;
+  comboT=old.comboT;toast=old.toast;SAVE.loom=old.save;
+ }
+}
 /* GRAVE BLOOMS: foe deaths leave a short-lived, room-local harvest. */
 const BLOOM_ORDER=['rose','clock','thorn','shield','fever'];
 const BLOOM_DEFS={
@@ -7978,7 +8424,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
- bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);
+ bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -8203,7 +8649,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -8244,7 +8690,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();loomOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -8295,7 +8741,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);
+  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -8467,7 +8913,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -8480,7 +8926,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -9416,7 +9862,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
- aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();
+ aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -9923,7 +10369,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();}bloomHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();}bloomHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -10871,6 +11317,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   mirrorSelftest(ok);
   treadleSelftest(ok);
   relicCarrySelftest(ok);
+  loomSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
