@@ -10256,6 +10256,411 @@ function beaconSelftest(ok){
   SAVE.beacon=old.save;
  }
 }
+/* SAINT CARILLON: five bells hang from a beam along the
+   far wall of uncleared fight, key and boss rooms. One
+   bell lights at a time with a ring of light on the floor
+   beneath it and a shrinking timer ring: stand in the
+   light to toll it, or dash through the ring to toll it
+   instantly. A toll is a real note: foes near the bell
+   take damage, get knocked back and stunned, the combo
+   clock refreshes and the next bell lights with less
+   time as the streak grows. Foes standing in the ring
+   muffle the bell: the channel crawls and the timer
+   drains faster until you clear them out. Kills buy
+   time on the current note, a kill inside the ring
+   shoves the channel forward, and getting hurt knocks
+   time off and breaks your stance. Let the timer run
+   out and the sequence breaks: streak lost, room no
+   longer perfect. At combo x8 the bells turn golden:
+   wider ring, faster channel, harder toll. Clearing
+   pays for tolls rung and the best streak; a room rung
+   without a single missed note is perfect. Banner only,
+   the lit bell and its rings are the readout. */
+const CARILLON_ROOMS=['fight','key','boss'];
+const CARILLON_BELLS=5;
+const CARILLON_Z=-4.85;
+const CARILLON_XS=[-3.2,-1.6,0,1.6,3.2];
+const CARILLON_FREQS=[523,587,659,784,880];
+const CARILLON_HEX=[0xff8fab,0xffb36b,0xffe9a8,
+ 0x9be7ff,0xb388ff];
+const CARILLON_RING=1.05;
+const CARILLON_GOLD_RING=1.35;
+const CARILLON_CHANNEL=.55;
+const CARILLON_GOLD_CHANNEL=.35;
+const CARILLON_NOVA=2.6;
+const CARILLON_GOLD_NOVA=3.2;
+const CARILLON_TOLL_DMG=2;
+const CARILLON_GOLD_TOLL_DMG=3;
+const CARILLON_BASE_TIME=6;
+const CARILLON_MIN_TIME=3.4;
+const CARILLON_KILL_TIME=.8;
+const CARILLON_HURT_TIME=1.5;
+SAVE.carillon=Object.assign(
+ {tolls:0,dashTolls:0,misses:0,bestStreak:0,
+  clears:0,perfect:0,muffled:0},SAVE.carillon||{});
+for(const k of ['tolls','dashTolls','misses',
+ 'bestStreak','clears','perfect','muffled']){
+ const v=+SAVE.carillon[k];
+ SAVE.carillon[k]=
+  Number.isFinite(v)&&v>0?Math.floor(v):0;
+}
+let carillonRoom=null;
+let carillon=null;
+let carillonBanner=null;
+let carillonClearPaid=false;
+function carillonEligible(r){
+ return !!r&&CARILLON_ROOMS.includes(r.kind)&&
+  !r.cleared;
+}
+function carillonGolden(){return combo>=8}
+function carillonResetRun(){
+ carillonRoom=null;carillon=null;
+ carillonBanner=null;carillonClearPaid=false;
+}
+function carillonNoteTime(streak){
+ return Math.max(CARILLON_MIN_TIME,
+  CARILLON_BASE_TIME-streak*.35);
+}
+function carillonNextBell(except){
+ let n=Math.floor(rnd()*CARILLON_BELLS);
+ if(n===except)n=(n+1+Math.floor(rnd()*
+  (CARILLON_BELLS-1)))%CARILLON_BELLS;
+ return n;
+}
+function carillonRoomSetup(r){
+ carillonBanner=null;carillonClearPaid=false;
+ carillonRoom=carillonEligible(r)?r:null;
+ if(carillonRoom){
+  carillon={bell:carillonNextBell(-1),streak:0,
+   best:0,tolls:0,misses:0,channel:0,swing:0,
+   muffled:false,elapsed:0};
+  carillon.timer=carillonNoteTime(0);
+  carillon.timerMax=carillon.timer;
+  carillonBanner=
+   {text:'SAINT CARILLON - RING THE LIT BELL',t:1.7};
+ }else carillon=null;
+}
+function carillonBellPos(i){
+ return {x:CARILLON_XS[i],z:CARILLON_Z};
+}
+function carillonRingR(){
+ return carillonGolden()?CARILLON_GOLD_RING:
+  CARILLON_RING;
+}
+function carillonInRing(x,z){
+ if(!carillon)return false;
+ const p=carillonBellPos(carillon.bell);
+ return Math.hypot(x-p.x,z-p.z)<=carillonRingR();
+}
+function carillonMufflers(){
+ if(!carillon)return 0;
+ let n=0;
+ for(const e of enemies){
+  if(!e.dead&&carillonInRing(e.x,e.z))n++;
+ }
+ return n;
+}
+function carillonToll(byDash){
+ if(!carillon)return;
+ const c=carillon,gold=carillonGolden();
+ const p=carillonBellPos(c.bell);
+ c.tolls++;c.streak++;
+ if(c.streak>c.best)c.best=c.streak;
+ SAVE.carillon.tolls++;
+ if(byDash)SAVE.carillon.dashTolls++;
+ if(c.streak>SAVE.carillon.bestStreak)
+  SAVE.carillon.bestStreak=c.streak;
+ const nova=gold?CARILLON_GOLD_NOVA:CARILLON_NOVA;
+ let hit=0;
+ for(const e of [...enemies]){
+  if(e.dead)continue;
+  const d=Math.hypot(e.x-p.x,e.z-p.z);
+  if(d>nova)continue;
+  hit++;
+  e.vx=(e.vx||0)*.15;e.vz=(e.vz||0)*.15;
+  damageEnemy(e,gold?CARILLON_GOLD_TOLL_DMG:
+   CARILLON_TOLL_DMG,(e.x-p.x)*.8,(e.z-p.z)*.8);
+ }
+ comboT=Math.max(comboT,comboDuration());
+ addScore(70+c.streak*25+hit*30);
+ if(c.streak%3===0)essence+=1;
+ burst(p.x,2.1,p.z,CARILLON_HEX[c.bell],26,3.6);
+ beep(CARILLON_FREQS[c.bell],.35,'triangle');
+ carillonBanner={text:'BELL '+CARILLON_FREQS[c.bell]+
+  'HZ - STREAK x'+c.streak+
+  (hit?' - '+hit+' STUNNED':''),t:1};
+ const rung=c.bell;
+ c.bell=carillonNextBell(rung);
+ c.channel=0;c.swing=1;c.muffled=false;
+ c.timer=carillonNoteTime(c.streak);
+ c.timerMax=c.timer;
+}
+function carillonMiss(){
+ if(!carillon)return;
+ const c=carillon;
+ c.misses++;SAVE.carillon.misses++;
+ carillonBanner={text:'NOTE MISSED - SEQUENCE BROKEN',
+  t:1.3};
+ beep(196,.3,'sawtooth');
+ const old=c.bell;
+ c.streak=0;c.channel=0;c.muffled=false;
+ c.bell=carillonNextBell(old);
+ c.timer=carillonNoteTime(0);
+ c.timerMax=c.timer;
+}
+function carillonOnKill(e){
+ if(!carillonRoom||room!==carillonRoom||!carillon)
+  return;
+ const c=carillon;
+ c.timer=Math.min(c.timerMax+2,
+  c.timer+CARILLON_KILL_TIME);
+ if(e&&carillonInRing(e.x,e.z)){
+  c.channel+=CARILLON_CHANNEL*.55;
+  addScore(35);
+ }
+}
+function carillonOnDash(){
+ if(!carillonRoom||room!==carillonRoom||!carillon)
+  return;
+ if(carillonInRing(P.x,P.z))carillonToll(true);
+}
+function carillonOnHurt(){
+ if(!carillonRoom||room!==carillonRoom||!carillon)
+  return;
+ carillon.timer=Math.max(.4,
+  carillon.timer-CARILLON_HURT_TIME);
+ carillon.channel=0;
+}
+function carillonOnRoomClear(){
+ if(!carillonRoom||room!==carillonRoom||!carillon||
+  carillonClearPaid)return;
+ carillonClearPaid=true;
+ const c=carillon;
+ const perfect=c.misses===0&&c.tolls>=3;
+ const rose=2+Math.floor(c.tolls/2)+
+  (perfect?2:0);
+ const time=1+Math.floor(c.best/3);
+ const points=250+c.tolls*90+c.best*60+
+  (perfect?300:0);
+ essence+=rose;
+ life=Math.min(maxLife,life+time);
+ addScore(points);
+ SAVE.carillon.clears++;
+ if(perfect)SAVE.carillon.perfect++;
+ carillonBanner={text:(perfect?'PERFECT CARILLON':
+  'CARILLON PAID')+' +'+rose+' ROSE +'+time+'s',
+  t:1.8};
+ const p=carillonBellPos(c.bell);
+ burst(p.x,2.2,p.z,perfect?0xffd166:0xffb36b,36,4.2);
+ save();
+}
+function carillonUpdate(dt){
+ if(carillonBanner){
+  carillonBanner.t-=dt;
+  if(carillonBanner.t<=0)carillonBanner=null;
+ }
+ if(!carillonRoom||room!==carillonRoom||!carillon)
+  return;
+ if(state!=='play')return;
+ const c=carillon;
+ c.elapsed+=dt;
+ c.swing=Math.max(0,c.swing-dt*1.4);
+ const mufflers=carillonMufflers();
+ const muffled=mufflers>0;
+ if(muffled&&!c.muffled){
+  SAVE.carillon.muffled++;
+  carillonBanner=
+   {text:'BELL MUFFLED - CLEAR THE RING',t:1.1};
+ }
+ c.muffled=muffled;
+ c.timer-=dt*(muffled?1.6:1);
+ if(c.timer<=0){carillonMiss();return}
+ if(carillonInRing(P.x,P.z)){
+  const need=carillonGolden()?
+   CARILLON_GOLD_CHANNEL:CARILLON_CHANNEL;
+  c.channel+=dt*(muffled?.35:1);
+  if(c.channel>=need)carillonToll(false);
+ }else c.channel=Math.max(0,c.channel-dt*2);
+}
+function carillonDraw(){
+ if(room!==carillonRoom||!carillon)return;
+ const c=carillon,gold=carillonGolden();
+ /* the beam the bells hang from */
+ box(0,2.95,CARILLON_Z,7.6,.22,.3,0x5a4a5e,0,0,1);
+ for(const sx of [-3.7,3.7])
+  cyl(sx,1.45,CARILLON_Z,.14,2.9,0x5a4a5e,0,0,1);
+ for(let i=0;i<CARILLON_BELLS;i++){
+  const p=carillonBellPos(i);
+  const lit=i===c.bell;
+  const sway=lit?Math.sin(t*7)*.14*c.swing+
+   Math.sin(t*2.2+i)*.03:Math.sin(t*1.6+i*1.3)*.02;
+  const bx=p.x+sway;
+  const hex=gold&&lit?0xffd166:CARILLON_HEX[i];
+  cyl(p.x,2.62,CARILLON_Z,.035,.5,0x8a7a5e,0,0,1);
+  cone(bx,2.18,CARILLON_Z,lit?.42:.34,
+   lit?.62:.52,hex,0,0,lit?1:.82,10);
+  sph(bx,1.84,CARILLON_Z,lit?.15:.11,
+   lit?0xfff6d8:0xcbb98a,1,.95);
+  if(!lit)continue;
+  /* pillar of light and the two floor rings: the
+     channel ring fills, the timer ring shrinks */
+  const ringR=carillonRingR();
+  box(p.x,1.1,p.z,ringR*1.5,2.2,ringR*1.5,hex,0,0,
+   c.muffled?.05:.11);
+  torus(p.x,.08,p.z,ringR,.05,hex,0,0,.9,26,6);
+  const frac=clamp(c.timer/c.timerMax,0,1);
+  torus(p.x,.13,p.z,Math.max(.12,ringR*frac),.04,
+   frac<.3?0xff5d5d:0xfff1d5,0,0,.95,26,6);
+  const need=gold?CARILLON_GOLD_CHANNEL:
+   CARILLON_CHANNEL;
+  const ch=clamp(c.channel/need,0,1);
+  if(ch>0)torus(p.x,.2,p.z,ringR*.72*ch+.05,.055,
+   0xffffff,0,0,.95,22,6);
+  for(let n=0;n<3;n++){
+   const a=t*2.4+n*2.09;
+   sph(p.x+Math.cos(a)*.55,2.5+Math.sin(t*3+n)*.16,
+    p.z+Math.sin(a)*.3,.07,hex,1,.9);
+  }
+ }
+}
+function carillonHud(){
+ if(!carillonBanner)return;
+ x.save();
+ x.textAlign='center';
+ x.font='bold 23px system-ui';
+ x.lineWidth=5;
+ x.strokeStyle='rgba(20,12,30,.86)';
+ x.fillStyle=carillonGolden()?'#ffe08a':'#fff1d5';
+ x.strokeText(carillonBanner.text,W/2,948);
+ x.fillText(carillonBanner.text,W/2,948);
+ x.restore();
+}
+function carillonSelftest(ok){
+ const old={room:room,state:state,paused:paused,
+  croom:carillonRoom,carillon:carillon,
+  banner:carillonBanner,paid:carillonClearPaid,
+  enemies:enemies,Px:P.x,Pz:P.z,combo:combo,
+  comboT:comboT,essence:essence,life:life,
+  maxLife:maxLife,score:score,save:SAVE.carillon};
+ try{
+  SAVE.carillon={tolls:0,dashTolls:0,misses:0,
+   bestStreak:0,clears:0,perfect:0,muffled:0};
+  const r={kind:'fight',gx:1,gy:0,cleared:false};
+  room=r;state='play';paused=false;combo=0;
+  comboT=0;essence=0;life=5;maxLife=10;score=0;
+  enemies=[];P.x=0;P.z=0;
+  carillonRoomSetup(r);
+  ok('carillon-created',!!carillon&&
+   carillonRoom===r&&carillon.bell>=0&&
+   carillon.bell<CARILLON_BELLS);
+  ok('carillon-banner',!!carillonBanner&&
+   carillonBanner.text.includes('SAINT CARILLON'));
+  const shop={kind:'shop',gx:0,gy:0,cleared:false};
+  carillonRoomSetup(shop);
+  ok('carillon-shop-excluded',carillon===null&&
+   carillonRoom===null);
+  room=r;carillonRoomSetup(r);
+  ok('carillon-note-time-shrinks',
+   carillonNoteTime(0)>carillonNoteTime(4)&&
+   carillonNoteTime(99)===CARILLON_MIN_TIME);
+  const first=carillon.bell;
+  ok('carillon-next-differs',
+   carillonNextBell(first)!==first);
+  /* stand in the ring and toll by channel */
+  let p=carillonBellPos(carillon.bell);
+  ok('carillon-outside-ring',
+   !carillonInRing(0,2));
+  P.x=p.x;P.z=p.z;
+  ok('carillon-in-ring',carillonInRing(P.x,P.z));
+  const foe={x:p.x+.8,z:p.z+.8,r:.4,hp:20,
+   maxhp:20,vx:3,vz:3,dead:false,flash:0};
+  enemies=[foe];
+  ok('carillon-muffler-counted',
+   carillonMufflers()===1);
+  carillonUpdate(.1);
+  ok('carillon-muffled-flag',carillon.muffled&&
+   SAVE.carillon.muffled===1);
+  const chSlow=carillon.channel;
+  ok('carillon-muffled-channel-slow',
+   chSlow>0&&chSlow<.1);
+  foe.x=0;foe.z=3;
+  carillonUpdate(CARILLON_CHANNEL);
+  ok('carillon-channel-tolls',
+   carillon.tolls===1&&carillon.streak===1&&
+   SAVE.carillon.tolls===1);
+  ok('carillon-toll-refreshes-combo',comboT>0);
+  /* dash through the ring tolls instantly and the
+     toll stuns foes near the bell */
+  p=carillonBellPos(carillon.bell);
+  P.x=p.x;P.z=p.z;
+  foe.x=p.x+1;foe.z=p.z+1;foe.hp=20;
+  foe.vx=4;foe.vz=4;
+  carillonOnDash();
+  ok('carillon-dash-tolls',carillon.tolls===2&&
+   SAVE.carillon.dashTolls===1);
+  ok('carillon-toll-stuns',foe.hp<20&&
+   Math.abs(foe.vx)<1.6);
+  /* kills buy time, ring kills shove the channel */
+  carillon.timer=2;carillon.channel=0;
+  foe.x=0;foe.z=3;
+  carillonOnKill(foe);
+  ok('carillon-kill-buys-time',
+   Math.abs(carillon.timer-
+    (2+CARILLON_KILL_TIME))<1e-9);
+  p=carillonBellPos(carillon.bell);
+  foe.x=p.x;foe.z=p.z;
+  carillonOnKill(foe);
+  ok('carillon-ring-kill-channel',
+   carillon.channel>0);
+  /* hurt knocks time off and breaks stance */
+  carillon.timer=5;
+  carillonOnHurt();
+  ok('carillon-hurt-costs-time',
+   Math.abs(carillon.timer-
+    (5-CARILLON_HURT_TIME))<1e-9&&
+   carillon.channel===0);
+  /* golden ring is wider */
+  combo=8;
+  ok('carillon-golden-wider',carillonGolden()&&
+   carillonRingR()===CARILLON_GOLD_RING);
+  combo=0;
+  /* timer expiry breaks the sequence */
+  enemies=[];P.x=0;P.z=2;
+  carillon.timer=.05;
+  const streakBefore=carillon.streak;
+  carillonUpdate(.1);
+  ok('carillon-miss-breaks',streakBefore>0&&
+   carillon.streak===0&&carillon.misses===1&&
+   SAVE.carillon.misses===1);
+  /* clear pays once; a missed room is not perfect */
+  carillonClearPaid=false;
+  const ess0=essence;
+  carillonOnRoomClear();
+  ok('carillon-clear-pays',essence>ess0&&
+   SAVE.carillon.clears===1&&
+   SAVE.carillon.perfect===0);
+  const ess1=essence;
+  carillonOnRoomClear();
+  ok('carillon-clear-once',essence===ess1);
+  /* geometry and hud run */
+  V=[];carillonDraw();
+  ok('carillon-draws-geometry',V.length>200);
+  carillonHud();
+  ok('carillon-hud-runs',true);
+  carillonResetRun();
+  ok('carillon-reset',carillon===null&&
+   carillonRoom===null);
+ }finally{
+  room=old.room;state=old.state;paused=old.paused;
+  carillonRoom=old.croom;carillon=old.carillon;
+  carillonBanner=old.banner;
+  carillonClearPaid=old.paid;enemies=old.enemies;
+  P.x=old.Px;P.z=old.Pz;combo=old.combo;
+  comboT=old.comboT;essence=old.essence;
+  life=old.life;maxLife=old.maxLife;
+  score=old.score;SAVE.carillon=old.save;
+ }
+}
 /* GRAVE BLOOMS: foe deaths leave a short-lived, room-local harvest. */
 const BLOOM_ORDER=['rose','clock','thorn','shield','fever'];
 const BLOOM_DEFS={
@@ -13511,7 +13916,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
- bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);
+ bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);carillonRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -13736,7 +14141,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();carillonResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -13777,7 +14182,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();carillonOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -13802,7 +14207,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
- if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();
+ if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();carillonOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -13828,7 +14233,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);
+  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);carillonOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -13972,7 +14377,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();carillonOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -14000,7 +14405,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();carillonOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -14013,7 +14418,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);carillonUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -14949,7 +15354,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
- aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();
+ aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();carillonDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -15456,7 +15861,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();}bloomHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();carillonHud();}bloomHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -16419,6 +16824,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   tideSelftest(ok);
   marionetteSelftest(ok);
   beaconSelftest(ok);
+  carillonSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
