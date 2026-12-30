@@ -671,6 +671,90 @@ function drawLanterns(){
   }
  }
 }
+
+/* WIND GUSTS (debil): sky layouts breathe in a 7s cycle. Petals
+   first stream one way as a warning, then the gust itself shoves
+   the saint, guardians, loose loot and enemy orbs across the room.
+   The direction turns a quarter each cycle. Dashing with the wind
+   carries further; dashing into it stalls. No HUD: the streaming
+   petals and corner flags are the whole interface. */
+let winds=[];
+const WIND_PERIOD=7,WIND_WARN_AT=2,WIND_GUST_AT=3,WIND_GUST_END=5.5;
+function windPhase(w){return (t+w.ph)%WIND_PERIOD}
+function windState(w){const p=windPhase(w);
+ return p<WIND_WARN_AT?'calm':p<WIND_GUST_AT?'warn':
+  p<WIND_GUST_END?'gust':'calm'}
+function windDir(w){
+ const cycle=Math.floor((t+w.ph)/WIND_PERIOD);
+ const a=w.base+cycle*Math.PI/2;
+ return[Math.sin(a),Math.cos(a)];
+}
+function windUpdate(dt){
+ for(const w of winds){
+  const st=windState(w);
+  if(st==='warn'&&!w.warned){w.warned=true;beep(660,.2,'sine')}
+  if(st!=='warn')w.warned=false;
+  if(st!=='gust')continue;
+  const[dx,dz]=windDir(w);
+  if(P.y<.9){P.vx+=dx*dt*7.5;P.vz+=dz*dt*7.5}
+  for(const e of enemies){
+   if(e.dead||e.boss)continue;
+   const push=e.wisp?1.5:1.05;
+   e.x=clamp(e.x+dx*dt*push,-RX+.6,RX-.6);
+   e.z=clamp(e.z+dz*dt*push,-RZ+.6,RZ-.6);
+  }
+  for(const pk of pickups){
+   if(pk.kind==='chest'||pk.kind==='key')continue;
+   pk.x=clamp(pk.x+dx*dt*.8,-RX+.5,RX-.5);
+   pk.z=clamp(pk.z+dz*dt*.8,-RZ+.5,RZ-.5);
+  }
+  for(const o of orbs){o.vx+=dx*dt*2.2;o.vz+=dz*dt*2.2}
+  if(rnd()<dt*20)
+   burst(P.x-dx*3,1.1,P.z-dz*3,0xffffff,2,2);
+ }
+}
+function windDash(){
+ for(const w of winds){
+  if(windState(w)!=='gust')continue;
+  const[dx,dz]=windDir(w);
+  const dot=Math.sin(P.face)*dx+Math.cos(P.face)*dz;
+  if(dot>.5){
+   P.vx+=dx*4;P.vz+=dz*4;
+   burst(P.x,.7,P.z,0x9be7ff,18,3.2);beep(1318,.12,'sine');
+   return true;
+  }
+  if(dot<-.5){
+   P.vx*=.55;P.vz*=.55;beep(330,.14,'sine');
+   return true;
+  }
+ }
+ return false;
+}
+function drawWind(){
+ for(const w of winds){
+  const st=windState(w),[dx,dz]=windDir(w);
+  const ry=Math.atan2(dx,dz);
+  /* corner flags point where the wind will blow */
+  for(const sx of[-1,1])for(const sz of[-1,1]){
+   const fx=sx*(RX-.7),fz=sz*(RZ-.7);
+   cyl(fx,.8,fz,.05,1.6,0x8a5a2b);
+   const flap=st==='gust'?.5:st==='warn'?.3:.12;
+   box(fx+dx*.34,1.52+Math.sin(t*6+sx*sz)*flap*.14,fz+dz*.34,
+    .1,.26,.68,st==='gust'?0xff5d8f:st==='warn'?0xffd166:0xcfc4ff,ry);
+  }
+  if(st==='calm')continue;
+  const speed=st==='gust'?5.2:2.4;
+  for(let i=0;i<26;i++){
+   const lane=((i*37)%80)/10-4;
+   const along=((t*speed+i*1.73)%11)-5.5;
+   const px=dx*along-dz*lane*.82;
+   const pz=dz*along+dx*lane*.82;
+   if(Math.abs(px)>RX||Math.abs(pz)>RZ)continue;
+   box(px,.55+((i*29)%10)/6,pz,.07,.05,.5,
+    st==='gust'?0xffffff:0xffd6e7,ry,0,st==='gust'?.85:.6);
+  }
+ }
+}
 /* pex i senis */
 function censerDown(e){
  /* killing the acolyte starves its clouds: they thin out fast */
@@ -994,7 +1078,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -1071,6 +1155,9 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
   for(const[sx,sz]of(r.layout===6?[[-2.9,-2.9],[2.9,-2.9],[0,2.9]]:
    r.layout===33?[[-3,-.4],[3,-.4]]:[[-2.9,1.8],[2.9,1.8],[0,-3.4]]))
    lanterns.push({x:sx,z:sz,lit:0,tick:0,ph:rnd()*6});
+
+ if((r.kind==='fight'||r.kind==='key')&&[21,35].includes(r.layout||0))
+  winds.push({ph:rnd()*WIND_PERIOD,base:((r.gx+r.gy)%4)*Math.PI/2,warned:false});
  let n=['start','shrine','gift','shop','secret'].includes(r.kind)?0:
   2+((rnd()*3)|0)+Math.min(3,((level-1)/3)|0)+(ng?1:0);
  if(r.kind==='gift'&&level>=3&&rnd()<.55)enemies.push({x:2.4,z:-3.2,r:.55,hp:6,
@@ -1414,7 +1501,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();iceDash();beep(420,.1,'sine');
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();iceDash();windDash();beep(420,.1,'sine');
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -1467,7 +1554,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -2220,6 +2307,7 @@ function scene(){V=[];
  drawVents();
  drawIce();
  drawLanterns();
+ drawWind();
  drawAshFonts();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
@@ -3964,6 +4052,30 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    room=sv.room;enemies=sv.enemies;lanterns=sv.lanterns;
    life=sv.life;essence=sv.essence;P.x=sv.x;P.z=sv.z;
    if(ls){lr.kind=ls.kind;lr.layout=ls.layout;lr.spawned=ls.spawned;lr.cleared=ls.cleared;lr.seen=ls.seen;lr.props=ls.props;lr.savedPickups=ls.savedPickups}
+  }
+
+  {const sv={room,enemies,winds,pickups,orbs,t,x:P.x,z:P.z,y:P.y,vx:P.vx,vz:P.vz,face:P.face};
+   const wr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const ws=wr&&{kind:wr.kind,layout:wr.layout,spawned:wr.spawned,cleared:wr.cleared,seen:wr.seen,props:wr.props,savedPickups:wr.savedPickups};
+   if(wr){room=wr;wr.kind='fight';wr.layout=21;wr.spawned=false;wr.cleared=false;spawnRoom(wr)}
+   ok('wind-spawn-layout',!!wr&&winds.length===1);
+   winds=[{ph:0,base:Math.PI/2,warned:false}];t=1;
+   ok('wind-calm-first',windState(winds[0])==='calm');
+   t=2.5;ok('wind-warn-before-gust',windState(winds[0])==='warn');
+   const foe={x:0,z:0,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   enemies=[foe];pickups=[{x:0,z:2,kind:'rose',ph:0}];orbs=[];
+   P.x=-2;P.z=0;P.y=0;P.vx=0;P.vz=0;t=4;
+   windUpdate(.5);
+   ok('wind-gust-pushes-all',windState(winds[0])==='gust'&&P.vx>2&&foe.x>.3&&pickups[0].x>.2);
+   t=4;P.face=Math.PI/2;P.vx=0;P.vz=0;
+   ok('wind-dash-with-wind',windDash()&&P.vx>3);
+   P.face=-Math.PI/2;P.vx=-8;P.vz=0;
+   ok('wind-dash-into-wind-stalls',windDash()&&P.vx>-6);
+   t=11;ok('wind-direction-turns',Math.abs(windDir(winds[0])[1])>.9);
+   V=[];t=4;drawWind();ok('wind-drawn',V.length>700);V=[];
+   room=sv.room;enemies=sv.enemies;winds=sv.winds;pickups=sv.pickups;orbs=sv.orbs;t=sv.t;
+   P.x=sv.x;P.z=sv.z;P.y=sv.y;P.vx=sv.vx;P.vz=sv.vz;P.face=sv.face;
+   if(ws){wr.kind=ws.kind;wr.layout=ws.layout;wr.spawned=ws.spawned;wr.cleared=ws.cleared;wr.seen=ws.seen;wr.props=ws.props;wr.savedPickups=ws.savedPickups}
   }
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
