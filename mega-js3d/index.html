@@ -3849,6 +3849,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilSeedShareInit',typeof debilSeedShareInit==='function');
   ok('debil-debilGlossaryInit',typeof debilGlossaryInit==='function');
   ok('debil-debilAmbienceInit',typeof debilAmbienceInit==='function');
   ok('debil-debilSummaryCardInit',typeof debilSummaryCardInit==='function');
@@ -7814,6 +7815,61 @@ function debilGlossaryPanel(){
  setTimeout(()=>search.focus(),30);
 }
 debilGlossaryInit();
+
+
+/* ===== debil: seed + result share links (Shift+K) =====
+   Encodes a compact run card into a URL fragment (score,
+   combo, floor, daily target) and decodes incoming fragments
+   into a toast + journal note. No server, fragment only. */
+function debilSeedShareInit(){
+ const decode=()=>{
+  const m=location.hash.match(/saint=([A-Za-z0-9_-]+)/);
+  if(!m)return;
+  try{
+   const json=atob(m[1].replace(/-/g,'+').replace(/_/g,'/'));
+   const data=JSON.parse(json);
+   if(data&&data.game==='die-again-saint'){
+    debilToast('SHARED SAINT · score '+data.score+
+     ' combo x'+data.combo+' floor '+data.floor);
+    if(window.__DEBIL_JOURNAL__)
+     window.__DEBIL_JOURNAL__.add(
+      'Opened shared saint card: score '+data.score+
+      ', combo x'+data.combo+', floor '+data.floor+
+      ', date '+data.date);
+   }
+  }catch(e){}
+ };
+ decode();
+ addEventListener('keydown',e=>{
+  if(e.shiftKey&&e.key.toLowerCase()==='k'){
+   e.preventDefault();
+   const ledger=debilLedgerLoad();
+   const data={
+    game:'die-again-saint',
+    date:new Date().toISOString().slice(0,10),
+    score:best,combo:ledger.bestCombo,
+    floor:floorN,kills:ledger.totalKills,
+    daily:window.__DEBIL_DAILY__?
+     window.__DEBIL_DAILY__.challenge:null,
+   };
+   const encoded=btoa(JSON.stringify(data))
+    .replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+   const url=location.origin+location.pathname+
+    '#saint='+encoded;
+   const done=()=>debilToast('SHARE LINK COPIED · SHIFT+K');
+   if(navigator.share){
+    navigator.share({title:'DIE AGAIN, SAINT',url:url})
+     .then(done).catch(()=>{});
+   }else if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(url).then(done);
+   }else{
+    debilToast(url.slice(0,64));
+   }
+  }
+ });
+ window.__DEBIL_SEEDSHARE__={decode:decode};
+}
+debilSeedShareInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
