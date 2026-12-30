@@ -471,6 +471,68 @@ function drawAshFonts(){
   cyl(f.x,.035,f.z,FONT_R+.35,.05,0x2a4a6e,0,0,.4);
  }
 }
+
+/* EMBER VENTS (debil): cracked vents in crater layouts breathe on a
+   fixed cycle. A closing ring warns, then the vent erupts: whoever
+   stands on it is burned, guardians are launched into the air for a
+   juggle, the boss only takes a flinch of damage. Jump or dash off
+   the ring when it closes. No HUD: the ring is the whole interface. */
+let vents=[];
+const VENT_R=.95,VENT_PERIOD=3.6,VENT_WARN=.8,VENT_ERUPT=.45;
+function ventPhase(v){return (t+v.ph)%VENT_PERIOD}
+function ventState(v){const p=ventPhase(v);
+ return p<VENT_ERUPT?'erupt':p>VENT_PERIOD-VENT_WARN?'warn':'idle'}
+function ventErupt(v){
+ burst(v.x,.5,v.z,0xff8833,34,4.8);
+ burst(v.x,.9,v.z,0xffd166,18,3.6);
+ burst(v.x,.3,v.z,0x3a2a2a,14,2.6);
+ beep(140,.28,'sawtooth');shake=Math.max(shake,.14);
+ if(P.y<.9&&Math.hypot(P.x-v.x,P.z-v.z)<VENT_R)hurt(1,v.x,v.z);
+ for(const e of[...enemies]){
+  if(e.dead||e.wisp)continue;
+  const dx=e.x-v.x,dz=e.z-v.z,d=Math.hypot(dx,dz);
+  if(d>VENT_R+e.r)continue;
+  if(!e.boss&&!e.elite){e.y=Math.max(e.y||0,.8);e.vy=6.2;juggles++}
+  damageEnemy(e,e.boss?1:2,(dx/(d||1))*3.5,(dz/(d||1))*3.5);
+ }
+}
+function ventUpdate(dt){
+ for(const v of vents){
+  const st=ventState(v);
+  if(st==='erupt'&&!v.wasErupt)ventErupt(v);
+  v.wasErupt=st==='erupt';
+  if(st==='warn'&&rnd()<dt*16)
+   burst(v.x,.25,v.z,0xff9a3d,2,1.6);
+ }
+}
+function drawVents(){
+ for(const v of vents){
+  const st=ventState(v),p=ventPhase(v);
+  cyl(v.x,.05,v.z,VENT_R+.22,.09,0x2c1c22,0,0,.95);
+  cyl(v.x,.09,v.z,VENT_R,.1,st==='idle'?0x4a2a20:0x7a3418,0,0,.95);
+  for(let i=0;i<7;i++){const a=i/7*6.283+v.ph;
+   box(v.x+Math.cos(a)*VENT_R*.82,.16,v.z+Math.sin(a)*VENT_R*.82,
+    .3,.2,.24,0x5d4a3a,a,0,1)}
+  const glow=st==='erupt'?1:st==='warn'?.45+.45*Math.sin(t*18):.22;
+  sph(v.x,.14,v.z,.42,0xff6a1e,.5,glow);
+  sph(v.x,.16,v.z,.24,0xffd166,.5,glow);
+  if(st==='warn'){
+   const f=1-(VENT_PERIOD-p)/VENT_WARN;
+   for(let i=0;i<16;i++){const a=i/16*6.283;
+    box(v.x+Math.cos(a)*VENT_R*(1.3-.3*f),.1,
+     v.z+Math.sin(a)*VENT_R*(1.3-.3*f),.2,.14,.2,0xff5533,a,0,.45+.5*f)}
+  }
+  if(st==='erupt'){
+   const f=1-p/VENT_ERUPT;
+   cone(v.x,1.15*f,v.z,.62*f+.18,2.3*f,0xff8833,0,0,.8,9);
+   cone(v.x,.8*f,v.z,.36*f+.1,1.6*f,0xffd166,0,0,.9,8);
+   for(let i=0;i<9;i++){const a=i/9*6.283+v.ph*3;
+    box(v.x+Math.cos(a)*(.3+.5*f),.4+((t*2.2+i/9)%1)*1.9*f,
+     v.z+Math.sin(a)*(.3+.5*f),.13,.13,.13,
+     i%2?0xffd166:0xff5533,a,0,.9)}
+  }
+ }
+}
 /* pex i senis */
 function censerDown(e){
  /* killing the acolyte starves its clouds: they thin out fast */
@@ -794,7 +856,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -857,6 +919,11 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
  if((r.kind==='fight'||r.kind==='key')&&[3,8].includes(r.layout||0))
   for(const[sx,sz]of(r.layout===3?[[-3,-1.8],[3,1.8]]:[[-3,1.8],[3,-1.8]]))
    ash.push({x:sx,z:sz,r:1.05,ph:rnd()*6,burst:0});
+
+ if((r.kind==='fight'||r.kind==='key')&&[15,20,29].includes(r.layout||0))
+  for(const[sx,sz]of(r.layout===15?[[-2.4,-2.6],[2.4,-2.6],[0,2.2]]:
+   r.layout===20?[[-2.8,.4],[2.8,.4]]:[[-2.6,-1.6],[2.6,1.6]]))
+   vents.push({x:sx,z:sz,ph:rnd()*VENT_PERIOD,wasErupt:false});
  let n=['start','shrine','gift','shop','secret'].includes(r.kind)?0:
   2+((rnd()*3)|0)+Math.min(3,((level-1)/3)|0)+(ng?1:0);
  if(r.kind==='gift'&&level>=3&&rnd()<.55)enemies.push({x:2.4,z:-3.2,r:.55,hp:6,
@@ -1253,7 +1320,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);ventUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -2001,6 +2068,7 @@ function scene(){V=[];
     c.z+Math.sin(a)*c.r*.55,.05,.05,.05,0xff8833,0,0,.9*fade,6,5);
   }
  }
+ drawVents();
  drawAshFonts();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
@@ -3668,6 +3736,35 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    drawAshFonts();const drawn=V.length>3000;
    ok('ash-font-drawn-in-scene',pure&&drawn);
    ash=sv.ash;fonts=sv.fonts;smoke=sv.smoke;V=[]}
+
+  {const sv={room,enemies,vents,t,x:P.x,z:P.z,y:P.y,hp:P.hp,invuln};
+   const vr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const vs=vr&&{kind:vr.kind,layout:vr.layout,spawned:vr.spawned,cleared:vr.cleared,seen:vr.seen,props:vr.props,savedPickups:vr.savedPickups};
+   if(vr){room=vr;vr.kind='fight';vr.layout=15;vr.spawned=false;vr.cleared=false;spawnRoom(vr)}
+   ok('vent-spawn-layout',!!vr&&vents.length===3);
+   vents=[{x:0,z:0,ph:0,wasErupt:false}];t=VENT_PERIOD-VENT_WARN+.1;
+   ok('vent-warn-state',ventState(vents[0])==='warn');
+   const foe={x:.3,z:0,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   const far={x:-3.8,z:4.5,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   enemies=[foe,far];P.x=3.5;P.z=4;P.y=0;invuln=0;
+   t=VENT_PERIOD-.01;ventUpdate(.01);
+   t=VENT_PERIOD+.01;ventUpdate(.01);
+   ok('vent-erupt-launches-foe',foe.hp===4&&foe.y>.5&&far.hp===6);
+   ventUpdate(.01);
+   ok('vent-erupt-once',foe.hp===4);
+   vents=[{x:0,z:0,ph:0,wasErupt:false}];enemies=[];
+   P.x=0;P.z=0;P.y=0;P.hp=sv.hp;invuln=0;t=VENT_PERIOD+.01;
+   ventUpdate(.01);
+   ok('vent-erupt-burns-saint',P.hp<sv.hp||invuln>0);
+   vents=[{x:0,z:0,ph:0,wasErupt:false}];P.hp=sv.hp;invuln=0;P.y=1.4;
+   ventUpdate(.01);
+   ok('vent-jump-dodges',P.hp===sv.hp);
+   V=[];t=VENT_PERIOD+.1;drawVents();
+   ok('vent-drawn',V.length>600);V=[];
+   room=sv.room;enemies=sv.enemies;vents=sv.vents;t=sv.t;
+   P.x=sv.x;P.z=sv.z;P.y=sv.y;P.hp=sv.hp;invuln=sv.invuln;
+   if(vs){vr.kind=vs.kind;vr.layout=vs.layout;vr.spawned=vs.spawned;vr.cleared=vs.cleared;vr.seen=vs.seen;vr.props=vs.props;vr.savedPickups=vs.savedPickups}
+  }
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
  }catch(err){R.push('EXC:'+err.message)}
