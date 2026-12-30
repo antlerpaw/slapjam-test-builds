@@ -1332,6 +1332,78 @@ function drawSentinels(){
    .1,.04,0x8a8a9a,1);
  }
 }
+
+/* SAND PITS (debil): soft sand in meadow layouts swallows feet.
+   Saint and guardians wading in sink and crawl, but a dash skims
+   straight over the surface. Something glints in each pit: slash
+   the sand to dig up a buried rose, once per pit. No HUD: the
+   pale disc, its ripples and the glint are the whole interface. */
+let sandPits=[];
+const SAND_R=1.5;
+function sandAt(x,z){
+ return sandPits.find(p=>Math.hypot(x-p.x,z-p.z)<SAND_R)||null;
+}
+function sandUpdate(dt){
+ for(const p of sandPits)p.ph+=dt*1.6;
+ const dashing=Math.hypot(P.vx||0,P.vz||0)>7;
+ if(P.y<.9&&!dashing&&sandAt(P.x,P.z)){
+  P.vx*=Math.pow(.08,dt);P.vz*=Math.pow(.08,dt);
+  if(rnd()<dt*9)burst(P.x,.16,P.z,0xe8d9a0,2,1.5);
+ }
+ for(const e of enemies){
+  if(e.dead||e.wisp||e.boss)continue;
+  if(sandAt(e.x,e.z)){
+   e.vx*=Math.pow(.1,dt);e.vz*=Math.pow(.1,dt);
+   if(rnd()<dt*6)burst(e.x,.18,e.z,0xd9b96a,2,1.4);
+  }
+ }
+}
+function sandSlash(){
+ let dug=false;
+ for(const p of sandPits){
+  if(p.dug)continue;
+  if(Math.hypot(P.x-p.x,P.z-p.z)<2.1){
+   p.dug=true;dug=true;
+   pickups.push({x:p.x,z:p.z,kind:'rose',ph:p.ph});
+   burst(p.x,.4,p.z,0xe8d9a0,28,3.6);
+   burst(p.x,.7,p.z,0xff5d8f,12,2.6);
+   beep(880,.16,'triangle');addScore(60);
+  }
+ }
+ return dug;
+}
+function drawSand(){
+ for(const p of sandPits){
+  cyl(p.x,.04,p.z,SAND_R+.28,.07,0xb89a5a,0,0,.9);
+  cyl(p.x,.08,p.z,SAND_R,.07,0xe8d9a0,0,0,.95);
+  ell(p.x,.1,p.z,SAND_R*.72,.09,SAND_R*.72,0xf2e3b9,0,0,.9,16,6);
+  for(let i=0;i<4;i++){
+   const rr=.35+i*.34;
+   for(let k=0;k<10;k++){
+    const a=k/10*6.283+p.ph*.15+i*.5;
+    box(p.x+Math.cos(a)*rr,.14,p.z+Math.sin(a)*rr,
+     .2,.035,.09,0xd9b96a,a+1.57,0,.8);
+   }
+  }
+  if(!p.dug){
+   const glint=.6+.4*Math.sin(t*5+p.ph);
+   sph(p.x+.3,.2,p.z-.2,.13,0xffd166,.8,glint);
+   sph(p.x+.3,.3,p.z-.2,.07,0xffffff,.8,glint);
+   for(let i=0;i<4;i++){
+    const a=t*2.4+i*1.57+p.ph;
+    box(p.x+.3+Math.cos(a)*.3,.3+Math.sin(t*3+i)*.08,
+     p.z-.2+Math.sin(a)*.3,.07,.07,.07,0xffd166,a,0,.85);
+   }
+  }else{
+   ell(p.x+.3,.12,p.z-.2,.34,.07,.34,0xb89a5a,0,0,.9,12,6);
+  }
+  for(let i=0;i<7;i++){
+   const a=i/7*6.283+p.ph*.1;
+   sph(p.x+Math.cos(a)*(SAND_R+.18),.13,p.z+Math.sin(a)*(SAND_R+.18),
+    .15,0x9a8a6a,.7);
+  }
+ }
+}
 /* pex i senis */
 function censerDown(e){
  /* killing the acolyte starves its clouds: they thin out fast */
@@ -1655,7 +1727,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -1761,6 +1833,10 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
 
  if((r.kind==='fight'||r.kind==='key')&&[19,34].includes(r.layout||0))
   sentinels.push({x:0,z:-3.6,base:rnd()*6.283,dir:(r.gx+r.gy)%2?1:-1,ph:rnd()*6});
+
+ if((r.kind==='fight'||r.kind==='key')&&[30,36].includes(r.layout||0))
+  for(const[sx,sz]of(r.layout===30?[[-2.6,-1.4],[2.6,1.8]]:[[0,-2.2],[-2.7,2.4],[2.7,2.4]]))
+   sandPits.push({x:sx,z:sz,ph:rnd()*6,dug:false});
  let n=['start','shrine','gift','shop','secret'].includes(r.kind)?0:
   2+((rnd()*3)|0)+Math.min(3,((level-1)/3)|0)+(ng?1:0);
  if(r.kind==='gift'&&level>=3&&rnd()<.55)enemies.push({x:2.4,z:-3.2,r:.55,hp:6,
@@ -2074,7 +2150,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -2157,7 +2233,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -2918,6 +2994,7 @@ function scene(){V=[];
  drawCandles();
  drawWheels();
  drawSentinels();
+ drawSand();
  drawAshFonts();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
@@ -4859,6 +4936,30 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    V=[];drawSentinels();ok('sentinel-drawn',V.length>900);V=[];
    room=sv.room;enemies=sv.enemies;sentinels=sv.sentinels;life=sv.life;t=sv.t;
    P.x=sv.x;P.z=sv.z;P.y=sv.y;
+   if(ss){sr.kind=ss.kind;sr.layout=ss.layout;sr.spawned=ss.spawned;sr.cleared=ss.cleared;sr.seen=ss.seen;sr.props=ss.props;sr.savedPickups=ss.savedPickups}
+  }
+
+  {const sv={room,enemies,sandPits,pickups,x:P.x,z:P.z,y:P.y,vx:P.vx,vz:P.vz};
+   const sr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const ss=sr&&{kind:sr.kind,layout:sr.layout,spawned:sr.spawned,cleared:sr.cleared,seen:sr.seen,props:sr.props,savedPickups:sr.savedPickups};
+   if(sr){room=sr;sr.kind='fight';sr.layout=30;sr.spawned=false;sr.cleared=false;spawnRoom(sr)}
+   ok('sand-spawn-layout',!!sr&&sandPits.length===2);
+   sandPits=[{x:0,z:0,ph:0,dug:false}];enemies=[];pickups=[];
+   P.x=0;P.z=0;P.y=0;P.vx=4;P.vz=0;
+   sandUpdate(.2);
+   ok('sand-saint-sinks',P.vx<2.6);
+   P.vx=11;sandUpdate(.2);
+   ok('sand-dash-skims',P.vx===11);
+   const foe={x:.4,z:0,r:.5,hp:6,vx:5,vz:0,ph:0,cd:1,flash:0,tele:0};
+   enemies=[foe];P.x=3.8;P.z=4.5;P.vx=0;
+   sandUpdate(.2);
+   ok('sand-foe-sinks',foe.vx<3.2);
+   P.x=.8;P.z=0;
+   ok('sand-slash-digs-rose',sandSlash()&&sandPits[0].dug&&pickups.some(p=>p.kind==='rose'));
+   ok('sand-dig-once',sandSlash()===false);
+   V=[];drawSand();ok('sand-drawn',V.length>800);V=[];
+   room=sv.room;enemies=sv.enemies;sandPits=sv.sandPits;pickups=sv.pickups;
+   P.x=sv.x;P.z=sv.z;P.y=sv.y;P.vx=sv.vx;P.vz=sv.vz;
    if(ss){sr.kind=ss.kind;sr.layout=ss.layout;sr.spawned=ss.spawned;sr.cleared=ss.cleared;sr.seen=ss.seen;sr.props=ss.props;sr.savedPickups=ss.savedPickups}
   }
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
