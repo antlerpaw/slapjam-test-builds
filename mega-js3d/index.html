@@ -982,6 +982,60 @@ const SUPPORT_DEFS={
   hint:'Break the shield bearer first, or attack guarded foes during its recovery window.',
   counter:'BREAK THE SHIELD',range:5.2,period:5.1}
 };
+/* Enemy pairs expose readable links and a concrete first target. */
+const SYNERGY_DEFS=[
+ {id:'screen-caster',members:['shielder','summoner'],names:['IRON SHIELDER','ASH SUMMONER'],color:0x9be8ee,priority:'SUMMONER FIRST',hint:'Break the ward, then interrupt the chant before wisps arrive.',target:'summoner',score:4.8},
+ {id:'screen-heal',members:['shielder','healer'],names:['IRON SHIELDER','ROSE HEALER'],color:0xf4b9d4,priority:'HEALER FIRST',hint:'Interrupt the heal pulse while the bearer guards its allies.',target:'healer',score:4.6},
+ {id:'chant-heal',members:['summoner','healer'],names:['ASH SUMMONER','ROSE HEALER'],color:0xd6a8ff,priority:'HEALER FIRST',hint:'Stop the heal pulse, then break the chant before the pack grows.',target:'healer',score:4.5},
+ {id:'ranged-screen',members:['oracle','shielder'],names:['GLASS ORACLE','IRON SHIELDER'],color:0xa8dcf2,priority:'ORACLE FIRST',hint:'Close on the oracle while the shield bearer guards the front.',target:'oracle',score:4.2},
+ {id:'bell-screen',members:['bell','shielder'],names:['BELL KEEPER','IRON SHIELDER'],color:0xffd98e,priority:'BELL KEEPER FIRST',hint:'Pressure the bell keeper before its ring fills the room with shots.',target:'bell',score:3.9},
+ {id:'moth-oracle',members:['moth','oracle'],names:['CANDLE MOTH','GLASS ORACLE'],color:0xc8c2ff,priority:'ORACLE FIRST',hint:'Take out the oracle, then turn on the circling moth.',target:'oracle',score:3.8},
+ {id:'hound-mason',members:['hound','mason'],names:['BRIAR HOUND','ASH MASON'],color:0xd4bd9c,priority:'MASON FIRST',hint:'Dodge the hound leap and punish the mason during its slow windup.',target:'mason',score:3.5},
+ {id:'lancer-bell',members:['lancer','bell'],names:['THORN LANCER','BELL KEEPER'],color:0xf0bd86,priority:'BELL KEEPER FIRST',hint:'Break the bell keeper before the lancer pins your escape lane.',target:'bell',score:3.4}
+];
+function synergyMemberId(e){return e&&e.support?e.support:e&&e.kind||''}
+function synergyForMembers(foes){const ids=foes.filter(e=>!e.dead).map(synergyMemberId);return SYNERGY_DEFS.filter(d=>d.members.every(id=>ids.includes(id))).sort((a,b)=>b.score-a.score)[0]||null}
+function synergyAssign(r,foes){const d=synergyForMembers(foes);r.synergyId=d?d.id:null;r.synergyPriority=d?d.target:null;
+ for(const e of foes){e.synergyId=d?d.id:null;e.synergyTarget=!!(d&&synergyMemberId(e)===d.target);e.synergyPartner=d?foes.find(a=>a!==e&&d.members.includes(synergyMemberId(a)))||null:null}return d}
+function synergyTargetScore(e){if(!e||e.dead)return 0;let n=e.support?supportThreatScore(e):e.kind==='oracle'?2.8:e.kind==='bell'?2.5:e.kind==='mason'?1.5:1;if(e.synergyTarget)n+=e.support?2.1:1.25;if(e.supportTell>0)n+=.7;return n}
+function synergyFocusTarget(x,z){return enemies.filter(e=>!e.dead&&e.synergyTarget).sort((a,b)=>synergyTargetScore(b)/(1+Math.hypot(b.x-x,b.z-z)*.18)-synergyTargetScore(a)/(1+Math.hypot(a.x-x,a.z-z)*.18))[0]||null}
+function synergyRole(e){return !e||!e.synergyId?'SOLO':e.synergyTarget?'PRIORITY':'SCREEN'}
+function synergyPartnerTarget(e){return e&&e.synergyId?enemies.find(a=>a!==e&&!a.dead&&a.synergyId===e.synergyId&&a.synergyTarget)||null:null}
+function synergyScreenTactics(e,dt){
+ const target=synergyPartnerTarget(e);if(!target||e.synergyTarget||e.support||e.boss||e.dead)return false;
+ /* Keep the dangerous partner close enough to feel protected, but leave a
+    readable gap for the player to dash through and reach the called target. */
+ const dx=target.x-e.x,dz=target.z-e.z,d=Math.hypot(dx,dz)||1;
+ if(d>2.05){e.vx+=dx/d*Math.min(.55,(d-2.05)*.22)*dt*7;e.vz+=dz/d*Math.min(.55,(d-2.05)*.22)*dt*7}
+ const px=target.x-P.x,pz=target.z-P.z,pl=Math.hypot(px,pz)||1;
+ /* A screen leans to the far side of its partner, exposing a side lane. */
+ const side=(e.packIndex||0)%2?1:-1,tx=target.x+px/pl*.7-pz/pl*side*1.05,tz=target.z+pz/pl*.7+px/pl*side*1.05;
+ const sx=tx-e.x,sz=tz-e.z,sl=Math.hypot(sx,sz)||1;
+ e.vx=lerp(e.vx,sx/sl*.8,Math.min(1,dt*1.35));e.vz=lerp(e.vz,sz/sl*.8,Math.min(1,dt*1.35));
+ return true;
+}
+function synergyCounterHint(r){const d=SYNERGY_DEFS.find(a=>a.id===r.synergyId);return d?d.hint:''}
+function synergyLink(e){const d=SYNERGY_DEFS.find(a=>a.id===e.synergyId),p=e.synergyPartner;if(!d||!p||e.dead||p.dead)return;
+ const target=e.synergyTarget?e:p,screen=e.synergyTarget?p:e,pulse=.3+.18*(.5+.5*Math.sin(t*4+e.ph));
+ tube([screen.x,.27,screen.z],[target.x,.27,target.z],.024,.024,d.color,pulse,6);
+ const mx=(target.x+screen.x)/2,mz=(target.z+screen.z)/2;torus(mx,.12,mz,.17,.035,d.color,0,t*.35,.72,10,5);
+ if(e.synergyTarget){torus(e.x,.2,e.z,e.r+.12,.035,d.color,0,0,.55+.2*Math.sin(t*5),16,5)}}
+function synergyHud(){const d=SYNERGY_DEFS.find(a=>a.id===room.synergyId);if(!d||room.cleared)return;
+ x.fillStyle='rgba(18,8,34,.86)';x.beginPath();x.roundRect(130,366,460,58,13);x.fill();x.strokeStyle='#'+d.color.toString(16).padStart(6,'0');x.lineWidth=2;x.stroke();
+ x.textAlign='center';x.fillStyle='#'+d.color.toString(16).padStart(6,'0');x.font='900 16px system-ui,sans-serif';x.fillText('LINK · '+d.names.join(' + '),360,388);
+ x.fillStyle='#fff';x.font='800 14px system-ui,sans-serif';x.fillText('PRIORITY: '+d.priority,360,410)}
+function synergySelftest(ok){
+ ok('synergy-catalogue',SYNERGY_DEFS.length>=8&&new Set(SYNERGY_DEFS.map(d=>d.id)).size===SYNERGY_DEFS.length&&SYNERGY_DEFS.every(d=>d.members.length===2&&d.hint&&d.priority&&d.target));
+ const pair=[makeSupport('shielder',0,0,1),makeSupport('summoner',1,0,1),makeFoe('bell',2,0,1)],r={gx:1,gy:2,layout:4},def=synergyAssign(r,pair);
+ ok('synergy-pair-selection',def&&def.id==='screen-caster'&&r.synergyPriority==='summoner'&&pair[1].synergyTarget);
+ const oldEnemies=enemies;enemies=pair;const focus=synergyFocusTarget(0,0);ok('synergy-priority-target',focus===pair[1]&&synergyTargetScore(focus)>synergyTargetScore(pair[0])&&synergyCounterHint(r).includes('chant'));
+ const oldV=V;V=[];synergyLink(pair[0]);const linked=V.length>0;V=oldV;ok('synergy-readable-link',linked&&synergyLink.toString().includes('tube(')&&synergyLink.toString().includes('torus('));
+ ok('synergy-role-callout',synergyRole(pair[0])==='SCREEN'&&synergyRole(pair[1])==='PRIORITY'&&synergyPartnerTarget(pair[0])===pair[1]);
+ const screen=makeFoe('lancer',-1,0,1);screen.synergyId='lancer-bell';screen.packIndex=1;const target=makeFoe('bell',1,0,1);target.synergyId='lancer-bell';target.synergyTarget=true;enemies=[screen,target];
+ const moved=synergyScreenTactics(screen,.1);ok('synergy-screen-tactics',moved&&Math.hypot(screen.vx,screen.vz)>0&&synergyScreenTactics(target,.1)===false);
+ const savedRoom=room,oldFill=x.fillText,labels=[];try{room={synergyId:'screen-caster',cleared:false};x.fillText=(...a)=>labels.push(a[0]);synergyHud()}finally{x.fillText=oldFill;room=savedRoom}
+ ok('synergy-hud-readout',labels.includes('LINK · IRON SHIELDER + ASH SUMMONER')&&labels.includes('PRIORITY: SUMMONER FIRST'));
+ const plain=[makeFoe('lancer',0,0,1),makeFoe('mason',1,0,1)],rr={};enemies=plain;const safe=synergyAssign(rr,plain)===null&&rr.synergyId===null&&synergyFocusTarget(0,0)===null;enemies=oldEnemies;ok('synergy-no-match-safe',safe)}
 function packFor(r){return PACK_FORMATIONS[((r.gx*7+r.gy*11+(r.layout||0)+level*3)%PACK_FORMATIONS.length+PACK_FORMATIONS.length)%PACK_FORMATIONS.length]}
 function supportFor(r,index){
  const pool=level<3?['summoner','shielder']:level<6?['summoner','healer','shielder']:['summoner','healer','shielder'];
@@ -1041,6 +1095,7 @@ function packAnchor(e){const m=packMembers(e.packId).filter(a=>!a.support&&!a.bo
 function packThreat(e){const m=packMembers(e.packId),support=m.find(a=>a.support&&!a.dead);return{members:m,support,alive:m.filter(a=>!a.dead).length,pressure:clamp(m.length/6,0,1)}}
 function packTactics(e,dt){
  if(!e.packId||e.support||e.boss||e.elite||e.dead)return;
+ if(synergyScreenTactics(e,dt))return;
  const plan=packThreat(e);if(plan.alive<2)return;
  const anchor=packAnchor(e),dx=anchor.x-e.x,dz=anchor.z-e.z,dist=Math.hypot(dx,dz)||1;
  const rear=(e.packIndex||0)%3===0,desired=rear?2.25:3.45;
@@ -1048,6 +1103,7 @@ function packTactics(e,dt){
  if(plan.support&&Math.hypot(e.x-plan.support.x,e.z-plan.support.z)>5.4){const sx=plan.support.x-e.x,sz=plan.support.z-e.z,sl=Math.hypot(sx,sz)||1;e.vx+=sx/sl*.3*dt;e.vz+=sz/sl*.3*dt}
 }
 function packMarker(e){
+ synergyLink(e);
  if(!e.packId||e.support||e.boss)return;const s=packThreat(e).support;if(!s||Math.hypot(e.x-s.x,e.z-s.z)>3.8)return;
  tube([e.x,.16,e.z],[s.x,.16,s.z],.018,.018,s.support==='shielder'?0x7dd9e8:s.support==='healer'?0xff8fb9:0xc68aff,s.shieldT>0?.68:.32,5);
 }
@@ -1126,6 +1182,8 @@ function nearestSupport(x,z){
   Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z))[0]||null;
 }
 function focusSupportTarget(e){
+ const priority=synergyFocusTarget(e.x,e.z);
+ if(priority&&Math.hypot(priority.x-e.x,priority.z-e.z)<supportRange(priority))return priority;
  const s=nearestSupport(e.x,e.z);
  return s&&Math.hypot(s.x-e.x,s.z-e.z)<supportRange(s)?s:null;
 }
@@ -1518,10 +1576,12 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];boss
    const support=makeSupport(sid,point[0],point[1],hpMul);enemies.push(support);
   }
   const formation=packAssign(r,enemies);
+  const synergy=synergyAssign(r,enemies);
   enemies.forEach((e,i)=>{const p=formation.points[i%formation.points.length];if(p){e.x=p[0];e.z=p[1]}});
   const firstSupport=enemies.find(e=>e.support);
   if(firstSupport&&firstVisit){const sd=SUPPORT_DEFS[firstSupport.support];
    toast={kind:'bolt',t:3.2,label:formation.name+' PACK - '+sd.counter};}
+  if(synergy&&firstVisit)toast={kind:'bolt',t:3.4,label:'LINK · '+synergy.priority+' · '+synergy.hint};
  }
  if(r.elite&&enemies.some(e=>e.elite)&&state==='play')
   toast={kind:'star',t:2.4,label:eliteName()+' - '+eliteDef(enemies.find(e=>e.elite)).name}}
@@ -1781,8 +1841,10 @@ function slash(){if(slashCd>0||state!=='play')return;
  if(onBeat){beatSlashes++;combo+=2;comboT=comboDuration();addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
  slashCd=heavy?.52:.26;slashFx=heavy?.42:.3;beep(heavy?520:720+chain*90,.08);
- let near=null,nd=3.1;for(const e of enemies){const d=Math.hypot(e.x-P.x,e.z-P.z);
-  if(d<nd){nd=d;near=e}}
+ let near=null,nd=3.1;const priority=synergyFocusTarget(P.x,P.z);
+ if(priority&&Math.hypot(priority.x-P.x,priority.z-P.z)<nd+priority.r)near=priority;
+ for(const e of enemies){const d=Math.hypot(e.x-P.x,e.z-P.z);
+  if(!near&&d<nd){nd=d;near=e}}
  if(near)P.face=Math.atan2(near.x-P.x,near.z-P.z);slashDir=P.face;
  const fx=Math.sin(P.face),fz=Math.cos(P.face);beep(heavy?760:980,.07);
  if(air)P.vy=Math.max(P.vy,2.4); /* air slash hover keeps the juggle alive */
@@ -3220,7 +3282,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();}
+ if(state==='play'){eliteHud();supportHud();synergyHud();}
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -4231,6 +4293,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     enemies=[makeFoe('lancer',0,0,1),makeFoe('moth',1,0,1)];
     const assigned=packAssign(sr,enemies);ok('formation-live-room-wiring',assigned.id===sr.packId&&enemies.every(e=>e.packId===assigned.id));
    }finally{level=oldLevel;toast=oldToast;enemies=oldEnemies;V=oldV;P.x=oldP.x;P.z=oldP.z}}
+  {const beforeEnemies=enemies;try{synergySelftest(ok)}finally{enemies=beforeEnemies}}
   {const oldOrbs=orbs,oldV=V,oldState=state,oldMenu=window.__menu;
    try{ok('foe-six-unique',BESTIARY.length===6&&new Set(BESTIARY.map(f=>f.id)).size===6);
     ok('foe-tables',FOE_TABLES.length===4&&BESTIARY.every(f=>FOE_TABLES.some(a=>a.includes(f.id)))&&foeTable(1).length<foeTable(12).length);
