@@ -3849,6 +3849,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilWatchdogInit',typeof debilWatchdogInit==='function');
   ok('debil-debilSeedShareInit',typeof debilSeedShareInit==='function');
   ok('debil-debilGlossaryInit',typeof debilGlossaryInit==='function');
   ok('debil-debilAmbienceInit',typeof debilAmbienceInit==='function');
@@ -7870,6 +7871,112 @@ function debilSeedShareInit(){
  window.__DEBIL_SEEDSHARE__={decode:decode};
 }
 debilSeedShareInit();
+
+
+/* ===== debil: save watchdog =====
+   Periodically snapshots the save surface to a rolling local
+   backup (last 3, timestamped) so a corrupted write or a
+   bad restore is recoverable. Restore via Shift+W panel.
+   Never touches the live save except on explicit restore. */
+const DEBIL_WATCHDOG_KEY='mega-debil-watchdog';
+function debilWatchdogLoad(){
+ try{
+  const raw=localStorage.getItem(DEBIL_WATCHDOG_KEY);
+  if(raw){
+   const data=JSON.parse(raw);
+   if(Array.isArray(data))return data;
+  }
+ }catch(e){}
+ return[];
+}
+function debilWatchdogInit(){
+ const snapshot=()=>{
+  try{
+   const data=debilBackupCollect();
+   const snaps=debilWatchdogLoad();
+   const fingerprint=Object.keys(data.keys).sort()
+    .map(k=>k+':'+data.keys[k].length).join('|');
+   if(snaps[0]&&snaps[0].fingerprint===fingerprint)return;
+   snaps.unshift({
+    at:new Date().toISOString(),
+    fingerprint:fingerprint,
+    keys:data.keys,
+   });
+   localStorage.setItem(DEBIL_WATCHDOG_KEY,
+    JSON.stringify(snaps.slice(0,3)));
+  }catch(e){}
+ };
+ setTimeout(snapshot,8000);
+ setInterval(snapshot,120000);
+ addEventListener('keydown',e=>{
+  if(e.shiftKey&&e.key.toLowerCase()==='w'){
+   e.preventDefault();
+   debilWatchdogPanel();
+  }
+ });
+ window.__DEBIL_WATCHDOG__={
+  get snapshots(){return debilWatchdogLoad().length},
+  snapshot:snapshot,
+ };
+}
+function debilWatchdogPanel(){
+ let panel=document.getElementById('debilWatchdog');
+ if(panel){panel.remove();return}
+ const snaps=debilWatchdogLoad();
+ panel=document.createElement('div');
+ panel.id='debilWatchdog';
+ panel.style.cssText=[
+  'position:fixed','inset:10% 8%','z-index:125','overflow:auto',
+  'background:rgba(10,9,8,.97)','border:2px solid #ece3d0',
+  'color:#ece3d0','font-family:monospace','padding:18px 20px',
+ ].join(';');
+ const title=document.createElement('div');
+ title.textContent='SAVE WATCHDOG · '+snaps.length+
+  ' snapshots · SHIFT+W closes';
+ title.style.cssText='font-size:15px;letter-spacing:.13em;color:#c9a227;margin-bottom:12px';
+ panel.appendChild(title);
+ if(!snaps.length){
+  const empty=document.createElement('div');
+  empty.textContent='No snapshots yet. First one lands seconds after load.';
+  empty.style.cssText='font-size:13px;line-height:1.7';
+  panel.appendChild(empty);
+ }
+ snaps.forEach((snap,i)=>{
+  const row=document.createElement('div');
+  row.style.cssText=[
+   'padding:11px 13px','margin:7px 0','line-height:1.7',
+   'font-size:13px','background:rgba(236,227,208,.05)',
+   'border:1px solid rgba(236,227,208,.35)',
+  ].join(';');
+  const head=document.createElement('div');
+  head.textContent='snapshot '+(i+1)+' · '+
+   snap.at.slice(0,19).replace('T',' ')+' · '+
+   Object.keys(snap.keys).length+' keys';
+  row.appendChild(head);
+  const btn=document.createElement('button');
+  btn.type='button';btn.textContent='RESTORE THIS SNAPSHOT';
+  btn.style.cssText=[
+   'margin-top:8px','padding:8px 12px','font-family:monospace',
+   'font-size:12px','cursor:pointer','background:rgba(200,16,46,.2)',
+   'border:1px solid #c8102e','color:#ece3d0',
+  ].join(';');
+  btn.onclick=()=>{
+   const err=debilBackupValidate(
+    {game:'die-again-saint',keys:snap.keys});
+   if(err){debilToast('SNAPSHOT REFUSED · '+err.toUpperCase());return}
+   for(const k of Object.keys(snap.keys)){
+    if(k!==DEBIL_WATCHDOG_KEY)
+     localStorage.setItem(k,snap.keys[k]);
+   }
+   debilToast('SNAPSHOT RESTORED · RELOADING');
+   setTimeout(()=>location.reload(),900);
+  };
+  row.appendChild(btn);
+  panel.appendChild(row);
+ });
+ document.body.appendChild(panel);
+}
+debilWatchdogInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
