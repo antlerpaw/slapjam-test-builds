@@ -11627,6 +11627,845 @@ function myceliumSelftest(ok){
   SAVE.mycelium=old.save;
  }
 }
+/* SAINT LODESTONE: two standing stones wake in every fight,
+   key and boss room, one north-red, one south-blue, planted
+   opposite each other across the floor. A foe that lingers
+   near a stone is imprinted with that stone's polarity and
+   thereafter feels the field: pulled across the room
+   toward the opposite stone, drawn to foes of the opposite
+   charge and repelled by its kin. When two opposite foes
+   meet, the field arcs between them - both are bitten,
+   thrown apart and discharged, and the arc feeds the field
+   meter. Kills feed it too, charged kills most of all, and
+   standing in a stone's shadow trickle-charges it. Dashing
+   flips both stones at once: every charged foe is suddenly
+   wanted by the other side of the room and yanked across
+   it, which is how you slam pairs together. A full meter
+   saturates: both stones discharge into everything near
+   them and pay rose and time. Hurt collapses the field -
+   charges wiped, meter halved, imprinting paused. Bosses
+   barely feel the pull, wisps feel it twice. At combo x8
+   the stones gild: two more imprints, a stronger field,
+   and arcs chain to a third foe. Clearing pays for arcs,
+   saturations and flips, more if the field never collapsed. */
+const LODESTONE_ROOMS=['fight','key','boss'];
+const LODESTONE_MAX_CHARGED=6;
+const LODESTONE_GOLD_CHARGED=8;
+const LODESTONE_STONE_R=2.6;
+const LODESTONE_IMPRINT_R=3.4;
+const LODESTONE_IMPRINT_EVERY=.7;
+const LODESTONE_STONE_PULL=6.2;
+const LODESTONE_FOE_PULL=3.1;
+const LODESTONE_ARC_R=1.05;
+const LODESTONE_ARC_DMG=2.4;
+const LODESTONE_CHAIN_R=3.1;
+const LODESTONE_CHAIN_DMG=1.6;
+const LODESTONE_FLIP_CD=1.6;
+const LODESTONE_SURGE=2.3;
+const LODESTONE_SATURATE_R=2.7;
+const LODESTONE_SATURATE_DMG=3.1;
+const LODESTONE_COLLAPSE_PAUSE=2;
+const LODESTONE_DISCHARGE_CD=2.5;
+SAVE.lodestone=Object.assign(
+ {imprinted:0,arcs:0,chains:0,flips:0,saturations:0,
+  collapses:0,clears:0,perfect:0,best:0},
+ SAVE.lodestone||{});
+for(const k of ['imprinted','arcs','chains','flips',
+ 'saturations','collapses','clears','perfect','best']){
+ const v=+SAVE.lodestone[k];
+ SAVE.lodestone[k]=Number.isFinite(v)&&v>0?Math.floor(v):0;
+}
+let lodestoneRoom=null;
+let lodestoneStones=[];
+let lodestoneFx=[];
+let lodestoneBanner=null;
+let lodestoneMeter=25;
+let lodestoneImprintT=0;
+let lodestoneFlipT=0;
+let lodestoneCollapsePause=0;
+let lodestoneRoomImprints=0;
+let lodestoneRoomArcs=0;
+let lodestoneRoomFlips=0;
+let lodestoneRoomSaturations=0;
+let lodestoneRoomCollapsed=false;
+let lodestoneClearPaid=false;
+let lodestoneRunArcs=0;
+let lodestoneRunSaturations=0;
+let lodestoneSaturating=false;
+function lodestoneEligible(r){
+ return !!r&&LODESTONE_ROOMS.includes(r.kind)&&!r.cleared;
+}
+function lodestoneGolden(){
+ return combo>=8;
+}
+function lodestoneCapacity(){
+ return lodestoneGolden()?
+  LODESTONE_GOLD_CHARGED:LODESTONE_MAX_CHARGED;
+}
+function lodestoneField(){
+ /* field strength 0..1: the meter is the field, gilding
+    at combo x8 adds a fifth again on top */
+ const base=clamp(lodestoneMeter/100,0,1);
+ return clamp(base*(lodestoneGolden()?1.2:1),0,1.2);
+}
+function lodestoneResist(e){
+ /* how much of the field a foe feels: a boss is mostly
+    iron filings in stone, a wisp is all needle */
+ if(!e)return 1;
+ if(e.boss)return .3;
+ if(e.elite)return .55;
+ if(e.wisp)return 1.4;
+ return 1;
+}
+function lodestoneResetRun(){
+ lodestoneRoom=null;
+ lodestoneStones=[];
+ lodestoneFx=[];
+ lodestoneBanner=null;
+ lodestoneMeter=25;
+ lodestoneImprintT=0;
+ lodestoneFlipT=0;
+ lodestoneCollapsePause=0;
+ lodestoneRoomImprints=0;
+ lodestoneRoomArcs=0;
+ lodestoneRoomFlips=0;
+ lodestoneRoomSaturations=0;
+ lodestoneRoomCollapsed=false;
+ lodestoneClearPaid=false;
+ lodestoneRunArcs=0;
+ lodestoneRunSaturations=0;
+ lodestoneSaturating=false;
+}
+function lodestoneRoomSetup(r){
+ lodestoneStones=[];
+ lodestoneFx=[];
+ lodestoneBanner=null;
+ lodestoneMeter=25;
+ lodestoneImprintT=LODESTONE_IMPRINT_EVERY*.5;
+ lodestoneFlipT=0;
+ lodestoneCollapsePause=0;
+ lodestoneRoomImprints=0;
+ lodestoneRoomArcs=0;
+ lodestoneRoomFlips=0;
+ lodestoneRoomSaturations=0;
+ lodestoneRoomCollapsed=false;
+ lodestoneClearPaid=false;
+ lodestoneRoom=lodestoneEligible(r)?r:null;
+ if(!lodestoneRoom)return;
+ /* the pair is planted on a room-seeded axis, so the field
+    geometry is a property of the room, not of the visit */
+ const hash=((r.gx||0)*31+(r.gy||0)*17)%8;
+ const angle=hash*(Math.PI/4)+.39;
+ for(let i=0;i<2;i++){
+  const a=angle+i*Math.PI;
+  lodestoneStones.push({
+   x:Math.cos(a)*LODESTONE_STONE_R,
+   z:Math.sin(a)*LODESTONE_STONE_R,
+   sign:i===0?1:-1,
+   pulse:0
+  });
+ }
+ lodestoneBanner={
+  text:'SAINT LODESTONE - THE FIELD WAKES',t:1.7};
+}
+function lodestoneChargeOf(e){
+ return e?(e.lodeCharge||0):0;
+}
+function lodestoneChargedFoes(){
+ return enemies.filter(e=>e&&!e.dead&&
+  lodestoneChargeOf(e)!==0);
+}
+function lodestoneNearestStone(e){
+ let best=null,bestD=1e9;
+ for(const stone of lodestoneStones){
+  const d=Math.hypot(e.x-stone.x,e.z-stone.z);
+  if(d<bestD){bestD=d;best=stone}
+ }
+ return best?{stone:best,d:bestD}:null;
+}
+function lodestoneImprint(e,sign){
+ if(!e||e.dead||lodestoneChargeOf(e)!==0)return false;
+ if((e.lodeCd||0)>0)return false;
+ if(lodestoneChargedFoes().length>=lodestoneCapacity())
+  return false;
+ e.lodeCharge=sign<0?-1:1;
+ lodestoneRoomImprints++;
+ SAVE.lodestone.imprinted++;
+ lodestoneFx.push({x:e.x,z:e.z,t:.5,
+  hex:sign<0?0x6fb7ff:0xff6f6f,kind:'imprint'});
+ burst(e.x,.7,e.z,sign<0?0x6fb7ff:0xff6f6f,10,2.2);
+ return true;
+}
+function lodestoneDischarge(e,cooldown){
+ if(!e)return;
+ e.lodeCharge=0;
+ e.lodeCd=cooldown===undefined?
+  LODESTONE_DISCHARGE_CD:cooldown;
+}
+function lodestoneCandidate(){
+ /* the uncharged foe closest to either stone is next to
+    be imprinted, with that stone's polarity */
+ let best=null,bestScore=1e9,bestSign=1;
+ for(const e of enemies){
+  if(!e||e.dead||lodestoneChargeOf(e)!==0)continue;
+  if((e.lodeCd||0)>0)continue;
+  const near=lodestoneNearestStone(e);
+  if(!near||near.d>LODESTONE_IMPRINT_R)continue;
+  const score=near.d-(e.boss?.5:0);
+  if(score<bestScore){
+   bestScore=score;best=e;bestSign=near.stone.sign;
+  }
+ }
+ return best?{foe:best,sign:bestSign}:null;
+}
+function lodestoneForceOn(e){
+ /* total field acceleration on one charged foe: the
+    opposite stone pulls it across the room, charged foes
+    pull opposites and push kin, all falling off with
+    distance, so streams cross and meet in the middle */
+ const out={fx:0,fz:0};
+ const charge=lodestoneChargeOf(e);
+ if(!charge)return out;
+ const field=.35+lodestoneField();
+ for(const stone of lodestoneStones){
+  const dx=stone.x-e.x,dz=stone.z-e.z;
+  const d=Math.max(.45,Math.hypot(dx,dz));
+  if(stone.sign===charge)continue;
+  const pull=LODESTONE_STONE_PULL*field/(1+d*d*.32);
+  out.fx+=dx/d*pull;
+  out.fz+=dz/d*pull;
+ }
+ for(const other of lodestoneChargedFoes()){
+  if(other===e)continue;
+  const dx=other.x-e.x,dz=other.z-e.z;
+  const d=Math.max(.45,Math.hypot(dx,dz));
+  if(d>5.2)continue;
+  const pull=LODESTONE_FOE_PULL*field/(1+d*d*.4);
+  const dir=lodestoneChargeOf(other)===charge?-1:1;
+  out.fx+=dx/d*pull*dir;
+  out.fz+=dz/d*pull*dir;
+ }
+ const resist=lodestoneResist(e);
+ out.fx*=resist;
+ out.fz*=resist;
+ return out;
+}
+function lodestoneAddMeter(n){
+ if(lodestoneSaturating)return;
+ lodestoneMeter=clamp(lodestoneMeter+n,0,100);
+ if(lodestoneMeter>=100)lodestoneSaturate();
+}
+function lodestoneSaturate(){
+ /* a full field discharges through both stones at once */
+ if(lodestoneSaturating)return;
+ lodestoneSaturating=true;
+ lodestoneMeter=35;
+ lodestoneRoomSaturations++;
+ lodestoneRunSaturations++;
+ SAVE.lodestone.saturations++;
+ essence+=2;
+ life=Math.min(maxLife,life+.4);
+ addScore(220);
+ for(const stone of lodestoneStones){
+  stone.pulse=1;
+  burst(stone.x,1,stone.z,
+   stone.sign>0?0xff6f6f:0x6fb7ff,26,3.8);
+ }
+ beep(740,.18,'square');
+ lodestoneBanner={
+  text:'FIELD SATURATION +2 ROSE',t:1.3};
+ for(const e of enemies.slice()){
+  if(!e||e.dead)continue;
+  const near=lodestoneNearestStone(e);
+  if(!near||near.d>LODESTONE_SATURATE_R)continue;
+  const dmg=LODESTONE_SATURATE_DMG*
+   (lodestoneGolden()?1.35:1)*lodestoneResist(e);
+  const d=near.d||1;
+  damageEnemy(e,dmg,
+   (e.x-near.stone.x)/d*2.6,
+   (e.z-near.stone.z)/d*2.6);
+ }
+ lodestoneSaturating=false;
+}
+function lodestoneArc(a,b){
+ /* opposite charges meeting: the field closes the circuit
+    through both bodies, then both go neutral */
+ const mx=(a.x+b.x)/2,mz=(a.z+b.z)/2;
+ lodestoneRoomArcs++;
+ lodestoneRunArcs++;
+ SAVE.lodestone.arcs++;
+ addScore(90);
+ lodestoneFx.push({x:mx,z:mz,t:.45,
+  hex:0xfff3a6,kind:'arc',x2:b.x,z2:b.z});
+ burst(mx,.9,mz,0xfff3a6,18,3.4);
+ beep(1180,.1,'square');
+ const dmg=LODESTONE_ARC_DMG*
+  (.6+lodestoneField()*.7)*
+  (lodestoneGolden()?1.3:1);
+ const dx=b.x-a.x,dz=b.z-a.z;
+ const d=Math.max(.2,Math.hypot(dx,dz));
+ lodestoneDischarge(a);
+ lodestoneDischarge(b);
+ damageEnemy(a,dmg*lodestoneResist(a),
+  -dx/d*2.2,-dz/d*2.2);
+ damageEnemy(b,dmg*lodestoneResist(b),
+  dx/d*2.2,dz/d*2.2);
+ if(lodestoneGolden()){
+  /* a gilded arc jumps to the nearest charged third foe */
+  let third=null,thirdD=1e9;
+  for(const e of lodestoneChargedFoes()){
+   const dd=Math.hypot(e.x-mx,e.z-mz);
+   if(dd<thirdD){thirdD=dd;third=e}
+  }
+  if(third&&thirdD<=LODESTONE_CHAIN_R){
+   SAVE.lodestone.chains++;
+   lodestoneFx.push({x:mx,z:mz,t:.4,
+    hex:0xffd166,kind:'arc',x2:third.x,z2:third.z});
+   lodestoneDischarge(third);
+   damageEnemy(third,
+    LODESTONE_CHAIN_DMG*lodestoneResist(third),0,0);
+  }
+ }
+ lodestoneAddMeter(10);
+}
+function lodestoneCheckArcs(){
+ const charged=lodestoneChargedFoes();
+ for(let i=0;i<charged.length;i++){
+  for(let j=i+1;j<charged.length;j++){
+   const a=charged[i],b=charged[j];
+   if(lodestoneChargeOf(a)===0)continue;
+   if(lodestoneChargeOf(b)===0)continue;
+   if(lodestoneChargeOf(a)===lodestoneChargeOf(b))
+    continue;
+   const d=Math.hypot(a.x-b.x,a.z-b.z);
+   if(d<=LODESTONE_ARC_R)lodestoneArc(a,b);
+  }
+ }
+}
+function lodestoneOnKill(e){
+ if(!lodestoneRoom||room!==lodestoneRoom)return;
+ const charge=lodestoneChargeOf(e);
+ if(charge!==0){
+  /* a charged death dumps its charge into the field and
+     snaps at the nearest foe of the opposite polarity */
+  lodestoneDischarge(e,0);
+  lodestoneAddMeter(14);
+  addScore(70);
+  let snap=null,snapD=1e9;
+  for(const foe of lodestoneChargedFoes()){
+   if(lodestoneChargeOf(foe)===charge)continue;
+   const d=Math.hypot(foe.x-e.x,foe.z-e.z);
+   if(d<snapD){snapD=d;snap=foe}
+  }
+  if(snap&&snapD<=LODESTONE_CHAIN_R){
+   lodestoneFx.push({x:e.x,z:e.z,t:.4,
+    hex:0xfff3a6,kind:'arc',x2:snap.x,z2:snap.z});
+   lodestoneDischarge(snap);
+   damageEnemy(snap,
+    LODESTONE_CHAIN_DMG*lodestoneResist(snap),0,0);
+   lodestoneBanner={text:'CHARGE SNAPS THE FIELD',t:1.1};
+  }
+  return;
+ }
+ /* an uncharged kill still feeds the field a little,
+    more when it falls in a stone's shadow */
+ const near=lodestoneNearestStone(e);
+ lodestoneAddMeter(near&&near.d<=2.2?8:4);
+}
+function lodestoneOnDash(){
+ if(!lodestoneRoom||room!==lodestoneRoom)return;
+ if(state!=='play')return;
+ if(lodestoneFlipT>0)return;
+ if(!lodestoneStones.length)return;
+ /* the dash flips both stones: every charged foe is now
+    wanted by the other side of the room */
+ lodestoneFlipT=LODESTONE_FLIP_CD;
+ lodestoneRoomFlips++;
+ SAVE.lodestone.flips++;
+ for(const stone of lodestoneStones){
+  stone.sign*=-1;
+  stone.pulse=Math.max(stone.pulse,.7);
+  burst(stone.x,1.1,stone.z,
+   stone.sign>0?0xff6f6f:0x6fb7ff,16,3);
+ }
+ let yanked=0;
+ for(const e of lodestoneChargedFoes()){
+  const want=lodestoneStones.find(
+   s=>s.sign===-lodestoneChargeOf(e));
+  if(!want)continue;
+  const dx=want.x-e.x,dz=want.z-e.z;
+  const d=Math.max(.5,Math.hypot(dx,dz));
+  const surge=LODESTONE_SURGE*
+   (lodestoneGolden()?1.35:1)*lodestoneResist(e);
+  e.vx+=dx/d*surge;
+  e.vz+=dz/d*surge;
+  yanked++;
+ }
+ beep(520,.14,'triangle');
+ lodestoneBanner={
+  text:yanked?
+   'POLARITY FLIP - '+yanked+' YANKED':
+   'POLARITY FLIP',t:1.1};
+ lodestoneAddMeter(4);
+}
+function lodestoneOnHurt(){
+ if(!lodestoneRoom||room!==lodestoneRoom)return;
+ const charged=lodestoneChargedFoes();
+ if(!charged.length&&lodestoneMeter<=10)return;
+ /* hurt collapses the field: charges wiped, meter cut,
+    and the stones need a breath before imprinting again */
+ lodestoneRoomCollapsed=true;
+ SAVE.lodestone.collapses++;
+ lodestoneCollapsePause=LODESTONE_COLLAPSE_PAUSE;
+ lodestoneMeter*=.4;
+ for(const e of charged)lodestoneDischarge(e);
+ for(const stone of lodestoneStones){
+  stone.pulse=Math.max(stone.pulse,.5);
+  burst(stone.x,.8,stone.z,0x8a8fa8,14,2.4);
+ }
+ lodestoneBanner={text:'THE FIELD COLLAPSES',t:1.2};
+}
+function lodestoneUpdate(dt){
+ if(lodestoneBanner){
+  lodestoneBanner.t-=dt;
+  if(lodestoneBanner.t<=0)lodestoneBanner=null;
+ }
+ for(const fx of lodestoneFx)fx.t-=dt;
+ lodestoneFx=lodestoneFx.filter(fx=>fx.t>0);
+ if(!lodestoneRoom||room!==lodestoneRoom)return;
+ if(state!=='play')return;
+ lodestoneFlipT=Math.max(0,lodestoneFlipT-dt);
+ lodestoneCollapsePause=Math.max(
+  0,lodestoneCollapsePause-dt);
+ for(const stone of lodestoneStones){
+  stone.pulse=Math.max(0,stone.pulse-dt*1.4);
+ }
+ for(const e of enemies){
+  if(e&&(e.lodeCd||0)>0){
+   e.lodeCd=Math.max(0,e.lodeCd-dt);
+  }
+ }
+ /* the field bleeds slowly unless fed; standing in a
+    stone's shadow feeds it and holds the combo clock */
+ lodestoneMeter=clamp(lodestoneMeter-dt*.8,0,100);
+ const saintNear=lodestoneNearestStone(P);
+ if(saintNear&&saintNear.d<=1.7){
+  lodestoneAddMeter(dt*3);
+  comboT=Math.max(comboT,.9);
+  saintNear.stone.pulse=Math.max(
+   saintNear.stone.pulse,.35);
+ }
+ /* imprint one foe at a time, so the field visibly wakes */
+ lodestoneImprintT-=dt;
+ if(lodestoneImprintT<=0&&
+  lodestoneCollapsePause<=0&&
+  lodestoneChargedFoes().length<lodestoneCapacity()){
+  lodestoneImprintT=LODESTONE_IMPRINT_EVERY;
+  const cand=lodestoneCandidate();
+  if(cand)lodestoneImprint(cand.foe,cand.sign);
+ }
+ /* apply the field: charged foes slide along it */
+ for(const e of lodestoneChargedFoes()){
+  const force=lodestoneForceOn(e);
+  e.vx+=force.fx*dt;
+  e.vz+=force.fz*dt;
+  const speed=Math.hypot(e.vx,e.vz);
+  const cap=5.4;
+  if(speed>cap){
+   e.vx*=cap/speed;
+   e.vz*=cap/speed;
+  }
+ }
+ lodestoneCheckArcs();
+}
+function lodestoneTier(){
+ if(!lodestoneStones.length)return 'dormant';
+ if(lodestoneCollapsePause>0)return 'collapsed';
+ if(lodestoneGolden())return 'golden';
+ if(lodestoneMeter>=80)return 'surging';
+ if(lodestoneChargedFoes().length>=lodestoneCapacity())
+  return 'saturated';
+ if(lodestoneChargedFoes().length)return 'charged';
+ return 'waking';
+}
+function lodestoneOnRoomClear(){
+ if(!lodestoneRoom||room!==lodestoneRoom)return;
+ if(lodestoneClearPaid)return;
+ lodestoneClearPaid=true;
+ const work=lodestoneRoomArcs*3+
+  lodestoneRoomSaturations*4+lodestoneRoomFlips+
+  Math.floor(lodestoneRoomImprints/2);
+ if(work<=0)return;
+ const perfect=!lodestoneRoomCollapsed&&
+  lodestoneRoomArcs>=2;
+ const rose=2+Math.min(5,Math.floor(work/4))+
+  (perfect?2:0);
+ const time=perfect?1.1:.6;
+ essence+=rose;
+ life=Math.min(maxLife,life+time);
+ addScore(perfect?460:280+work*20);
+ SAVE.lodestone.clears++;
+ if(perfect)SAVE.lodestone.perfect++;
+ if(work>SAVE.lodestone.best)SAVE.lodestone.best=work;
+ save();
+ lodestoneBanner={
+  text:(perfect?'PERFECT FIELD':'FIELD HELD')+' '+
+   lodestoneRoomArcs+' ARCS '+
+   lodestoneRoomSaturations+' SATURATIONS +'+
+   rose+' ROSE',
+  t:2
+ };
+ beep(1046,.2,'triangle');
+}
+function lodestoneDrawBolt(ax,az,bx,bz,hex,alpha){
+ /* a jagged bolt between two points: the midpoint kicks
+    sideways on a fixed phase so it crackles, not swims */
+ const segments=5;
+ const dx=bx-ax,dz=bz-az;
+ const len=Math.max(.2,Math.hypot(dx,dz));
+ const px=-dz/len,pz=dx/len;
+ let prevX=ax,prevZ=az,prevY=.85;
+ for(let i=1;i<=segments;i++){
+  const u=i/segments;
+  const kick=i===segments?0:
+   Math.sin(t*23+i*2.7)*.14;
+  const cx=ax+dx*u+px*kick;
+  const cz=az+dz*u+pz*kick;
+  const cy=.85+Math.sin(u*Math.PI)*.3;
+  const segLen=Math.hypot(cx-prevX,cy-prevY,cz-prevZ);
+  box((prevX+cx)/2,(prevY+cy)/2,(prevZ+cz)/2,
+   .05,.05,Math.max(.06,segLen),hex,
+   Math.atan2(cx-prevX,cz-prevZ),0,alpha);
+  prevX=cx;prevZ=cz;prevY=cy;
+ }
+}
+function lodestoneDrawStone(stone){
+ const golden=lodestoneGolden();
+ const capHex=stone.sign>0?0xff6f6f:0x6fb7ff;
+ const lift=.18+stone.pulse*.35+
+  Math.sin(t*2.1+stone.x)*.04;
+ /* plinth, shaft and a floating polarity cap */
+ box(stone.x,.14,stone.z,1.15,.28,1.15,
+  0x4a4460,t*.15,0,.96);
+ box(stone.x,.75,stone.z,.52,1.05,.52,
+  0x6a6288,Math.PI/4,0,.97);
+ box(stone.x,1.32,stone.z,.66,.2,.66,
+  golden?0xffd166:0x8a80a8,Math.PI/4,0,.97);
+ sph(stone.x,1.72+lift,stone.z,
+  .3+stone.pulse*.12,capHex,.9,.97);
+ sph(stone.x,1.72+lift,stone.z,
+  .44+stone.pulse*.2,capHex,.55,.3);
+ /* the imprint shadow on the floor */
+ box(stone.x,.045,stone.z,
+  LODESTONE_IMPRINT_R*1.15,.04,
+  LODESTONE_IMPRINT_R*1.15,capHex,
+  t*.35*(stone.sign>0?1:-1),0,
+  .1+lodestoneField()*.14);
+ /* field spokes crawl outward from the stone */
+ for(let i=0;i<4;i++){
+  const a=t*.8*stone.sign+i*(Math.PI/2)+stone.x;
+  const rx=stone.x+Math.cos(a)*1.25;
+  const rz=stone.z+Math.sin(a)*1.25;
+  sph(rx,.22+Math.sin(t*3+i)*.07,rz,
+   .07,capHex,1,.8);
+ }
+}
+function lodestoneDraw(){
+ if(room!==lodestoneRoom)return;
+ if(!lodestoneStones.length)return;
+ for(const stone of lodestoneStones){
+  lodestoneDrawStone(stone);
+ }
+ /* faint bolts between opposite foes close enough to
+    arc soon, so the meeting can be read and steered */
+ const charged=lodestoneChargedFoes();
+ for(let i=0;i<charged.length;i++){
+  for(let j=i+1;j<charged.length;j++){
+   const a=charged[i],b=charged[j];
+   if(lodestoneChargeOf(a)===lodestoneChargeOf(b))
+    continue;
+   const d=Math.hypot(a.x-b.x,a.z-b.z);
+   if(d>LODESTONE_ARC_R*2.1)continue;
+   lodestoneDrawBolt(a.x,a.z,b.x,b.z,0xfff3a6,
+    clamp(.85-d*.28,.15,.7));
+  }
+ }
+ /* charge pips ride over charged foes, red north,
+    blue south, gilded at combo x8 */
+ const golden=lodestoneGolden();
+ for(const e of charged){
+  const hex=golden?0xffd166:
+   lodestoneChargeOf(e)>0?0xff6f6f:0x6fb7ff;
+  const bob=Math.sin(t*4+e.x*2+e.z)*.08;
+  sph(e.x,1.55+bob,e.z,.13,hex,1,.97);
+  sph(e.x,1.55+bob,e.z,.21,hex,.6,.32);
+  box(e.x,.04,e.z,1.05,.04,1.05,hex,
+   t*1.3*lodestoneChargeOf(e),0,.3);
+ }
+ for(const fx of lodestoneFx){
+  if(fx.kind==='arc'&&fx.x2!==undefined){
+   lodestoneDrawBolt(fx.x,fx.z,fx.x2,fx.z2,fx.hex,
+    clamp(fx.t*1.8,0,.9));
+  }else{
+   const rise=(.5-fx.t)*1.2;
+   box(fx.x,.6+rise,fx.z,.28,.28,.28,fx.hex,
+    t*4,0,clamp(fx.t,0,.75));
+  }
+ }
+}
+function lodestoneHud(){
+ if(state!=='play'||paused)return;
+ if(lodestoneRoom===room&&lodestoneStones.length){
+  const tier=lodestoneTier();
+  const golden=lodestoneGolden();
+  x.save();
+  x.fillStyle='rgba(24,20,44,.66)';
+  x.beginPath();
+  x.roundRect(252,1094,216,26,12);
+  x.fill();
+  x.fillStyle=tier==='collapsed'?'#ff536f':
+   golden?'#ffd166':
+   tier==='surging'?'#fff3a6':'#9fd0ff';
+  x.beginPath();
+  x.roundRect(258,1100,
+   204*clamp(lodestoneMeter/100,0,1),14,7);
+  x.fill();
+  x.fillStyle='#ffffff';
+  x.font='900 12px system-ui,sans-serif';
+  x.textAlign='center';
+  const charged=lodestoneChargedFoes();
+  const north=charged.filter(
+   e=>lodestoneChargeOf(e)>0).length;
+  const label=tier==='collapsed'?'FIELD COLLAPSED':
+   golden?'GOLDEN FIELD x8':
+   tier==='surging'?'FIELD SURGING':
+   'LODESTONE '+north+'N '+
+    (charged.length-north)+'S CHARGED';
+  x.fillText(label,360,1111);
+  x.restore();
+ }
+ if(lodestoneBanner){
+  x.save();
+  x.textAlign='center';
+  x.globalAlpha=clamp(lodestoneBanner.t/.3,0,1);
+  x.font='900 25px system-ui,sans-serif';
+  x.lineWidth=6;
+  x.strokeStyle='rgba(16,14,38,.9)';
+  x.strokeText(lodestoneBanner.text,360,720);
+  x.fillStyle='#e4f0ff';
+  x.fillText(lodestoneBanner.text,360,720);
+  x.restore();
+ }
+}
+function lodestoneSelftest(ok){
+ const old={
+  room:room,state:state,paused:paused,
+  lroom:lodestoneRoom,stones:lodestoneStones,
+  fx:lodestoneFx,banner:lodestoneBanner,
+  meter:lodestoneMeter,
+  imprintT:lodestoneImprintT,flipT:lodestoneFlipT,
+  collapsePause:lodestoneCollapsePause,
+  roomImprints:lodestoneRoomImprints,
+  roomArcs:lodestoneRoomArcs,
+  roomFlips:lodestoneRoomFlips,
+  roomSaturations:lodestoneRoomSaturations,
+  collapsed:lodestoneRoomCollapsed,
+  paid:lodestoneClearPaid,
+  runArcs:lodestoneRunArcs,
+  runSaturations:lodestoneRunSaturations,
+  enemies:enemies,Px:P.x,Pz:P.z,parts:parts,
+  essence:essence,life:life,maxLife:maxLife,
+  combo:combo,comboT:comboT,score:score,
+  toast:toast,kills:kills,
+  save:JSON.parse(JSON.stringify(SAVE.lodestone))
+ };
+ const foe=(x,z,extra)=>Object.assign({
+  x:x,z:z,r:.45,hp:80,maxhp:80,vx:0,vz:0,
+  ph:0,cd:9,flash:0,tele:0,stun:0,dead:false
+ },extra||{});
+ try{
+  const fight={kind:'fight',gx:2,gy:2,cleared:false};
+  const shop={kind:'shop',gx:0,gy:0,cleared:false};
+  state='play';paused=false;combo=0;comboT=0;
+  P.x=0;P.z=0;
+  ok('lodestone-eligible',
+   lodestoneEligible(fight)&&
+   !lodestoneEligible(shop)&&
+   !lodestoneEligible({kind:'fight',cleared:true}));
+  lodestoneRoomSetup(shop);
+  ok('lodestone-shop-no-field',
+   lodestoneRoom===null&&lodestoneStones.length===0);
+  room=fight;
+  lodestoneRoomSetup(fight);
+  ok('lodestone-setup',
+   lodestoneRoom===fight&&lodestoneStones.length===2&&
+   lodestoneStones[0].sign===-lodestoneStones[1].sign);
+  const stoneGap=Math.hypot(
+   lodestoneStones[0].x-lodestoneStones[1].x,
+   lodestoneStones[0].z-lodestoneStones[1].z);
+  ok('lodestone-stones-opposite',
+   Math.abs(stoneGap-LODESTONE_STONE_R*2)<.01);
+  ok('lodestone-capacity',
+   lodestoneCapacity()===LODESTONE_MAX_CHARGED);
+  combo=8;
+  ok('lodestone-golden',
+   lodestoneGolden()&&
+   lodestoneCapacity()===LODESTONE_GOLD_CHARGED&&
+   lodestoneField()>=lodestoneMeter/100);
+  combo=0;
+  ok('lodestone-resist-order',
+   lodestoneResist({boss:true})<
+    lodestoneResist({elite:true})&&
+   lodestoneResist({elite:true})<1&&
+   lodestoneResist({wisp:true})>1);
+  /* imprint takes the nearest foe by a stone, with
+     that stone's polarity, and never twice */
+  const north=lodestoneStones.find(s=>s.sign>0);
+  const south=lodestoneStones.find(s=>s.sign<0);
+  const nearN=foe(north.x+.8,north.z);
+  const nearS=foe(south.x-.8,south.z);
+  const far=foe(9,9);
+  enemies=[nearN,nearS,far];
+  const cand=lodestoneCandidate();
+  ok('lodestone-candidate',
+   !!cand&&(cand.foe===nearN||cand.foe===nearS)&&
+   cand.foe!==far);
+  ok('lodestone-imprint-north',
+   lodestoneImprint(nearN,1)&&
+   lodestoneChargeOf(nearN)===1&&
+   SAVE.lodestone.imprinted>=1);
+  ok('lodestone-no-double-imprint',
+   !lodestoneImprint(nearN,-1)&&
+   lodestoneChargeOf(nearN)===1);
+  ok('lodestone-imprint-south',
+   lodestoneImprint(nearS,-1)&&
+   lodestoneChargedFoes().length===2);
+  /* the field pulls a north foe toward the south stone */
+  const force=lodestoneForceOn(nearN);
+  const toSouth={x:south.x-nearN.x,z:south.z-nearN.z};
+  ok('lodestone-force-toward-opposite',
+   force.fx*toSouth.x+force.fz*toSouth.z>0);
+  ok('lodestone-uncharged-no-force',
+   lodestoneForceOn(far).fx===0&&
+   lodestoneForceOn(far).fz===0);
+  /* opposite foes meeting arc, discharge and pay meter */
+  nearN.x=0;nearN.z=0;nearS.x=.7;nearS.z=0;
+  const hpN=nearN.hp,hpS=nearS.hp;
+  const meterBefore=lodestoneMeter;
+  lodestoneCheckArcs();
+  ok('lodestone-arc',
+   lodestoneRoomArcs===1&&nearN.hp<hpN&&nearS.hp<hpS&&
+   lodestoneChargeOf(nearN)===0&&
+   lodestoneChargeOf(nearS)===0&&
+   lodestoneMeter>meterBefore);
+  ok('lodestone-arc-cooldown',
+   (nearN.lodeCd||0)>0&&!lodestoneImprint(nearN,1));
+  /* same-polarity foes never arc */
+  nearN.lodeCd=0;nearS.lodeCd=0;
+  lodestoneImprint(nearN,1);
+  lodestoneImprint(nearS,1);
+  lodestoneCheckArcs();
+  ok('lodestone-kin-no-arc',lodestoneRoomArcs===1);
+  /* dash flips both stones and yanks charged foes */
+  lodestoneFlipT=0;
+  nearN.vx=0;nearN.vz=0;
+  const signBefore=north.sign;
+  lodestoneOnDash();
+  ok('lodestone-dash-flip',
+   north.sign===-signBefore&&lodestoneFlipT>0&&
+   SAVE.lodestone.flips>=1&&
+   Math.hypot(nearN.vx,nearN.vz)>0);
+  const signAgain=north.sign;
+  lodestoneOnDash();
+  ok('lodestone-flip-cooldown',north.sign===signAgain);
+  /* a charged kill snaps at the nearest opposite foe */
+  const snapTarget=foe(1.4,0);
+  enemies.push(snapTarget);
+  lodestoneImprint(snapTarget,-1);
+  const snapHp=snapTarget.hp;
+  const deadNorth=foe(.4,0);
+  enemies.push(deadNorth);
+  lodestoneImprint(deadNorth,1);
+  deadNorth.dead=true;
+  lodestoneOnKill(deadNorth);
+  ok('lodestone-kill-snaps',
+   snapTarget.hp<snapHp&&
+   lodestoneChargeOf(snapTarget)===0);
+  /* saturation discharges through both stones */
+  const byStone=foe(north.x+.6,north.z);
+  enemies.push(byStone);
+  const byHp=byStone.hp;
+  const essBefore=essence;
+  lodestoneMeter=99;
+  lodestoneAddMeter(5);
+  ok('lodestone-saturate',
+   lodestoneRoomSaturations===1&&byStone.hp<byHp&&
+   essence>essBefore&&lodestoneMeter===35);
+  /* hurt collapses the field and wipes charges */
+  const held=foe(2,2);
+  enemies.push(held);
+  held.lodeCd=0;
+  lodestoneImprint(held,1);
+  lodestoneOnHurt();
+  ok('lodestone-hurt-collapses',
+   lodestoneRoomCollapsed&&
+   lodestoneCollapsePause>0&&
+   lodestoneChargeOf(held)===0);
+  /* update slides charged foes along the field */
+  held.lodeCd=0;
+  lodestoneCollapsePause=0;
+  lodestoneImprint(held,-1);
+  held.vx=0;held.vz=0;
+  lodestoneImprintT=99;
+  lodestoneUpdate(.4);
+  ok('lodestone-update-slides',
+   Math.hypot(held.vx,held.vz)>0);
+  /* clear pays once for the work done */
+  lodestoneClearPaid=false;
+  const essClear=essence;
+  lodestoneOnRoomClear();
+  ok('lodestone-clear-pays',
+   essence>essClear&&SAVE.lodestone.clears===1);
+  const essAgain=essence;
+  lodestoneOnRoomClear();
+  ok('lodestone-clear-once',essence===essAgain);
+  /* geometry and HUD draw without throwing */
+  V=[];lodestoneDraw();
+  ok('lodestone-draws-geometry',V.length>20);
+  lodestoneHud();
+  ok('lodestone-hud-runs',true);
+  ok('lodestone-tier-known',
+   ['dormant','collapsed','golden','surging',
+    'saturated','charged','waking'].includes(
+    lodestoneTier()));
+  lodestoneResetRun();
+  ok('lodestone-reset',
+   lodestoneRoom===null&&lodestoneStones.length===0);
+ }finally{
+  room=old.room;state=old.state;paused=old.paused;
+  lodestoneRoom=old.lroom;lodestoneStones=old.stones;
+  lodestoneFx=old.fx;lodestoneBanner=old.banner;
+  lodestoneMeter=old.meter;
+  lodestoneImprintT=old.imprintT;
+  lodestoneFlipT=old.flipT;
+  lodestoneCollapsePause=old.collapsePause;
+  lodestoneRoomImprints=old.roomImprints;
+  lodestoneRoomArcs=old.roomArcs;
+  lodestoneRoomFlips=old.roomFlips;
+  lodestoneRoomSaturations=old.roomSaturations;
+  lodestoneRoomCollapsed=old.collapsed;
+  lodestoneClearPaid=old.paid;
+  lodestoneRunArcs=old.runArcs;
+  lodestoneRunSaturations=old.runSaturations;
+  enemies=old.enemies;P.x=old.Px;P.z=old.Pz;
+  parts=old.parts;
+  essence=old.essence;life=old.life;
+  maxLife=old.maxLife;combo=old.combo;
+  comboT=old.comboT;score=old.score;
+  toast=old.toast;kills=old.kills;
+  SAVE.lodestone=old.save;
+ }
+}
 /* GRAVE BLOOMS: foe deaths leave a short-lived, room-local harvest. */
 const BLOOM_ORDER=['rose','clock','thorn','shield','fever'];
 const BLOOM_DEFS={
@@ -14882,7 +15721,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
-bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);myceliumRoomSetup(r);carillonRoomSetup(r);censerRoomSetup(r);
+bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);myceliumRoomSetup(r);carillonRoomSetup(r);censerRoomSetup(r);lodestoneRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -15107,7 +15946,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();myceliumResetRun();carillonResetRun();censerResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();myceliumResetRun();carillonResetRun();censerResetRun();lodestoneResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -15148,7 +15987,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -15173,7 +16012,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
-if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();
+if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -15199,7 +16038,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);myceliumOnKill(e);carillonOnKill(e);censerOnKill(e);
+augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);myceliumOnKill(e);carillonOnKill(e);censerOnKill(e);lodestoneOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -15343,7 +16182,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();myceliumOnDash();carillonOnDash();censerOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();myceliumOnDash();carillonOnDash();censerOnDash();lodestoneOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -15371,7 +16210,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();myceliumOnHurt();carillonOnHurt();censerOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();myceliumOnHurt();carillonOnHurt();censerOnHurt();lodestoneOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -15384,7 +16223,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
-districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);myceliumUpdate(dt);carillonUpdate(dt);censerUpdate(dt);
+districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);myceliumUpdate(dt);carillonUpdate(dt);censerUpdate(dt);lodestoneUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -16320,7 +17159,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
-aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();myceliumDraw();carillonDraw();censerDraw();
+aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();myceliumDraw();carillonDraw();censerDraw();lodestoneDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -16827,7 +17666,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();myceliumHud();carillonHud();censerHud();}bloomHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();myceliumHud();carillonHud();censerHud();lodestoneHud();}bloomHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -17790,7 +18629,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   tideSelftest(ok);
   marionetteSelftest(ok);
   beaconSelftest(ok);myceliumSelftest(ok);
-carillonSelftest(ok);censerSelftest(ok);
+carillonSelftest(ok);censerSelftest(ok);lodestoneSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
