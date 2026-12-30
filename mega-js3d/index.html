@@ -28324,9 +28324,12 @@ function falconSelftest(ok){
   falcon.quarry=3;
   falconClearPaid=false;
   const ess0=essence;
+  /* the killing stoop already paid one clear
+     through checkClear, so count from here */
+  const clears0=SAVE.falcon.clears;
   falconOnRoomClear();
   ok('falcon-clear-pays',essence>ess0&&
-   SAVE.falcon.clears===1&&
+   SAVE.falcon.clears===clears0+1&&
    SAVE.falcon.perfect===1);
   const ess1=essence;
   falconOnRoomClear();
