@@ -3849,6 +3849,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilGlossaryInit',typeof debilGlossaryInit==='function');
   ok('debil-debilAmbienceInit',typeof debilAmbienceInit==='function');
   ok('debil-debilSummaryCardInit',typeof debilSummaryCardInit==='function');
   ok('debil-debilJournalInit',typeof debilJournalInit==='function');
@@ -7698,6 +7699,121 @@ function debilAmbienceInit(){
  };
 }
 debilAmbienceInit();
+
+
+/* ===== debil: glossary (Shift+G) =====
+   Plain-language definitions for every term the game and
+   debil systems use, searchable, EN with PL equivalents.
+   Written for new saints and translators alike. */
+const DEBIL_GLOSSARY=[
+ ['life','your 10-second clock; kills add time','życie'],
+ ['combo','chain of kills/weaves without trading hits','combo'],
+ ['style rank','D to SSS grade from peak combo','ranga stylu'],
+ ['weave','dodge through a red telegraph','unik'],
+ ['perfect weave','last-moment weave; builds combo','idealny unik'],
+ ['telegraph','red windup showing where danger lands','telegraf'],
+ ['essence','rose currency for cards, stock, relics','esencja'],
+ ['relic','run-long passive from an older saint','relikwia'],
+ ['card','run upgrade choice','karta'],
+ ['augment','permanent-ish upgrade track','ulepszenie'],
+ ['gift','random reward pickup, icon shows it','prezent'],
+ ['boss key','two open the boss door','klucz bossa'],
+ ['small key','opens one gold lock','mały klucz'],
+ ['elite','biome warden, tougher foe','elita'],
+ ['floor','one house of rooms; descend to go deeper','piętro'],
+ ['room','single arena cell on the floor grid','pokój'],
+ ['secret room','hidden until bombed and entered','sekretny pokój'],
+ ['roulette','essence gamble for power (E)','ruletka'],
+ ['fever','score x2 and speed burst','gorączka'],
+ ['pulse multiplier','late life pays better','mnożnik pulsu'],
+ ['ledger','debil run history (F3)','dziennik'],
+ ['heatmap','where you bleed vs where you kill (Shift+F7)','mapa zagrożeń'],
+ ['splits','speedrun segment times (Shift+F10)','międzyczasy'],
+ ['codex','searchable game reference (Shift+F8)','kodeks'],
+ ['atlas','live floor map (Shift+F9)','atlas'],
+ ['coach','contextual tips, toggleable','trener'],
+ ['drill','focused practice exercise (Shift+F6)','ćwiczenie'],
+ ['challenge','self-imposed run contract (Shift+C)','wyzwanie'],
+ ['honour','long-horizon cabinet award (Shift+A)','honor'],
+ ['daily','date-seeded target with streak','dzienne'],
+ ['quest','persistent verb-teaching chain','zadanie'],
+ ['tutorial','twelve witnessed lessons (Shift+T)','samouczek'],
+ ['journal','writable run notes (Shift+J)','pamiętnik'],
+ ['replay','best-run telemetry playback (Shift+R)','powtórka'],
+ ['governor','frame-time tier trimmer for cosmetics','gubernator'],
+ ['announcer','aria-live event narration','lektor'],
+ ['preset','one-tap accessibility bundle (Shift+O)','preset'],
+ ['slot','named save snapshot (Shift+S)','slot zapisu'],
+ ['backup','exported save file (Shift+F4)','kopia zapisu'],
+];
+function debilGlossaryInit(){
+ addEventListener('keydown',e=>{
+  if(e.shiftKey&&e.key.toLowerCase()==='g'){
+   e.preventDefault();
+   debilGlossaryPanel();
+  }
+ });
+ window.__DEBIL_GLOSSARY__={
+  get count(){return DEBIL_GLOSSARY.length},
+  lookup(term){
+   term=String(term||'').toLowerCase();
+   const hit=DEBIL_GLOSSARY.find(([en])=>en===term);
+   return hit?{en:hit[0],def:hit[1],pl:hit[2]}:null;
+  },
+ };
+}
+function debilGlossaryPanel(){
+ let panel=document.getElementById('debilGlossary');
+ if(panel){panel.remove();return}
+ panel=document.createElement('div');
+ panel.id='debilGlossary';
+ panel.style.cssText=[
+  'position:fixed','inset:7% 6%','z-index:125','overflow:auto',
+  'background:rgba(10,9,8,.97)','border:2px solid #ece3d0',
+  'color:#ece3d0','font-family:monospace','padding:18px 20px',
+ ].join(';');
+ const title=document.createElement('div');
+ title.textContent='GLOSSARY · '+DEBIL_GLOSSARY.length+
+  ' terms · SHIFT+G closes';
+ title.style.cssText='font-size:15px;letter-spacing:.14em;color:#c9a227;margin-bottom:10px';
+ panel.appendChild(title);
+ const search=document.createElement('input');
+ search.type='search';
+ search.placeholder='search terms…';
+ search.style.cssText=[
+  'width:100%','padding:10px 12px','margin-bottom:10px',
+  'box-sizing:border-box','background:rgba(236,227,208,.08)',
+  'border:1px solid rgba(236,227,208,.5)','color:#ece3d0',
+  'font-family:monospace','font-size:14px',
+ ].join(';');
+ panel.appendChild(search);
+ const list=document.createElement('div');
+ panel.appendChild(list);
+ const render=()=>{
+  const q=search.value.toLowerCase();
+  list.innerHTML='';
+  DEBIL_GLOSSARY
+   .filter(([en,def,pl])=>
+    !q||(en+' '+def+' '+pl).toLowerCase().includes(q))
+   .forEach(([en,def,pl])=>{
+    const row=document.createElement('div');
+    row.style.cssText=[
+     'padding:8px 11px','margin:5px 0','line-height:1.6',
+     'font-size:13px','background:rgba(236,227,208,.05)',
+     'border-left:3px solid rgba(201,162,39,.7)',
+    ].join(';');
+    row.textContent=en+' — '+def+' · PL: '+pl;
+    list.appendChild(row);
+   });
+  if(!list.children.length)
+   list.textContent='No term matches, saint.';
+ };
+ search.oninput=render;
+ render();
+ document.body.appendChild(panel);
+ setTimeout(()=>search.focus(),30);
+}
+debilGlossaryInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
