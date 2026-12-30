@@ -3609,6 +3609,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilBoardInit',typeof debilBoardInit==='function');
   ok('debil-debilFoesInit',typeof debilFoesInit==='function');
   ok('debil-debilChallengeInit',typeof debilChallengeInit==='function');
   ok('debil-debilCabinetInit',typeof debilCabinetInit==='function');
@@ -6734,6 +6735,93 @@ function debilFoesPanel(store){
  document.body.appendChild(panel);
 }
 debilFoesInit();
+
+
+/* ===== debil: local leaderboard (Shift+L) =====
+   Ranks ledger runs by score with pace/style annotations and
+   personal records per category. Local only — no server, no
+   accounts, no fake global board. */
+function debilBoardInit(){
+ addEventListener('keydown',e=>{
+  if(e.shiftKey&&e.key.toLowerCase()==='l'){
+   e.preventDefault();
+   debilBoardPanel();
+  }
+ });
+ window.__DEBIL_BOARD__={
+  get top(){
+   const runs=debilLedgerLoad().runs.slice()
+    .sort((a,b)=>b.score-a.score);
+   return runs.length?runs[0].score:0;
+  },
+ };
+}
+function debilBoardStyle(combo){
+ return combo>=30?'SSS':combo>=22?'SS':combo>=15?'S':
+        combo>=10?'A':combo>=6?'B':combo>=3?'C':'D';
+}
+function debilBoardPanel(){
+ let panel=document.getElementById('debilBoard');
+ if(panel){panel.remove();return}
+ const data=debilLedgerLoad();
+ const runs=data.runs.slice().sort((a,b)=>b.score-a.score);
+ panel=document.createElement('div');
+ panel.id='debilBoard';
+ panel.style.cssText=[
+  'position:fixed','inset:7% 6%','z-index:124','overflow:auto',
+  'background:rgba(10,9,8,.97)','border:2px solid #ffd23d',
+  'color:#ece3d0','font-family:monospace','padding:18px 20px',
+ ].join(';');
+ const title=document.createElement('div');
+ title.textContent='LOCAL LEADERBOARD · SHIFT+L closes';
+ title.style.cssText='font-size:15px;letter-spacing:.14em;color:#ffd23d;margin-bottom:6px';
+ panel.appendChild(title);
+ const note=document.createElement('div');
+ note.textContent='Your ledger runs, ranked. Local only — '+
+  'export the ledger (Shift+F3) to compare in analytics.html.';
+ note.style.cssText='font-size:12px;opacity:.85;line-height:1.7;margin-bottom:12px';
+ panel.appendChild(note);
+ if(!runs.length){
+  const empty=document.createElement('div');
+  empty.textContent='No runs recorded yet. Die once, saint, and the board begins.';
+  empty.style.cssText='line-height:1.7;font-size:13px';
+  panel.appendChild(empty);
+  document.body.appendChild(panel);
+  return;
+ }
+ const records=document.createElement('div');
+ const bestPace=Math.max(...runs.map(r=>
+  r.seconds?r.kills/(r.seconds/60):0));
+ const bestFloor=Math.max(...runs.map(r=>r.floor||1));
+ const bestPerfects=Math.max(...runs.map(r=>r.perfects||0));
+ records.textContent='records · pace '+bestPace.toFixed(1)+
+  '/min · deepest floor '+bestFloor+' · perfects '+bestPerfects+
+  ' · best combo x'+data.bestCombo;
+ records.style.cssText='font-size:12px;color:#c9a227;margin-bottom:12px;line-height:1.7';
+ panel.appendChild(records);
+ runs.slice(0,15).forEach((r,i)=>{
+  const row=document.createElement('div');
+  const medal=i===0?'♛':i===1?'♜':i===2?'♝':'·';
+  row.style.cssText=[
+   'padding:9px 12px','margin:5px 0','line-height:1.65',
+   'font-size:13px','display:flex','justify-content:space-between',
+   'gap:12px','flex-wrap:wrap',
+   'background:'+(i===0?'rgba(255,210,61,.16)':'rgba(236,227,208,.05)'),
+   'border-left:3px solid '+(i<3?'#ffd23d':'rgba(236,227,208,.4)'),
+  ].join(';');
+  const left=document.createElement('span');
+  left.textContent=medal+' #'+(i+1)+'  '+r.score+' pts · style '+
+   debilBoardStyle(r.peakCombo);
+  const right=document.createElement('span');
+  right.textContent=r.at.slice(0,10)+' · '+r.seconds+'s · kills '+
+   r.kills+' · combo x'+r.peakCombo+' · floor '+r.floor;
+  right.style.opacity='.85';
+  row.appendChild(left);row.appendChild(right);
+  panel.appendChild(row);
+ });
+ document.body.appendChild(panel);
+}
+debilBoardInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
