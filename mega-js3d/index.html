@@ -4267,6 +4267,9 @@ function comboAlpha(toastOn){return toastOn?.5:1}
 /* boss health as a number too: bar alone is hard to read
    at phone size when phases flip (debil) */
 function bossHpPct(hp,maxhp){return Math.max(0,Math.min(100,Math.round(100*hp/Math.max(1,maxhp))))}
+/* expiring buffs read urgent: count disc turns red in the
+   last two seconds so expiry is not a surprise (debil) */
+function statusUrgent(n){return n!=null&&n<=2}
 const HUD_FONT='"Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
 function hudFont(w,size,spacing){x.font=w+' '+size+'px '+HUD_FONT;
  try{x.letterSpacing=(spacing||0)+'px'}catch(e){}}
@@ -4633,7 +4636,7 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
   statusShown++;
   glassDisc(mx,my,HUD.statusR);fn(mx,my);mx+=42;
   if(mx>hudWrap){mx=46;my+=42}};
- const status=(fn,n)=>mini((a,b)=>{fn(a,b);if(n!=null){x.fillStyle='rgba(20,8,36,.92)';x.beginPath();x.arc(a+16,b+16,11,0,6.29);x.fill();x.strokeStyle='rgba(255,209,102,.7)';x.lineWidth=1.5;x.stroke();x.fillStyle='#fff';x.font='800 14px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.textAlign='center';x.fillText(n,a+16,b+21)}});
+ const status=(fn,n)=>mini((a,b)=>{fn(a,b);if(n!=null){x.fillStyle='rgba(20,8,36,.92)';x.beginPath();x.arc(a+16,b+16,11,0,6.29);x.fill();x.strokeStyle=statusUrgent(n)?'rgba(255,77,109,.98)':'rgba(255,209,102,.7)';x.lineWidth=1.5;x.stroke();x.fillStyle='#fff';x.font='800 14px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.textAlign='center';x.fillText(n,a+16,b+21)}});
  if(shield>0)hudBadge('shield',shield);
  if(magnetT>0)hudBadge('magnet',Math.ceil(magnetT),magnetT<=HUD_MAGNET_URGENT_S);
  if(feverT>0)status((a,b)=>starIcon(a,b,.66),Math.ceil(feverT));
@@ -5141,6 +5144,8 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('combo-fade-wired',hud.toString().includes('comboAlpha(!!(achToast'));
   ok('boss-hp-pct',bossHpPct(50,200)===25&&bossHpPct(-5,200)===0&&bossHpPct(300,200)===100);
   ok('boss-hp-pct-wired',hud.toString().includes('bossHpPct(boss.hp,boss.maxhp)'));
+  ok('status-urgent',statusUrgent(2)&&statusUrgent(1)&&!statusUrgent(3)&&!statusUrgent(null));
+  ok('status-urgent-wired',hud.toString().includes('statusUrgent(n)'));
   {const svT2={toast,toastQ,toastSeen,life,state};
    toastHist.clear();life=9;state='play';toastQ=[];toastSeen=null;
    toast={kind:'rose',t:2,label:'CULL CHECK ROSE'};toastTick(.01);
