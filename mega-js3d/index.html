@@ -5651,7 +5651,7 @@ function bloomSelftest(ok){
   px:P.x,pz:P.z,essence:essence,life:life,shield:shield,combo:combo,comboT:comboT,fever:feverT,
   parts:parts,toast:toast,up:up};
  try{
-  room={kind:'fight'};state='play';paused=false;bloomResetRun();enemies=[];up={essence:0};maxLife=10;life=6;
+  room={kind:'fight'};state='play';paused=false;bloomResetRun();enemies=[];up={essence:0,combo:0};maxLife=10;life=6;
   ok('bloom-five-definitions',BLOOM_ORDER.length===5&&BLOOM_ORDER.every(id=>BLOOM_DEFS[id].shape));
   const dead={x:1.25,z:-1.5};const planted=bloomSpawn(dead);
   ok('bloom-kill-spawn-position',planted&&planted.x===dead.x&&planted.z===dead.z&&planted.stage===0);
@@ -6478,7 +6478,8 @@ function vowSelftest(ok){
   px:P.x,pz:P.z,py:P.y,php:P.hp,maxLife:maxLife,
   active:vowActive,altars:vowAltars,channel:vowChannel,
   banner:vowBanner,fx:vowFx,runKept:vowRunKept,
-  bloodKills:vowBloodKills,saveVow:SAVE.vow
+  bloodKills:vowBloodKills,thornT:vowThornT,stoneT:vowStoneT,
+  saveVow:SAVE.vow
  };
  try{
   state='play';paused=false;level=3;
@@ -6592,7 +6593,8 @@ function vowSelftest(ok){
   vowActive=saved.active;vowAltars=saved.altars;
   vowChannel=saved.channel;vowBanner=saved.banner;
   vowFx=saved.fx;vowRunKept=saved.runKept;
-  vowBloodKills=saved.bloodKills;SAVE.vow=saved.saveVow;
+  vowBloodKills=saved.bloodKills;vowThornT=saved.thornT;
+  vowStoneT=saved.stoneT;SAVE.vow=saved.saveVow;
   save();
  }
 }
@@ -11387,7 +11389,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     ok('hud-rose-zero',drawn.some(a=>a[0]===0&&a[1]===550&&a[2]===64));
    }finally{x.fillText=oldFillText;essence=oldEssence;SAVE.essenceBank=oldBank}}
   ok('hud-heartbeat',timerPulse(2,Math.PI/20)!==timerPulse(2,0)&&timerPulse(2.1,Math.PI/20)===28);
-  {startRun('story',1,false);const oldFillText=x.fillText,oldRoundRect=x.roundRect,labels=[],bars=[];
+  {startRun('story',1,false);const oldFillText=x.fillText,oldRoundRect=x.roundRect,oldChoirStalls=choirStalls,labels=[],bars=[];
    try{x.fillText=function(...a){labels.push(a);return oldFillText.apply(this,a)};
     x.roundRect=function(...a){bars.push(a);return oldRoundRect.apply(this,a)};
     feverT=0;hud();ok('fever-hud-hidden',!labels.some(a=>String(a[0]).startsWith('FEVER ')));
@@ -11396,9 +11398,9 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     feverT=2.2;labels.length=0;bars.length=0;hud();
     ok('fever-hud-remaining',labels.some(a=>a[0]==='FEVER 3s')&&bars.some(a=>a[0]===210&&a[1]===94&&Math.abs(a[2]-110)<1e-9));
     applyReward('star',false);ok('fever-star-refresh',feverT===6);
-    life=99;maxLife=99;invuln=99;feverT=.01;update(.02);labels.length=0;hud();
+    life=99;maxLife=99;invuln=99;choirStalls=[];feverT=.01;update(.02);labels.length=0;hud();
     ok('fever-hud-expired',feverT===0&&!labels.some(a=>String(a[0]).startsWith('FEVER ')));
-   }finally{x.fillText=oldFillText;x.roundRect=oldRoundRect}}
+   }finally{x.fillText=oldFillText;x.roundRect=oldRoundRect;choirStalls=oldChoirStalls}}
   {const oldFillRect=x.fillRect,oldCombo=combo,oldComboT=comboT,oldUpCombo=up.combo,oldState=state,oldBoss=boss,oldEnemies=enemies,oldFever=feverT,bars=[];
    try{x.fillRect=function(...a){bars.push(a);return oldFillRect.apply(this,a)};
     state='play';boss=null;enemies=[];feverT=0;combo=1;up.combo=2;comboT=comboDuration();hud();
