@@ -692,7 +692,7 @@ let level=1,floorN=1,ng=false,kills=0,deaths=0,perfects=0,giftsGot=0;
 let runTime=0,feverT=0,maxLife=10,relics=[],achToast=null,achQueue=[],cardChoices=[],copyMsgT=0;
 let smallKeys=0,arrows=0,bombs=0,blocking=false,blockHeld=false,shieldPtr=-1;
 let ghostDmgT=0,decemHits=0,secretsFound=0;
-let fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0},bellArmed=false,decoy=null,vampKills=0,shieldRegenT=0,thornT=0;
+let fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0},bellArmed=false,decoy=null,vampKills=0,shieldRegenT=0,thornT=0;
 /* DECEM HACK AND SLASH: chain 1-2-3, 3rd = SAINT HEAVY finisher.
    Air slash juggles, dash cancels recovery, shield tap = parry window,
    slash on the rose-drum beat pays, arena rooms send wave 2. */
@@ -1026,8 +1026,8 @@ for(const [k,info] of Object.entries(AUGS)){
  if(!Number.isFinite(SAVE.perm[k]))SAVE.perm[k]=0;
 }
 const PERM_DESC=Object.fromEntries(Object.entries(PERM_INFO).map(([k,v])=>[k,v[1]]));
-const ITEM_INFO={key:['BOSS KEY','need 2 for boss door','key'],smallkey:['SMALL KEY','opens one gold lock','key'],heart:['HEART','heal +2 HP now','heart'],clock:['CLOCK','+3s on your 10s life','clock'],rose:['ROSE','+3 rose essence','rose'],arrows:['ARROW BUNDLE','+6 arrows for bow','bow'],bombs:['BOMB BAG','+3 bombs, breaks walls','bomb'],bomb:['BOMB BAG','+3 bombs, breaks walls','bomb'],shield:['SHIELD BUBBLE','blocks the next hit','shield'],magnet:['ROSE MAGNET','rose flies to you, 8s','magnet'],star:['FEVER STAR','score x2 and speed up, 6s','star'],essence:['ROSE JACKPOT','+11 rose essence','rose'],gift:['GIFT','random reward, icon shows it','gift'],chest:['TREASURE CHEST','rose plus a bonus reward','gift'],freeze:['TIME FREEZE','10s clock stops for 3s','clock'],comet:['COMET DASH','dash blasts foes, 8s','bolt'],vampire:['BLOOD ROSE','kills +0.5s, 5 kills heal','heart'],mirror:['MIRROR SAINT','decoy draws foes, 6s','star'],greed:['CROWN GREED','rose x2, foes faster, 8s','star'],boots:['WIND BOOTS','speed up, dash fast, 8s','bolt'],bell:['LAST BELL','at 0s, revive with +4s once','clock'],keyring:['KEY RING','+2 small keys','key'],feast:['SAINT FEAST','heal full plus shield','heart']};
-const GIFT_POOL=['shield','magnet','clock','heart','essence','star','bomb','freeze','comet','vampire','mirror','greed','boots','bell','keyring','feast','arrows'];
+const ITEM_INFO={key:['BOSS KEY','need 2 for boss door','key'],smallkey:['SMALL KEY','opens one gold lock','key'],heart:['HEART','heal +2 HP now','heart'],clock:['CLOCK','+3s on your 10s life','clock'],rose:['ROSE','+3 rose essence','rose'],arrows:['ARROW BUNDLE','+6 arrows for bow','bow'],bombs:['BOMB BAG','+3 bombs, breaks walls','bomb'],bomb:['BOMB BAG','+3 bombs, breaks walls','bomb'],shield:['SHIELD BUBBLE','blocks the next hit','shield'],magnet:['ROSE MAGNET','rose flies to you, 8s','magnet'],star:['FEVER STAR','score x2 and speed up, 6s','star'],essence:['ROSE JACKPOT','+11 rose essence','rose'],gift:['GIFT','random reward, icon shows it','gift'],chest:['TREASURE CHEST','rose plus a bonus reward','gift'],freeze:['TIME FREEZE','10s clock stops for 3s','clock'],comet:['COMET DASH','dash blasts foes, 8s','bolt'],vampire:['BLOOD ROSE','kills +0.5s, 5 kills heal','heart'],mirror:['MIRROR SAINT','decoy draws foes, 6s','star'],greed:['CROWN GREED','rose x2, foes faster, 8s','star'],boots:['WIND BOOTS','speed up, dash fast, 8s','bolt'],hourglass:['SAINT HOURGLASS','enemies move and act at half speed, 5s','clock'],nova:['ROSE NOVA','blast nearby foes for 3 and knock them back','rose'],bell:['LAST BELL','at 0s, revive with +4s once','clock'],keyring:['KEY RING','+2 small keys','key'],feast:['SAINT FEAST','heal full plus shield','heart']};
+const GIFT_POOL=['shield','magnet','clock','heart','essence','star','bomb','freeze','comet','vampire','mirror','greed','boots','bell','keyring','feast','arrows','hourglass','nova'];
 const RELIC_INFO={paw:['PAW RELIC','move faster all run','paw'],thorn:['THORN RELIC','sword reach longer','slash'],bell:['BELL RELIC','+1.5s every life','clock'],rose:['ROSE RELIC','kills can drop hearts','rose'],moon:['MOON RELIC','shield regrows slowly','shield'],fang:['FANG RELIC','Mochi bites twice as fast','paw'],sands:['SANDS RELIC','kills give extra time','clock'],crown:['CROWN RELIC','+2 rose per kill','star'],ghost:['GHOST RELIC','ghost hits twice as fast','star'],wind:['WIND RELIC','dash recharges fast','bolt']};
 const RELIC_POOL=Object.keys(RELIC_INFO);
 const itemLabel=k=>ITEM_INFO[k]?ITEM_INFO[k][0]+' - '+ITEM_INFO[k][1]:k.toUpperCase();
@@ -1853,7 +1853,7 @@ function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs
  if((r.kind==='gift'||r.kind==='shrine')&&nextTool())
   pickups.push({x:-1.9,z:-1.5,kind:'tool',fx:nextTool(),ph:1});
  if(r.kind==='shop'){r.cleared=true;const nt=nextTool();
-  const rot=[['freeze',13],['comet',12],['vampire',14],['mirror',11],['greed',12],['boots',9],['bell',16],['feast',15],['keyring',12],['magnet',8]];
+  const rot=[['freeze',13],['comet',12],['vampire',14],['mirror',11],['greed',12],['boots',9],['bell',16],['feast',15],['keyring',12],['magnet',8],['hourglass',14],['nova',16]];
   const pick=rot[(r.gx+r.gy*3+level)%rot.length];
   const stock=[nt?{fx:'tool:'+nt,price:20}:{fx:'star',price:14},
    level%2?{fx:'heart',price:6}:{fx:'shield',price:8},
@@ -2041,7 +2041,7 @@ function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.g
 function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
- runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0};bellArmed=false;decoy=null;vampKills=0;
+ runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
  smallKeys=0;
  /* deeper levels grant the tool that level was built around */
  for(const[lv,tk]of[[2,'bomb'],[3,'boom'],[4,'bow'],[5,'hook']])
@@ -2160,6 +2160,9 @@ function applyReward(fx,fromGift){const base=fromGift?3+(up.luck||0):0;essence+=
  else if(fx==='mirror'){fxT.mirror=6;decoy={x:P.x,z:P.z}}
  else if(fx==='greed')fxT.greed=8;
  else if(fx==='boots')fxT.boots=8;
+ else if(fx==='hourglass')fxT.hourglass=5;
+ else if(fx==='nova'){burst(P.x,1,P.z,0xff5d8f,64,7);shake=Math.max(shake,.55);hitstop=Math.max(hitstop,.08);
+  for(const e of [...enemies]){const dx=e.x-P.x,dz=e.z-P.z,d=Math.hypot(dx,dz);if(d<=3.2){const n=d||1;damageEnemy(e,3,dx/n*5,dz/n*5)}}}
  else if(fx==='bell')bellArmed=true;
  else if(fx==='feast'){P.hp=P.maxhp;shield=Math.min(3,shield+1)}
  burst(P.x,1.3,P.z,0xffd166,26,4);beep(1174,.22,'triangle');
@@ -2490,7 +2493,7 @@ function update(dt){t+=dt;
    const bsp=e.phase===3?2.1:1.5;
    e.vx=lerp(e.vx,ux*(d>2.4?bsp:.2),dt*2);e.vz=lerp(e.vz,uz*(d>2.4?bsp:.2),dt*2)}
   else if(e.support){supportAct(e,dt,dx,dz,d)}
-  else if(e.kind){foeAct(e,dt,dx,dz,d)}
+  else if(e.kind){foeAct(e,dt*(fxT.hourglass>0?.5:1),dx,dz,d)}
   else if(e.mimic){if(!e.awake&&d<2.3){e.awake=true;beep(180,.25,'sawtooth');
     burst(e.x,1,e.z,0xffd166,18,3)}
    if(e.awake){e.vx=lerp(e.vx,ux*2.7,dt*3);e.vz=lerp(e.vz,uz*2.7,dt*3)}else{e.vx=0;e.vz=0}}
@@ -2511,7 +2514,7 @@ function update(dt){t+=dt;
    if(sd>0&&sd<e.r+o.r+.15){e.x+=sx/sd*dt*1.6;e.z+=sz/sd*dt*1.6}}
   for(const ob of room.props.obstacles){const ox=e.x-ob.x,oz=e.z-ob.z,od=Math.hypot(ox,oz);
    if(od>0&&od<ob.r+e.r){e.x=ob.x+ox/od*(ob.r+e.r);e.z=ob.z+oz/od*(ob.r+e.r)}}
-  const spd=(e.wisp?1.45:e.brute?.62:1)*biome.es*(fxT.greed>0?1.3:1)*eliteSpeed(e);
+  const spd=(e.wisp?1.45:e.brute?.62:1)*biome.es*(fxT.greed>0?1.3:1)*eliteSpeed(e)*(fxT.hourglass>0?.5:1);
   e.x=clamp(e.x+e.vx*spd*dt,-RX+.6,RX-.6);e.z=clamp(e.z+e.vz*spd*dt,-RZ+.6,RZ-.6);
   const pd=Math.hypot(P.x-e.x,P.z-e.z);if(pd<e.r+.45){P.x=clamp(P.x+(P.x-e.x)/(pd||1)*dt*3.2,-RX+.4,RX-.4);P.z=clamp(P.z+(P.z-e.z)/(pd||1)*dt*3.2,-RZ+.4,RZ-.4)}
   if(pd<e.r+.42&&!(e.y>.3))hurt(1,e.x,e.z,e.boss?'BOSS':'FOE')}
@@ -3738,6 +3741,7 @@ function hud(){x.clearRect(0,0,W,H);
  if(magnetT>0)status((a,b)=>roseIcon(a,b-3,.62),Math.ceil(magnetT));
  if(feverT>0)status((a,b)=>starIcon(a,b,.66),Math.ceil(feverT));
  if(fxT.freeze>0)status((a,b)=>clockIcon(a,b,.62),Math.ceil(fxT.freeze));
+ if(fxT.hourglass>0)status((a,b)=>clockIcon(a,b,.62),Math.ceil(fxT.hourglass));
  if(fxT.comet>0)status((a,b)=>boltIcon(a,b,.62),Math.ceil(fxT.comet));
  if(fxT.vampire>0)status((a,b)=>heart(a,b,.8,'#ff3b5c'),Math.ceil(fxT.vampire));
  if(fxT.mirror>0)status((a,b)=>starIcon(a,b,.66,'#cfc4ff'),Math.ceil(fxT.mirror));
@@ -4798,6 +4802,8 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   {life=5;maxLife=10;applyReward('freeze',false);const l0=life;step(30);ok('gift-freeze-clock',fxT.freeze>0&&life===l0)}
   {fxT.freeze=0;life=.05;bellArmed=true;step(10);ok('gift-last-bell',life>3&&!bellArmed)}
   {const sk0=smallKeys;applyReward('keyring',false);ok('gift-keyring',smallKeys===sk0+2)}
+  {const oldFx=fxT.hourglass,oldE=enemies,oldRoom=room,oldProps=room.props,oldBiome=biome;applyReward('hourglass',false);ok('gift-hourglass-timer',fxT.hourglass===5);const foe={x:0,z:0,hp:10,vx:0,vz:0,ph:0,r:.3};enemies=[foe];room={props:{obstacles:[]}};const sim=(active)=>{const dt=.1*(active?.5:1);foe.vx=lerp(foe.vx,1.5,Math.min(1,dt*3));foe.x+=foe.vx*dt};sim(false);const normal=foe.x;foe.x=0;foe.vx=0;sim(true);ok('gift-hourglass-slows',foe.x<normal*.3);fxT.hourglass=oldFx;enemies=oldE;room=oldRoom;room.props=oldProps;biome=oldBiome}
+  {const oldE=enemies,oldShake=shake,near={x:P.x+1,z:P.z,hp:10,vx:0,vz:0},far={x:P.x+4,z:P.z,hp:10,vx:0,vz:0};enemies=[near,far];applyReward('nova',false);ok('gift-nova-radius-damage',near.hp===7&&far.hp===10&&Math.hypot(near.vx,near.vz)>0&&shake>=.55&&toast.label.includes('ROSE NOVA'));enemies=oldE;shake=oldShake}
   {applyReward('mirror',false);ok('gift-mirror-decoy',!!decoy&&fxT.mirror>0);fxT.mirror=0;decoy=null}
   {const sr=rooms.find(r=>r.on&&r.kind==='shop');room=sr;sr.spawned=false;sr.cleared=false;spawnRoom(sr);
    ok('shop-desc',pickups.filter(pk=>pk.kind==='shopitem').every(pk=>shopName(pk)&&shopDesc(pk)))}
