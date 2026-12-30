@@ -3766,6 +3766,147 @@ function contractResetRun(){
  contractAirT=0;
  contractRunDone=0;
 }
+/* GRAVE BLOOMS: foe deaths leave a short-lived, room-local harvest. */
+const BLOOM_ORDER=['rose','clock','thorn','shield','fever'];
+const BLOOM_DEFS={
+ rose:{name:'ESSENCE ROSE',hex:0xff5d8f,shape:'rose'},
+ clock:{name:'TIME BLOOM',hex:0xffd166,shape:'clock'},
+ thorn:{name:'THORN PATCH',hex:0x7be4c8,shape:'thorn'},
+ shield:{name:'AEGIS FLOWER',hex:0x9be7ff,shape:'shield'},
+ fever:{name:'FEVER ORCHID',hex:0xb388ff,shape:'fever'}
+};
+SAVE.blooms=Object.assign({harvested:0,byType:{}},SAVE.blooms||{});
+SAVE.blooms.byType=Object.assign({},SAVE.blooms.byType||{});
+for(const bloomId of BLOOM_ORDER){
+ const bloomCount=+SAVE.blooms.byType[bloomId];
+ SAVE.blooms.byType[bloomId]=Number.isFinite(bloomCount)&&bloomCount>0?Math.floor(bloomCount):0;
+}
+SAVE.blooms.harvested=Math.max(0,Math.floor(+SAVE.blooms.harvested||0));
+let bloomList=[],bloomFx=[],bloomBanner=null,bloomRunHarvested=0;
+function bloomSpawn(e){
+ if(!room||!['fight','key','boss'].includes(room.kind))return null;
+ const bloomId=BLOOM_ORDER[Math.floor(rnd()*BLOOM_ORDER.length)],def=BLOOM_DEFS[bloomId];
+ if(bloomList.length>=6){const old=bloomList.shift();bloomFx.push({x:old.x,z:old.z,t:.35,hex:old.hex,kind:'wilt'})}
+ const bloom={id:bloomId,x:e.x,z:e.z,age:0,stage:0,hex:def.hex,r:.18,crushed:false,damageT:0};
+ bloomList.push(bloom);bloomFx.push({x:e.x,z:e.z,t:.55,hex:def.hex,kind:'sprout'});
+ return bloom;
+}
+function bloomResetRun(){bloomList=[];bloomFx=[];bloomBanner=null;bloomRunHarvested=0}
+function bloomRoomSetup(){bloomList=[];bloomFx=[];bloomBanner=null}
+function bloomHarvest(bloom){
+ if(!bloom||bloom.stage<2)return false;
+ const def=BLOOM_DEFS[bloom.id];
+ if(bloom.id==='rose'){const gain=4+up.essence;essence+=gain;life=Math.min(maxLife,life+.35);}
+ else if(bloom.id==='clock')life=Math.min(maxLife,life+2.5);
+ else if(bloom.id==='thorn'){for(const e of enemies)if(!e.dead&&Math.hypot(e.x-bloom.x,e.z-bloom.z)<1.45)damageEnemy(e,3,(e.x-bloom.x)*1.4,(e.z-bloom.z)*1.4)}
+ else if(bloom.id==='shield')shield=Math.min(3,shield+1);
+ else if(bloom.id==='fever'){combo=Math.max(combo,5);comboT=Math.max(comboT,comboDuration()+2);feverT=Math.max(feverT,4)}
+ bloomList=bloomList.filter(item=>item!==bloom);bloomRunHarvested++;
+ SAVE.blooms.harvested++;SAVE.blooms.byType[bloom.id]++;
+ bloomFx.push({x:bloom.x,z:bloom.z,t:.65,hex:bloom.hex,kind:'harvest'});
+ burst(bloom.x,.55,bloom.z,bloom.hex,20,3.2);
+ bloomBanner={text:def.name+' HARVESTED',hex:def.hex,t:1.25};
+ toast={kind:bloom.id==='clock'?'clock':bloom.id==='shield'?'shield':bloom.id==='fever'?'star':'rose',t:1.8,label:def.name+' HARVESTED'};
+ save();return true;
+}
+function bloomUpdate(dt){
+ if(bloomBanner&&(bloomBanner.t-=dt)<=0)bloomBanner=null;
+ for(const fx of bloomFx)fx.t-=dt;
+ bloomFx=bloomFx.filter(fx=>fx.t>0);
+ for(let i=bloomList.length-1;i>=0;i--){
+  const bloom=bloomList[i];bloom.age+=dt;
+  bloom.stage=bloom.age<.7?0:bloom.age<2?1:2;
+  bloom.r=.18+Math.min(1,bloom.age/2)*.72;
+  if(bloom.id==='thorn'&&bloom.stage===2){
+   bloom.damageT-=dt;
+   if(bloom.damageT<=0){bloom.damageT=.65;
+    for(const e of enemies)if(!e.dead&&Math.hypot(e.x-bloom.x,e.z-bloom.z)<1.15)
+     damageEnemy(e,1,(e.x-bloom.x)*.45,(e.z-bloom.z)*.45);
+   }
+  }
+  if(bloom.stage===2&&Math.hypot(P.x-bloom.x,P.z-bloom.z)<.72){bloomHarvest(bloom);continue}
+  if(bloom.age>=9){bloomFx.push({x:bloom.x,z:bloom.z,t:.35,hex:bloom.hex,kind:'wilt'});bloomList.splice(i,1);continue}
+  if(bloom.stage===0){
+   const trampler=enemies.find(e=>!e.dead&&Math.hypot(e.x-bloom.x,e.z-bloom.z)<.62);
+   if(trampler){bloom.crushed=true;bloomFx.push({x:bloom.x,z:bloom.z,t:.4,hex:0xff8833,kind:'crush'});
+    burst(bloom.x,.25,bloom.z,0xff8833,8,2);bloomList.splice(i,1)}
+  }
+ }
+}
+function bloomDraw(){
+ for(const bloom of bloomList){
+  const pulse=1+Math.sin(t*5+bloom.x)*.08,alpha=bloom.stage===0?.65:bloom.stage===1?.82:.98;
+  torus(bloom.x,.09,bloom.z,bloom.r*pulse,.045,bloom.hex,0,0,alpha,18,6);
+  if(bloom.stage===0){cone(bloom.x,.3,bloom.z,.18,.5,bloom.hex,0,0,.9,6);continue}
+  if(bloom.stage===1){cone(bloom.x,.36,bloom.z,.26,.48,bloom.hex,0,0,.95,7);
+   sph(bloom.x,.62,bloom.z,.13,0xfff1bf,1,.95);continue}
+  for(let i=0;i<5;i++){const a=i*6.283/5+t*.18;
+   cone(bloom.x+Math.cos(a)*.29,.38,bloom.z+Math.sin(a)*.29,.14,.38,bloom.hex,a,Math.PI/2,.95,6)}
+  sph(bloom.x,.55,bloom.z,.15,0xfff1bf,1,.98);
+  if(bloom.id==='clock'){torus(bloom.x,.57,bloom.z,.25,.035,0xffffff,t*.7,0,.95,14,5);
+   box(bloom.x,.59,bloom.z,.035,.18,.035,0xffffff,t*.7,0,.95)}
+  else if(bloom.id==='thorn')for(let i=0;i<4;i++){const a=i*1.571+t*.2;
+   cone(bloom.x+Math.cos(a)*.52,.25,bloom.z+Math.sin(a)*.52,.09,.34,0xb8ff9b,a,0,.98,5)}
+  else if(bloom.id==='shield')torus(bloom.x,.61,bloom.z,.31,.045,0xdff4ff,0,Math.PI/2,.95,14,5);
+  else if(bloom.id==='fever')box(bloom.x,.72,bloom.z,.09,.22,.09,bloom.hex,t*2,0,.95);
+ }
+ for(const fx of bloomFx){const k=clamp(fx.t/.65,0,1);
+  torus(fx.x,.12,fx.z,.35+(1-k)*.55,.04,fx.hex,0,0,k*.8,16,5)}
+}
+function bloomHud(){
+ if(state!=='play'||paused)return;
+ const desktop=typeof matchMedia==='function'&&matchMedia('(min-width: 701px)').matches;
+ if(desktop){
+  x.save();x.fillStyle='rgba(22,10,42,.76)';x.beginPath();x.roundRect(506,372,196,66,14);x.fill();
+  x.strokeStyle='#ff8fab';x.lineWidth=2;x.stroke();x.textAlign='left';
+  x.fillStyle='#fff';x.font='900 17px system-ui,sans-serif';x.fillText('GRAVE BLOOMS',526,398);
+  x.fillStyle='#ffb7d5';x.font='800 13px system-ui,sans-serif';
+  x.fillText('HARVESTED '+bloomRunHarvested+'  ·  GROWING '+bloomList.length,526,420);x.restore();
+ }
+ if(bloomBanner){const alpha=clamp(bloomBanner.t/.28,0,1);x.save();x.globalAlpha=alpha;x.textAlign='center';
+  x.font='900 32px system-ui,sans-serif';x.lineWidth=7;x.strokeStyle='rgba(22,10,42,.9)';
+  x.strokeText(bloomBanner.text,360,548);x.fillStyle='#fff';x.fillText(bloomBanner.text,360,548);x.restore()}
+}
+function bloomSelftest(ok){
+ const saved={room:room,state:state,paused:paused,blooms:bloomList,fx:bloomFx,banner:bloomBanner,
+  run:bloomRunHarvested,save:JSON.parse(JSON.stringify(SAVE.blooms)),enemies:enemies,
+  px:P.x,pz:P.z,essence:essence,life:life,shield:shield,combo:combo,comboT:comboT,fever:feverT,
+  parts:parts,toast:toast,up:up};
+ try{
+  room={kind:'fight'};state='play';paused=false;bloomResetRun();enemies=[];up={essence:0};
+  ok('bloom-five-definitions',BLOOM_ORDER.length===5&&BLOOM_ORDER.every(id=>BLOOM_DEFS[id].shape));
+  const dead={x:1.25,z:-1.5};const planted=bloomSpawn(dead);
+  ok('bloom-kill-spawn-position',planted&&planted.x===dead.x&&planted.z===dead.z&&planted.stage===0);
+  bloomUpdate(.8);ok('bloom-sprout-to-bud',planted.stage===1);
+  bloomUpdate(1.3);ok('bloom-bud-opens',planted.stage===2);
+  planted.id='rose';planted.hex=BLOOM_DEFS.rose.hex;P.x=planted.x;P.z=planted.z;const rose=essence;bloomHarvest(planted);
+  ok('bloom-rose-real-harvest',essence===rose+4&&bloomRunHarvested===1&&SAVE.blooms.byType.rose===saved.save.byType.rose+1);
+  const clock=bloomSpawn({x:0,z:0});clock.id='clock';clock.hex=BLOOM_DEFS.clock.hex;clock.stage=2;
+  const oldLife=life;bloomHarvest(clock);ok('bloom-clock-adds-time',life>oldLife);
+  const thorn=bloomSpawn({x:0,z:0});thorn.id='thorn';thorn.hex=BLOOM_DEFS.thorn.hex;thorn.stage=2;
+  const target={x:.3,z:0,r:.4,hp:10,maxhp:10,vx:0,vz:0,flash:0};enemies=[target];bloomHarvest(thorn);
+  ok('bloom-thorn-hurts-foes',target.hp<10);
+  const aegis=bloomSpawn({x:0,z:0});aegis.id='shield';aegis.hex=BLOOM_DEFS.shield.hex;aegis.stage=2;shield=0;bloomHarvest(aegis);
+  ok('bloom-shield-charge',shield===1);
+  const orchid=bloomSpawn({x:0,z:0});orchid.id='fever';orchid.hex=BLOOM_DEFS.fever.hex;orchid.stage=2;combo=1;bloomHarvest(orchid);
+  ok('bloom-fever-keeps-combo',combo>=5&&comboT>0&&feverT>=4);
+  bloomResetRun();const bud=bloomSpawn({x:0,z:0});enemies=[{x:.1,z:0,dead:false}];bloomUpdate(.1);
+  ok('bloom-foe-crush-counterplay',!bloomList.includes(bud)&&bloomFx.some(fx=>fx.kind==='crush'));
+  bloomList=[];for(let i=0;i<7;i++)bloomSpawn({x:i,z:0});
+  ok('bloom-six-alive-cap',bloomList.length===6);
+  bloomList[0].age=8.95;bloomUpdate(.1);ok('bloom-wilts-after-nine',bloomList.length===5);
+  const oldV=V;V=[];bloomDraw();const geometry=V.length>0;V=oldV;
+  ok('bloom-builds-3d-geometry',geometry);
+  const labels=[],oldFill=x.fillText;try{x.fillText=v=>labels.push(String(v));bloomBanner={text:'ESSENCE ROSE HARVESTED',hex:0xff5d8f,t:1};bloomHud()}
+  finally{x.fillText=oldFill}
+  ok('bloom-hud-and-banner',labels.some(v=>v.includes('GRAVE BLOOMS'))&&labels.some(v=>v.includes('HARVESTED')));
+ }finally{
+  room=saved.room;state=saved.state;paused=saved.paused;bloomList=saved.blooms;bloomFx=saved.fx;bloomBanner=saved.banner;
+  bloomRunHarvested=saved.run;SAVE.blooms=saved.save;enemies=saved.enemies;P.x=saved.px;P.z=saved.pz;
+  essence=saved.essence;life=saved.life;shield=saved.shield;combo=saved.combo;comboT=saved.comboT;feverT=saved.fever;
+  parts=saved.parts;toast=saved.toast;up=saved.up;
+ }
+}
 function contractPriorityFoe(){
  if(!contract||contract.id!=='hunter')return null;
  return enemies.find(e=>!e.dead&&(e.elite||e.support))||null;
@@ -5382,6 +5523,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
+ bloomRoomSetup();
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -5606,7 +5748,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -5687,7 +5829,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
  addScore(40+combo*4);if(combo>=20)unlock('combo20');
  burst(e.x,1,e.z,0xff5d8f,10,3.4);hitstop=Math.max(hitstop,.04);
  shake=Math.max(shake,.07);
- if(e.hp<=0){e.dead=true;kills++;if(!SAVE.tutorialDone)finishTutorial();if(kills>=10)unlock('kills10');
+  if(e.hp<=0){e.dead=true;kills++;bloomSpawn(e);if(!SAVE.tutorialDone)finishTutorial();if(kills>=10)unlock('kills10');
   if(kills>=50)unlock('kills50');essence+=Math.round(((e.boss?20:e.elite?10:2)+up.essence+augRank('bounty')+(relics.includes('crown')?2:0))*pulseMul()*biome.rose*(fxT.greed>0?2:1));
   if(fxT.vampire>0){life=Math.min(maxLife,life+.5);if(++vampKills>=5){vampKills=0;P.hp=Math.min(P.maxhp,P.hp+1);burst(P.x,1.4,P.z,0xff3b5c,20,3)}}
   if(relics.includes('rose')&&!e.boss&&rnd()<.16)pickups.push({x:e.x,z:e.z,kind:'heart',ph:0});
@@ -5883,7 +6025,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -6819,7 +6961,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
- aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();
+ aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -7322,7 +7464,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();}
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();}bloomHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -8253,6 +8395,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   weatherSelftest(ok);
   contractSelftest(ok);
   vowSelftest(ok);
+  bloomSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
