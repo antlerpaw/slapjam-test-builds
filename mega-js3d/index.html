@@ -4262,6 +4262,8 @@ const STATUS_CAP=8;
 function statusAdmit(shown){return shown<STATUS_CAP}
 function statusOverflowCount(total){return Math.max(0,total-STATUS_CAP)}
 function minimapAlpha(bossOn,toastOn){return bossOn||toastOn?.55:.92}
+/* combo pill steps back while a toast owns attention (debil) */
+function comboAlpha(toastOn){return toastOn?.5:1}
 const HUD_FONT='"Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
 function hudFont(w,size,spacing){x.font=w+' '+size+'px '+HUD_FONT;
  try{x.letterSpacing=(spacing||0)+'px'}catch(e){}}
@@ -4592,7 +4594,8 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
  if(state==='play'&&life<=3){const vg=x.createRadialGradient(360,640,300,360,640,760);
   vg.addColorStop(0,'rgba(255,40,80,0)');vg.addColorStop(1,'rgba(255,40,80,.3)');
   x.fillStyle=vg;x.fillRect(0,0,W,H)}
- if(combo>0&&state==='play'){const ccx=bossOn?592:360,ccy=124;
+ if(combo>0&&state==='play'){x.save();x.globalAlpha=comboAlpha(!!(achToast||(toast&&toast.label)));
+  const ccx=bossOn?592:360,ccy=124;
   const comboTxt='x'+combo+(combo>=3?' '+styleRank():''),comboW=COMBO_PILL.w(comboTxt);
   glass(ccx,ccy,comboW,40,20);boltIcon(ccx-comboW/2+20,ccy-2,.48);
   x.fillStyle='rgba(255,255,255,.55)';hudFont(700,13,1.8);
@@ -4604,7 +4607,7 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
   x.fillStyle='rgba(255,255,255,.18)';x.beginPath();
   x.roundRect(ccx-comboW/2+16,ccy+13,comboW-32,3,2);x.fill();
   x.fillStyle='#ffe14d';x.beginPath();
-  x.roundRect(ccx-comboW/2+16,ccy+13,(comboW-32)*comboFrac,3,2);x.fill()}
+  x.roundRect(ccx-comboW/2+16,ccy+13,(comboW-32)*comboFrac,3,2);x.fill();x.restore()}
  if(state==='play'&&sin>0){const urg=sin>=4;
    for(let i=0;i<5;i++){x.beginPath();
    x.arc(320+i*20,90,urg&&i<sin?5+Math.sin(t*10)*1.6:5,0,6.29);
@@ -5129,6 +5132,8 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('beacon-wired',scene.toString().includes('drawPickupBeacons()'));
   ok('minimap-fade',minimapAlpha(true,false)===.55&&minimapAlpha(false,true)===.55&&minimapAlpha(false,false)===.92);
   ok('minimap-fade-wired',hud.toString().includes('minimapAlpha(bossOn,hudPillOn)'));
+  ok('combo-fade',comboAlpha(true)===.5&&comboAlpha(false)===1);
+  ok('combo-fade-wired',hud.toString().includes('comboAlpha(!!(achToast'));
   {const svT2={toast,toastQ,toastSeen,life,state};
    toastHist.clear();life=9;state='play';toastQ=[];toastSeen=null;
    toast={kind:'rose',t:2,label:'CULL CHECK ROSE'};toastTick(.01);
