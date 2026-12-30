@@ -1944,7 +1944,64 @@ function censerDown(e){
  burst(e.x,1.3,e.z,0xcfc4ff,26,4.2);
 }
 let toastQ=[],toastSeen=null;
-function toastTick(dt){if(toast!==toastSeen){const prev=toastSeen;if(prev&&prev.label&&prev.t>.35&&prev.t<10&&toast&&toast.label!==prev.label&&!toastQ.some(q=>q.label===prev.label)){toastQ.push({kind:prev.kind,t:Math.min(prev.t,2),label:prev.label});if(toastQ.length>3)toastQ.shift()}toastSeen=toast}if(toast&&(toast.t-=dt)<=0){toast=toastQ.shift()||null;toastSeen=toast}}
+const toastHist=new Map();
+/* Label culling (debil, phone HUD #2740): the toast pill is the
+   loudest label on a portrait screen, so it earns its place.
+   - flavour repeats ("SAINT HEAVY" every 3rd slash) are dropped
+   - the same label cannot reappear within 4 seconds
+   - at life<=3 only urgent labels show; "KILL = +TIME" owns
+     that moment and flavour must not cover it
+   - the queue holds 2, highest priority first, so a lock/clock
+     warning is never stuck behind rose flavour
+   - a leading "SAINT " is stripped from toast labels: the game
+     is called DIE AGAIN, SAINT, the pill does not need to shout
+     it again on every reward */
+function toastPriority(kind,label){
+ if(/LOCKED|LAST BELL|NEED |SECRET|CRACKED/.test(label))return 3;
+ if(kind==='lock'||kind==='clock'||kind==='key')return 3;
+ if(kind==='gift'||kind==='heart'||kind==='shield')return 2;
+ if(/UNLOCKED|RELIC|CONFESSION|ABSOLUTION|ROOM CLEAR/.test(label))return 2;
+ if(label==='HEAVY'||label==='SAINT HEAVY')return 0;
+ return 1}
+function toastCullLabel(label){
+ let out=String(label||'').trim();
+ if(out.startsWith('SAINT ')&&out.length>12)out=out.slice(6);
+ if(out.length>44){
+  const cut=out.lastIndexOf(' ',44);
+  out=out.slice(0,cut>24?cut:44).trim()+'\u2026'}
+ return out}
+function toastAdmit(entry){
+ if(!entry||!entry.label)return null;
+ const label=toastCullLabel(entry.label);
+ const pri=toastPriority(entry.kind,label);
+ if(pri===0)return null;
+ const now=typeof t==='number'?t:0;
+ const lastShown=toastHist.get(label);
+ if(lastShown!==undefined&&now-lastShown<4)return null;
+ if(typeof life==='number'&&life<=3&&pri<2&&
+    typeof state==='string'&&state==='play')return null;
+ toastHist.set(label,now);
+ if(toastHist.size>40){
+  for(const[k,v]of toastHist)if(now-v>30)toastHist.delete(k)}
+ return{kind:entry.kind,t:Math.min(entry.t||2,2.6),label,pri}}
+function toastTick(dt){
+ if(toast!==toastSeen){
+  const prev=toastSeen;
+  const admitted=toastAdmit(toast);
+  if(admitted){
+   toast=admitted;
+   if(prev&&prev.label&&prev.t>.35&&prev.t<10&&
+      prev.label!==admitted.label&&
+      !toastQ.some(q=>q.label===prev.label)){
+    const kept=toastAdmit({kind:prev.kind,
+     t:Math.min(prev.t,2),label:prev.label});
+    if(kept)toastQ.push(kept)}}
+  else toast=toastQ.shift()||null;
+  toastQ.sort((a,b)=>(b.pri||1)-(a.pri||1));
+  while(toastQ.length>2)toastQ.pop();
+  toastSeen=toast}
+ if(toast&&(toast.t-=dt)<=0){
+  toast=toastQ.shift()||null;toastSeen=toast}}
 let level=1,floorN=1,ng=false,kills=0,deaths=0,perfects=0,giftsGot=0;
 let runTime=0,feverT=0,maxLife=10,relics=[],achToast=null,cardChoices=[],copyMsgT=0;
 let smallKeys=0,arrows=0,bombs=0,blocking=false,blockHeld=false,shieldPtr=-1;
@@ -4812,6 +4869,24 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('hud-timer-colors',timerColor(10,10)==='#2ec4a6'&&timerColor(5,10)==='#ffd166'&&timerColor(2,10)==='#ff3344');
   ok('hud-heartbeat',timerPulse(2,Math.PI/20)!==timerPulse(2,0)&&timerPulse(2.1,Math.PI/20)===28);
   ok('hud-elements',hud.toString().includes('bestRank(best)')&&hud.toString().includes('timerPulse(life,t)')&&hud.toString().includes('if(combo>0'));
+  ok('toast-cull-saint-prefix',toastCullLabel('SAINT BLADE UNLOCKED - sword damage +1')==='BLADE UNLOCKED - sword damage +1');
+  ok('toast-cull-long-label',toastCullLabel('A VERY LONG TOAST LABEL THAT WOULD COVER THE WHOLE PHONE SCREEN').length<=45);
+  ok('toast-cull-heavy-spam',toastAdmit({kind:'star',t:1.1,label:'SAINT HEAVY'})===null);
+  ok('toast-cull-priority',toastPriority('lock','NEED 2 ROSE')===3&&toastPriority('rose','+3 rose')===1);
+  {const svT2={toast,toastQ,toastSeen,life,state};
+   toastHist.clear();life=9;state='play';toastQ=[];toastSeen=null;
+   toast={kind:'rose',t:2,label:'CULL CHECK ROSE'};toastTick(.01);
+   const first=!!toast&&toast.label==='CULL CHECK ROSE';
+   toast={kind:'rose',t:2,label:'CULL CHECK ROSE'};toastTick(.01);
+   const dupeDropped=!toast||toast.label!=='CULL CHECK ROSE'||toastQ.length===0;
+   life=2;toastSeen=null;toastQ=[];
+   toast={kind:'rose',t:2,label:'FLAVOUR AT LOW LIFE'};toastTick(.01);
+   const lowLifeCulled=toast===null;
+   toast={kind:'lock',t:2,label:'NEED ROSE NOW'};toastTick(.01);
+   const urgentKept=!!toast&&toast.label==='NEED ROSE NOW';
+   ok('toast-cull-flow',first&&dupeDropped&&lowLifeCulled&&urgentKept);
+   toast=svT2.toast;toastQ=svT2.toastQ;toastSeen=svT2.toastSeen;
+   life=svT2.life;state=svT2.state;toastHist.clear()}
   /* sword+shield start: tools locked, then unlock */
   SAVE.tools={bomb:0,boom:0,bow:0,hook:0};bombs=0;arrows=0;
   placeBomb();ok('bomb-locked-start',bombs===0&&placedBombs.length===0);
