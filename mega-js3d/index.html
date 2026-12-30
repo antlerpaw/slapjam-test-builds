@@ -875,6 +875,22 @@ function drawRoseTrellis(){for(const a of trellises){
   box(a.x+Math.cos(ang)*(.3+(1-a.petals/.55)*1.2),.3+(i%4)*.13,a.z+Math.sin(ang)*(.3+(1-a.petals/.55)*1.2),.1,.045,.08,0xff8eae,ang,0,.9*a.petals/.55)}
  }}
 
+/* pex i senis: brass feet mark the scarab's reach. */
+let scarabs=[];
+const SCARAB_RADIUS=3.1,SCARAB_RUN=3.2;
+function scarabNear(pad){return scarabs.find(s=>Math.hypot(P.x-s.x,P.z-s.z)<pad)}
+function scarabWind(s,extra=0){if(!s)return false;s.run=Math.min(SCARAB_RUN+1.8,Math.max(s.run,SCARAB_RUN)+extra);s.speed=Math.min(1.9,(s.speed||1)+.35);s.cd=.25;return true}
+function scarabSlash(){const s=scarabNear(1.65);if(!s)return false;return scarabWind(s)}
+function scarabDashPass(){const s=scarabNear(2.2);return s?scarabWind(s,.9):false}
+function scarabUpdate(dt){for(const e of enemies)if(e.scarabCd>0)e.scarabCd-=dt;
+ for(const s of scarabs){s.run=Math.max(0,s.run-dt);s.cd=Math.max(0,s.cd-dt);s.ph+=dt*(s.run>0?8:1.4);
+  if(s.run>0){let target=null,nd=Infinity;for(const e of enemies)if(!e.dead&&!e.wisp&&!e.boss){const d=Math.hypot(e.x-s.x,e.z-s.z);if(d<nd){nd=d;target=e}}
+   if(target){const dx=target.x-s.x,dz=target.z-s.z,d=Math.hypot(dx,dz)||1,v=2.8*(s.speed||1);s.x+=dx/d*v*dt;s.z+=dz/d*v*dt;
+    if(d<.82+target.r&&(target.scarabCd||0)<=0){target.scarabCd=1.35;target.stun=Math.max(target.stun||0,.55);damageEnemy(target,1,dx/d*5,dz/d*5);burst(target.x,.7,target.z,0xffd166,9,2.5)}}
+   if(rnd()<dt*5)burst(s.x,.25,s.z,0xffd166,1,1.2)
+  }else{s.speed=1;const dx=s.homeX-s.x,dz=s.homeZ-s.z,d=Math.hypot(dx,dz);if(d>.1){s.x+=dx/d*Math.min(d,1.1*dt);s.z+=dz/d*Math.min(d,1.1*dt)}}
+ }}
+
 /* Ash drifts and holy fonts are drawn in the arena scene, not as a
    side effect of querying smoke: smokeAt stays a pure lookup. */
 function drawAshFonts(){
@@ -2450,7 +2466,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -2528,6 +2544,8 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
   for(const sx of[-2.75,2.75])trellises.push({x:sx,z:.15,ph:rnd()*6,cd:0,petals:0});
  if((r.kind==='fight'||r.kind==='key')&&[12,39].includes(r.layout||0))
   sluices.push({z:.95,dir:0,flow:0,cd:0,ph:rnd()*6});
+ if((r.kind==='fight'||r.kind==='key')&&[21,35].includes(r.layout||0)){
+  const side=((r.gx+r.gy)%2)?1:-1,x=side*2.9,z=2.2;scarabs.push({x,z,homeX:x,homeZ:z,run:0,speed:1,cd:0,ph:rnd()*6});}
  if((r.kind==='fight'||r.kind==='key')&&[3,8].includes(r.layout||0))
   for(const[sx,sz]of(r.layout===3?[[-3,-1.8],[3,1.8]]:[[-3,1.8],[3,-1.8]]))
    ash.push({x:sx,z:sz,r:1.05,ph:rnd()*6,burst:0});
@@ -2902,7 +2920,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -2932,7 +2950,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -2985,7 +3003,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -3806,7 +3824,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -6019,6 +6037,28 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    score=svS.score;life=svS.life;P.x=svS.x;P.z=svS.z;P.vx=svS.vx;
    if(ss){sr.spawned=ss.spawned;sr.cleared=ss.cleared;sr.seen=ss.seen;sr.props=ss.props;
     sr.savedPickups=ss.savedPickups;sr.kind=ss.kind;sr.layout=ss.layout}
+  }
+  {const svSc={room,enemies,scarabs,combo,score,life,parts,x:P.x,z:P.z};
+   const scr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const scs=scr&&{spawned:scr.spawned,cleared:scr.cleared,seen:scr.seen,props:scr.props,
+    savedPickups:scr.savedPickups,kind:scr.kind,layout:scr.layout};
+   if(scr){room=scr;scr.kind='fight';scr.layout=21;scr.spawned=false;scr.cleared=false;spawnRoom(scr)}
+   ok('scarab-spawn-21',scarabs.length===1&&Math.abs(scarabs[0].x)===2.9);
+   if(scr){scr.layout=35;scr.spawned=false;spawnRoom(scr)}
+   ok('scarab-spawn-35',scarabs.length===1);
+   if(scr){scr.layout=20;scr.spawned=false;spawnRoom(scr)}
+   ok('scarab-no-other-layout',scarabs.length===0);
+   scarabs=[{x:0,z:0,homeX:0,homeZ:0,run:0,speed:1,cd:0,ph:0}];P.x=.5;P.z=0;
+   ok('scarab-slash-winds',scarabSlash()&&scarabs[0].run===SCARAB_RUN);
+   const guardian={x:1.5,z:0,r:.35,hp:6,vx:0,vz:0,ph:0,cd:1};enemies=[guardian];scarabs[0].x=.55;scarabs[0].run=1;
+   scarabUpdate(.01);ok('scarab-bites-stuns',guardian.hp===5&&guardian.stun>=.55&&guardian.vx>0);
+   const hp=guardian.hp;scarabUpdate(.01);ok('scarab-enemy-cooldown',guardian.hp===hp);
+   P.x=.2;ok('scarab-dash-rewinds',scarabDashPass()&&scarabs[0].run>SCARAB_RUN);
+   scarabs[0].run=0;scarabs[0].x=1;scarabUpdate(1);ok('scarab-winds-down',scarabs[0].x<1);
+   V=[];drawScarabs();ok('scarab-drawn',V.length>150);V=[];
+   room=svSc.room;enemies=svSc.enemies;scarabs=svSc.scarabs;combo=svSc.combo;score=svSc.score;life=svSc.life;parts=svSc.parts;P.x=svSc.x;P.z=svSc.z;
+   if(scs){scr.spawned=scs.spawned;scr.cleared=scs.cleared;scr.seen=scs.seen;scr.props=scs.props;
+    scr.savedPickups=scs.savedPickups;scr.kind=scs.kind;scr.layout=scs.layout}
   }
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
