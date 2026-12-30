@@ -861,7 +861,7 @@ function drawSluices(){
    Dash through the orbit rings to steal a little spin as speed.
    The arms, rings and planet trails are the interface, zero HUD.
    pex i senis */
-let orreries=[];gargoyles=[];
+let orreries=[];
 const ORRERY_RADII=[.85,1.45,2.05];
 const ORRERY_COLORS=[0x7fd4ff,0xff8fab,0xffd166];
 const ORRERY_MAX_SPIN=3.4;
@@ -2702,7 +2702,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
