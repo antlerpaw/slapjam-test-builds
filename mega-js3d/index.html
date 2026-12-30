@@ -441,7 +441,7 @@ function fontSplash(f,heavy){
  burst(f.x,.5,f.z,0xffffff,18,3.2);
  burst(f.x,1.1,f.z,0xff5d8f,10,2.6);
  beep(880,.16,'sine');beep(1318,.22,'triangle');
- if(hit){combo+=hit;comboT=2.2+up.combo*.5;addScore(40*hit)}
+ if(hit)addScore(40*hit); /* damageEnemy already counts combo */
  return true;
 }
 function fontUpdate(dt){
