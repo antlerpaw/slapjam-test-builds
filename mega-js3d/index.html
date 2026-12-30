@@ -3849,6 +3849,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilAmbienceInit',typeof debilAmbienceInit==='function');
   ok('debil-debilSummaryCardInit',typeof debilSummaryCardInit==='function');
   ok('debil-debilJournalInit',typeof debilJournalInit==='function');
   ok('debil-debilPresetsInit',typeof debilPresetsInit==='function');
@@ -7600,6 +7601,103 @@ function debilSummaryCard(){
  },'image/png');
 }
 debilSummaryCardInit();
+
+
+/* ===== debil: biome ambience (Shift+U) =====
+   Canvas overlay weather per biome mood: drifting motes,
+   rain streaks, ember rise, snow. Display only, respects
+   reduced motion, particle count capped by governor tier. */
+function debilAmbienceInit(){
+ const canvas=document.createElement('canvas');
+ canvas.id='debilAmbience';
+ canvas.style.cssText=[
+  'position:fixed','inset:0','z-index:92','pointer-events:none',
+  'width:100%','height:100%',
+ ].join(';');
+ document.body.appendChild(canvas);
+ let on=true;
+ try{on=localStorage.getItem('mega-debil-ambience')!=='0'}
+ catch(e){}
+ addEventListener('keydown',e=>{
+  if(e.shiftKey&&e.key.toLowerCase()==='u'){
+   e.preventDefault();on=!on;
+   try{localStorage.setItem('mega-debil-ambience',on?'1':'0')}
+   catch(err){}
+   debilToast('AMBIENCE '+(on?'ON':'OFF'));
+  }
+ });
+ const modes=['motes','rain','embers','snow'];
+ const modeFor=()=>{
+  const name=(biome&&biome.name||'').toLowerCase();
+  if(/frost|snow|ice|winter/.test(name))return'snow';
+  if(/ember|fire|ash|forge/.test(name))return'embers';
+  if(/rain|storm|sea|tide/.test(name))return'rain';
+  return modes[Math.abs(floorN)%modes.length];
+ };
+ let particles=[];
+ const spawn=(w,h,mode)=>{
+  const base={
+   x:Math.random()*w,y:Math.random()*h,
+   s:.6+Math.random()*2.2,
+   drift:(Math.random()-.5)*.4,
+   phase:Math.random()*Math.PI*2,
+  };
+  if(mode==='rain')base.vy=9+Math.random()*7;
+  else if(mode==='embers')base.vy=-(0.5+Math.random()*1.2);
+  else if(mode==='snow')base.vy=.5+Math.random()*1.1;
+  else base.vy=.12+Math.random()*.3;
+  return base;
+ };
+ let lastMode='';
+ const frame=()=>{
+  requestAnimationFrame(frame);
+  const w=canvas.width=innerWidth;
+  const h=canvas.height=innerHeight;
+  const g=canvas.getContext('2d');
+  g.clearRect(0,0,w,h);
+  const calm=typeof debilSettingGet==='function'&&
+   debilSettingGet('mega-calm');
+  if(!on||calm||state==='title')return;
+  const mode=modeFor();
+  if(mode!==lastMode){lastMode=mode;particles=[]}
+  const cap=window.__DEBIL_PERF__&&
+   window.__DEBIL_PERF__.tier==='LEAN'?40:110;
+  while(particles.length<cap)particles.push(spawn(w,h,mode));
+  const t=performance.now()/1000;
+  for(const p of particles){
+   p.y+=p.vy;
+   p.x+=p.drift+Math.sin(t+p.phase)*.25;
+   if(p.y>h+8){p.y=-8;p.x=Math.random()*w}
+   if(p.y<-8){p.y=h+8;p.x=Math.random()*w}
+   if(p.x<-8)p.x=w+8;
+   if(p.x>w+8)p.x=-8;
+   if(mode==='rain'){
+    g.strokeStyle='rgba(150,200,255,.45)';
+    g.lineWidth=1;
+    g.beginPath();
+    g.moveTo(p.x,p.y);
+    g.lineTo(p.x-2,p.y+13);
+    g.stroke();
+   }else if(mode==='embers'){
+    g.fillStyle='rgba(255,150,60,'+
+     (0.35+0.4*Math.abs(Math.sin(t*2+p.phase))).toFixed(2)+')';
+    g.beginPath();g.arc(p.x,p.y,p.s,0,Math.PI*2);g.fill();
+   }else if(mode==='snow'){
+    g.fillStyle='rgba(255,255,255,.8)';
+    g.beginPath();g.arc(p.x,p.y,p.s,0,Math.PI*2);g.fill();
+   }else{
+    g.fillStyle='rgba(255,210,61,'+
+     (0.18+0.3*Math.abs(Math.sin(t+p.phase))).toFixed(2)+')';
+    g.beginPath();g.arc(p.x,p.y,p.s*.8,0,Math.PI*2);g.fill();
+   }
+  }
+ };
+ requestAnimationFrame(frame);
+ window.__DEBIL_AMBIENCE__={
+  get on(){return on},get mode(){return modeFor()},
+ };
+}
+debilAmbienceInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
