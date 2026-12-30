@@ -1078,6 +1078,179 @@ function drawGargoyles(){
  }
 }
 
+/* PIPE ORGAN (pedal): a tall pipe organ fills the north wall of
+   theater and altars rooms. Slash at the keyboard bench to pump the
+   bellows and strike the next pipe: a visible sound wave rolls south
+   across the whole arena, shoving and wounding every guardian it
+   crosses. Slash again to pump more wind and send a faster, stronger
+   wave; at full wind the slash becomes a full chord — every pipe
+   lit, a double-strength wave, score and life paid out, bellows
+   spent back down. Wind leaks away if you stop playing, so the
+   organ rewards keeping the music going under pressure. Dash
+   through the rolling wave front to ride the resonance for speed,
+   score and a little life. Pipes, keys, bellows and the wave itself
+   are the interface, zero HUD.
+   pex i senis */
+let organs=[];
+const ORGAN_NOTES=[196,220,247,262,294,330,349,392,440];
+const ORGAN_PIPE_H=[1.5,1.9,2.3,2.7,3.1,2.7,2.3,1.9,1.5];
+function organNear(pad){
+ return organs.find(o=>Math.hypot(P.x-o.x,P.z-(o.z+1.05))<pad);
+}
+function organWaveSpeed(o){
+ return 3.2+o.wind*3.4+(o.chordT>0?1.6:0);
+}
+function organSlash(){
+ const o=organNear(1.85);
+ if(!o)return false;
+ if(o.cd>0)return false;
+ o.cd=.22;
+ o.note=(o.note+1)%ORGAN_NOTES.length;
+ o.noteT=.55;
+ if(o.wind>=.97){
+  /* full chord: every pipe sounds at once */
+  o.chordT=.9;
+  o.wind=.18;
+  o.waveZ=o.z+.75;
+  o.wavePow=2;
+  addScore(90);
+  life=Math.min(maxLife,life+.35);
+  burst(o.x,2.2,o.z+.4,0xffd166,34,4.2);
+  burst(o.x,1.4,o.z+.6,0xff5d8f,24,3.4);
+  for(const f of[196,262,330,392])beep(f,.34,'triangle');
+  shake=Math.max(shake,.16);
+  return true;
+ }
+ o.wind=Math.min(1,o.wind+.34);
+ o.waveZ=o.z+.75;
+ o.wavePow=o.wind>=.66?2:1;
+ burst(o.x+(o.note-4)*.34,1.2,o.z+.45,0xff8fab,12,2.6);
+ beep(ORGAN_NOTES[o.note],.3,'triangle');
+ beep(ORGAN_NOTES[o.note]*2,.16,'sine');
+ if(combo>=10)addScore(20);
+ return true;
+}
+function organDashPass(){
+ let hit=false;
+ for(const o of organs){
+  if(o.waveZ===null||o.dashCd>0)continue;
+  if(Math.abs(P.z-o.waveZ)>.85)continue;
+  if(Math.abs(P.x-o.x)>3.6)continue;
+  o.dashCd=1.4;
+  P.vz+=3.6; /* resonance carries the saint south with the wave */
+  life=Math.min(maxLife,life+.16);
+  addScore(24);
+  burst(P.x,.8,P.z,0xffd166,14,2.8);
+  beep(784,.14,'sine');
+  beep(1046,.12,'triangle');
+  hit=true;
+ }
+ return hit;
+}
+function organUpdate(dt){
+ for(const e of enemies)if(e.organCd>0)e.organCd-=dt;
+ for(const o of organs){
+  o.cd=Math.max(0,o.cd-dt);
+  o.dashCd=Math.max(0,(o.dashCd||0)-dt);
+  o.noteT=Math.max(0,o.noteT-dt);
+  o.chordT=Math.max(0,(o.chordT||0)-dt);
+  o.wind=Math.max(0,o.wind-dt*.055); /* bellows leak */
+  if(o.waveZ===null)continue;
+  o.waveZ+=organWaveSpeed(o)*dt;
+  if(o.waveZ>4.4){o.waveZ=null;o.wavePow=0;continue}
+  for(const e of[...enemies]){
+   if(e.dead||e.wisp||e.boss)continue;
+   if((e.organCd||0)>0)continue;
+   if(Math.abs(e.z-o.waveZ)>.55)continue;
+   if(Math.abs(e.x-o.x)>3.7)continue;
+   e.organCd=1.2;
+   e.stun=Math.max(e.stun||0,.5);
+   damageEnemy(e,o.wavePow||1,(e.x-o.x)*.9,5.2);
+   burst(e.x,.9,e.z,0xffd166,12,2.6);
+   addScore(16);
+  }
+  if(rnd()<dt*10)
+   burst(o.x+(rnd()-.5)*6.4,.7,o.waveZ,0xff8fab,1,1.4);
+ }
+}
+function drawOrgans(){
+ for(const o of organs){
+  const chord=o.chordT>0;
+  /* cabinet: dark wood case against the north wall */
+  box(o.x,1.05,o.z,3.9,2.1,.62,0x4a2f22,0,0,.97);
+  box(o.x,2.18,o.z,4.1,.2,.74,0x5d3b28,0,0,.97);
+  box(o.x,.14,o.z+.18,4.05,.28,.9,0x3a2418,0,0,.97);
+  for(const sx of[-1.95,1.95]){
+   box(o.x+sx,1.35,o.z+.1,.3,2.7,.72,0x5d3b28,0,0,.97);
+   sph(o.x+sx,2.85,o.z+.1,.2,0xb5a05d,.95);
+   cyl(o.x+sx,2.62,o.z+.1,.07,.3,0xb5a05d,0,0,.95);
+  }
+  /* rose window medallion above the pipes */
+  for(let i=0;i<12;i++){
+   const a=i/12*6.283;
+   box(o.x+Math.cos(a)*.52,3.28+Math.sin(a)*.52,o.z+.05,
+    .22,.22,.1,i%2?0xff5d8f:0xffd166,-a,0,.92);
+  }
+  sph(o.x,3.28,o.z+.08,.3,chord?0xffe14d:0xff8fab,.92);
+  /* nine brass pipes, tallest in the middle; the struck pipe and
+     a full chord light their mouths rose-gold */
+  for(let i=0;i<9;i++){
+   const px=o.x+(i-4)*.38,h=ORGAN_PIPE_H[i];
+   const lit=chord||(o.noteT>0&&o.note===i);
+   cyl(px,.75+h/2,o.z+.36,.14,h,lit?0xe8c96a:0xb5a05d,0,0,.96);
+   cyl(px,.75+h+.05,o.z+.36,.17,.12,0x8a6a3a,0,0,.96);
+   box(px,1.02,o.z+.52,.2,.3,.06,lit?0xff5d8f:0x2c1c12,0,0,.95);
+   if(lit)
+    ell(px,.82,o.z+.72,.12,.2,.12,0xffd166,0,0,.75,7,5);
+  }
+  /* bellows at both flanks swell with the stored wind */
+  for(const sx of[-1,1]){
+   const swell=.34+o.wind*.5;
+   for(let i=0;i<4;i++)
+    box(o.x+sx*(2.25+i*.05),.55+i*.3,o.z+.3,
+     swell,.24,.66,i%2?0x7a4a34:0x9a5f42,0,sx*.12,.95);
+   box(o.x+sx*2.25,1.82,o.z+.3,.62,.12,.72,0x5d3b28,0,0,.95);
+  }
+  /* keyboard shelf and bench: slash here */
+  box(o.x,.78,o.z+.78,2.5,.16,.55,0x5d3b28,0,0,.97);
+  for(let i=0;i<14;i++)
+   box(o.x-1.04+i*.16,.88,o.z+.86,.13,.05,.4,0xf3ead8,0,0,.95);
+  for(let i=0;i<10;i++)
+   box(o.x-.92+i*.2,.92,o.z+.74,.09,.06,.26,0x241a20,0,0,.95);
+  box(o.x,.42,o.z+1.35,1.7,.14,.42,0x6e4530,0,0,.97);
+  for(const sx of[-.72,.72])
+   box(o.x+sx,.2,o.z+1.35,.14,.4,.36,0x4a2f22,0,0,.97);
+  /* sheet music glowing faintly on the stand */
+  box(o.x-.3,1.28,o.z+.68,.52,.62,.05,0xf7efdc,-.18,0,.9);
+  box(o.x+.3,1.28,o.z+.68,.52,.62,.05,0xefe2c8,.18,0,.9);
+  /* wind gauge: a row of floor studs south of the bench, lit in
+     proportion to the bellows — readable without any HUD */
+  for(let i=0;i<8;i++){
+   const on=o.wind*8>i;
+   cyl(o.x-1.4+i*.4,.06,o.z+1.95,.11,.1,
+    on?0xffd166:0x554a3a,0,0,on?.95:.7);
+  }
+  /* the rolling sound wave: a bright arc row sweeping south,
+     taller and gold on a full chord */
+  if(o.waveZ!==null){
+   const pow=o.wavePow||1;
+   for(let i=0;i<17;i++){
+    const wx=o.x-3.4+i*.425;
+    const lift=Math.sin(i/16*Math.PI)*(.5+pow*.22);
+    ell(wx,.55+lift,o.waveZ,.2,.3+pow*.1,.14,
+     chord?0xffe14d:i%2?0xff8fab:0xffd166,0,0,.85,7,5);
+    box(wx,.07,o.waveZ,.36,.06,.3,
+     i%2?0xff5d8f:0xffd166,0,0,.55);
+   }
+   for(let i=0;i<9;i++){
+    const wx=o.x-3.2+i*.8;
+    ell(wx,1.5+Math.sin(t*9+i)*.14,o.waveZ-.3,
+     .1,.16,.1,0xffffff,0,0,.7,6,4);
+   }
+  }
+ }
+}
+
 /* pex i senis: petals mark the trellis wake. */
 const TRELLIS_RADIUS=1.6;
 function trellisShake(a,bloom=false){if(a.cd>0)return false;a.cd=1.1;a.petals=.55;
@@ -3253,7 +3426,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];prisms=[];shrooms=[];pendulums=[];gears=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];prisms=[];shrooms=[];pendulums=[];gears=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -3337,6 +3510,9 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
   orreries.push({x:0,z:-.6,ang:rnd()*6,spin:0,ph:rnd()*6,novaCd:0,novaT:0});
  if((r.kind==='fight'||r.kind==='key')&&[8,33].includes(r.layout||0))
   gargoyleSpawn(r.layout);
+ if((r.kind==='fight'||r.kind==='key')&&[37,14].includes(r.layout||0))
+  organs.push({x:0,z:-3.95,wind:0,note:0,noteT:0,cd:0,dashCd:0,
+   chordT:0,waveZ:null,wavePow:0,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[24,31].includes(r.layout||0))
   gears.push({x:0,z:-.8,ang:rnd()*6,spin:((r.gx+r.gy)%2?1:-1)*GEAR_LAZY,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[40,37].includes(r.layout||0))
@@ -3721,7 +3897,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();gearSlash();pendSlash();shroomSlash();prismSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();gearSlash();pendSlash();shroomSlash();prismSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -3751,7 +3927,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -3804,7 +3980,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -4625,7 +4801,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawGears();drawPendulums();drawShrooms();drawPrisms();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawGears();drawPendulums();drawShrooms();drawPrisms();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -6969,6 +7145,48 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    score=svG.score;life=svG.life;P.x=svG.x;P.z=svG.z;P.y=svG.y;
    if(gs){gr.spawned=gs.spawned;gr.cleared=gs.cleared;gr.seen=gs.seen;gr.props=gs.props;
     gr.savedPickups=gs.savedPickups;gr.kind=gs.kind;gr.layout=gs.layout}
+  }
+  {const svOg={room,enemies,organs,combo,score,life,x:P.x,z:P.z,vx:P.vx,vz:P.vz};
+   const ogr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const ogs=ogr&&{spawned:ogr.spawned,cleared:ogr.cleared,seen:ogr.seen,props:ogr.props,
+    savedPickups:ogr.savedPickups,kind:ogr.kind,layout:ogr.layout};
+   if(ogr){room=ogr;ogr.kind='fight';ogr.layout=37;ogr.spawned=false;ogr.cleared=false;spawnRoom(ogr)}
+   ok('organ-spawn-layout',organs.length===1&&organs[0].wind===0);
+   if(ogr){ogr.layout=20;ogr.spawned=false;spawnRoom(ogr)}
+   ok('organ-no-other-layout',organs.length===0);
+   organs=[{x:0,z:-3.95,wind:0,note:0,noteT:0,cd:0,dashCd:0,
+    chordT:0,waveZ:null,wavePow:0,ph:0}];
+   P.x=0;P.z=-2.9;combo=0;score=0;life=4;
+   ok('organ-slash-pumps',organSlash()===true&&
+    organs[0].wind>.3&&organs[0].waveZ!==null);
+   ok('organ-slash-cooldown',organSlash()===false);
+   organs[0].cd=0;organSlash();
+   ok('organ-second-pump-stronger',organs[0].wind>.6&&
+    organs[0].wavePow===2);
+   const foe={x:.5,z:-1.5,r:.35,hp:6,vx:0,vz:0,ph:0,cd:1};
+   const far={x:.5,z:2.5,r:.35,hp:6,vx:0,vz:0,ph:0,cd:1};
+   enemies=[foe,far];organs[0].waveZ=-1.5;
+   organUpdate(.01);
+   ok('organ-wave-hits',foe.hp===4&&far.hp===6&&foe.vz>0);
+   const hpAfter=foe.hp;organUpdate(.01);
+   ok('organ-wave-cooldown',foe.hp===hpAfter);
+   organs[0].waveZ=4.39;organUpdate(.1);
+   ok('organ-wave-ends',organs[0].waveZ===null);
+   organs[0].wind=1;organs[0].cd=0;score=0;life=4;
+   ok('organ-full-chord',organSlash()===true&&
+    organs[0].chordT>0&&organs[0].wind<.3&&score>0&&life>4);
+   P.x=0;P.z=.5;P.vz=0;organs[0].waveZ=.5;organs[0].dashCd=0;
+   life=4;score=0;
+   ok('organ-dash-rides-wave',organDashPass()===true&&
+    P.vz>3&&life>4&&score>0);
+   organs[0].wind=.8;organUpdate(2);
+   ok('organ-wind-leaks',organs[0].wind<.8&&organs[0].wind>0);
+   V=[];drawOrgans();ok('organ-drawn',V.length>600);V=[];
+   room=svOg.room;enemies=svOg.enemies;organs=svOg.organs;combo=svOg.combo;
+   score=svOg.score;life=svOg.life;P.x=svOg.x;P.z=svOg.z;
+   P.vx=svOg.vx;P.vz=svOg.vz;
+   if(ogs){ogr.spawned=ogs.spawned;ogr.cleared=ogs.cleared;ogr.seen=ogs.seen;ogr.props=ogs.props;
+    ogr.savedPickups=ogs.savedPickups;ogr.kind=ogs.kind;ogr.layout=ogs.layout}
   }
   {const svPr={room,enemies,prisms,combo,score,life,x:P.x,z:P.z,vx:P.vx,vz:P.vz};
    const prr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
