@@ -4264,6 +4264,9 @@ function statusOverflowCount(total){return Math.max(0,total-STATUS_CAP)}
 function minimapAlpha(bossOn,toastOn){return bossOn||toastOn?.55:.92}
 /* combo pill steps back while a toast owns attention (debil) */
 function comboAlpha(toastOn){return toastOn?.5:1}
+/* boss health as a number too: bar alone is hard to read
+   at phone size when phases flip (debil) */
+function bossHpPct(hp,maxhp){return Math.max(0,Math.min(100,Math.round(100*hp/Math.max(1,maxhp))))}
 const HUD_FONT='"Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
 function hudFont(w,size,spacing){x.font=w+' '+size+'px '+HUD_FONT;
  try{x.letterSpacing=(spacing||0)+'px'}catch(e){}}
@@ -4748,6 +4751,8 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
   bg.addColorStop(0,'#ff8fab');bg.addColorStop(1,'#ff3b5c');
   x.fillStyle=bg;x.beginPath();
   x.roundRect(76,116,300*clamp(boss.hp/boss.maxhp,0,1),10,5);x.fill();
+  x.fillStyle='#fff';hudFont(800,17,0);x.textAlign='right';
+  x.fillText(bossHpPct(boss.hp,boss.maxhp)+'%',466,120);x.textAlign='left';
   for(let i=0;i<3;i++){x.fillStyle=i<(boss.phase||1)?'#ffd166':'rgba(255,255,255,.25)';
    x.beginPath();x.arc(402+i*22,114,6.5,0,6.29);x.fill()}
   x.textAlign='center'}
@@ -5134,6 +5139,8 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('minimap-fade-wired',hud.toString().includes('minimapAlpha(bossOn,hudPillOn)'));
   ok('combo-fade',comboAlpha(true)===.5&&comboAlpha(false)===1);
   ok('combo-fade-wired',hud.toString().includes('comboAlpha(!!(achToast'));
+  ok('boss-hp-pct',bossHpPct(50,200)===25&&bossHpPct(-5,200)===0&&bossHpPct(300,200)===100);
+  ok('boss-hp-pct-wired',hud.toString().includes('bossHpPct(boss.hp,boss.maxhp)'));
   {const svT2={toast,toastQ,toastSeen,life,state};
    toastHist.clear();life=9;state='play';toastQ=[];toastSeen=null;
    toast={kind:'rose',t:2,label:'CULL CHECK ROSE'};toastTick(.01);
