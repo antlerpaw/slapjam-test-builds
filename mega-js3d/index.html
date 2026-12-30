@@ -13972,6 +13972,440 @@ function sundialUpdate(dt){if(sundialBanner&&(sundialBanner.t-=dt)<=0)sundialBan
 function sundialDraw(){if(room!==sundialRoom||!sundial)return;const d=sundial,gold=sundialGolden(),hex=gold?0xffd166:0xe8cf8b;for(let i=0;i<24;i++){const a=i/24*Math.PI*2;sph(d.x+Math.cos(a)*1.18,.11,d.z+Math.sin(a)*1.18,.12,0x82745c,1,.9)}cyl(d.x,.18,d.z,1.25,.18,0x93866c,0,0,1);cyl(d.x,.285,d.z,.92,.055,hex,0,0,.9);for(let i=0;i<12;i++){const a=i*Math.PI/6;sph(d.x+Math.cos(a)*.99,.34,d.z+Math.sin(a)*.99,.055,0xf2dfaa,1,1)}cone(d.x,.73,d.z,.27,.9,0x6b5945,0,0,1);const tip=sundialTip(),mx=(d.x+tip.x)/2,mz=(d.z+tip.z)/2;box(mx,.085,mz,SUNDIAL_R*2,.065,.16,hex,0,-d.angle,.95);sph(tip.x,.15,tip.z,.14,0xfff0bd,1,1);for(let i=0;i<12;i++){const a=i*Math.PI/6;sph(d.x+Math.cos(a)*.58,.34,d.z+Math.sin(a)*.58,.035,0x443d35,1,.8)}if(sundialLineDist(P.x,P.z)<.5)sph(P.x,.12,P.z,.2,hex,1,.6)}
 function sundialHud(){if(!sundialBanner)return;x.save();x.textAlign='center';x.font='bold 23px system-ui';x.lineWidth=5;x.strokeStyle='rgba(20,12,30,.86)';x.fillStyle=sundialGolden()?'#ffe08a':'#eee0b8';x.strokeText(sundialBanner.text,W/2,984);x.fillText(sundialBanner.text,W/2,984);x.restore()}
 function sundialSelftest(ok){const old={room,state,sundialRoom,sundial,banner:sundialBanner,paid:sundialClearPaid,enemies,Px:P.x,Pz:P.z,combo,comboT,essence,life,maxLife,score,save:SAVE.sundial,V,parts};try{SAVE.sundial={ticks:0,kills:0,dashes:0,stalls:0,hurt:0,hours:0,clears:0,perfect:0,bestHours:0};parts=[];const r={kind:'fight',gx:0,gy:0,cleared:false};room=r;state='play';combo=0;comboT=2;essence=0;life=5;maxLife=10;score=0;enemies=[];P.x=0;P.z=0;sundialRoomSetup(r);ok('sundial-created',!!sundial&&sundialRoom===r);ok('sundial-banner',sundialBanner.text.includes('SAINT SUNDIAL'));ok('sundial-radius',Math.abs(Math.hypot(sundialTip().x-sundial.x,sundialTip().z-sundial.z)-SUNDIAL_R)<1e-9);ok('sundial-corner-position',Math.abs(sundial.x)===3.55&&Math.abs(sundial.z)===3.55);sundialRoomSetup({kind:'shop',cleared:false});ok('sundial-shop-excluded',!sundial&&sundialRoom===null);sundialRoomSetup({kind:'fight',cleared:true});ok('sundial-cleared-excluded',!sundial);room=r;sundialRoomSetup(r);let foe={x:0,z:0,r:.3,hp:30,maxhp:30,vx:0,vz:0,dead:false,flash:0};enemies=[foe];sundialOnKill(foe);ok('sundial-kill-banks-hour',sundial.hours===1&&SAVE.sundial.kills===1&&SAVE.sundial.hours===1);ok('sundial-kill-speeds-shadow',sundial.speed>.82);combo=8;ok('sundial-golden-threshold',sundialGolden());sundial.angle=0;sundial.speed=1;foe.x=sundial.x+1.5;foe.z=sundial.z;foe.sundialCd=0;sundialUpdate(.1);ok('sundial-hand-tick-damage',foe.hp<30&&SAVE.sundial.ticks===1);ok('sundial-hand-slows-foe',foe.sundialSlowT>0&&foe.sundialSlow<1);const hp=foe.hp;sundialUpdate(.1);ok('sundial-foe-tick-cooldown',foe.hp===hp);foe.x=sundial.x;foe.z=sundial.z;const speed=sundial.speed;sundialUpdate(.2);ok('sundial-foe-stalls-shadow',sundial.speed<speed&&!sundial.perfect&&SAVE.sundial.stalls===1);P.x=sundial.x+1;P.z=sundial.z;sundial.angle=0;comboT=2;sundial.hourT=0;enemies=[];for(let i=0;i<25;i++){sundial.angle=0;sundialUpdate(.1)}ok('sundial-shadow-banks-combo',comboT>2&&sundial.hours===2);P.x=sundial.x+3;const h=sundial.hours;sundialUpdate(.2);ok('sundial-combo-needs-shadow',sundial.hours===h);P.x=sundial.x+1;P.z=sundial.z;sundial.angle=0;foe={x:sundial.x+1.5,z:sundial.z,r:.3,hp:30,maxhp:30,vx:0,vz:0,dead:false,flash:0};enemies=[foe];sundialOnDash();ok('sundial-dash-noon-pulse',foe.hp<30&&SAVE.sundial.dashes===1);const hpd=foe.hp;sundialOnDash();ok('sundial-dash-deterministic-hit',foe.hp<hpd);sundial.angle=0;const a0=sundial.angle;sundialOnHurt();ok('sundial-hurt-rewinds-shadow',sundial.angle<a0&&!sundial.perfect&&SAVE.sundial.hurt===1);ok('sundial-hurt-banner',sundialBanner.text.includes('TURNED BACK'));sundial.angle=0;sundial.perfect=true;sundial.elapsed=3;sundial.hours=3;sundialClearPaid=false;const e0=essence,l0=life,sc0=score;sundialOnRoomClear();ok('sundial-clear-pays-rewards',essence>e0&&life>l0&&score>sc0);ok('sundial-clear-counts',SAVE.sundial.clears===1&&SAVE.sundial.perfect===1&&SAVE.sundial.bestHours===3);const e1=essence;sundialOnRoomClear();ok('sundial-clear-once',essence===e1);V=[];sundialDraw();ok('sundial-draws-dial',V.length>40);sundialHud();ok('sundial-banner-only-hud',true);ok('sundial-save-sanitized',Object.values(SAVE.sundial).every(v=>Number.isInteger(v)&&v>=0));sundialResetRun();ok('sundial-reset',sundial===null&&sundialRoom===null)}finally{room=old.room;state=old.state;sundialRoom=old.sundialRoom;sundial=old.sundial;sundialBanner=old.banner;sundialClearPaid=old.paid;enemies=old.enemies;P.x=old.Px;P.z=old.Pz;combo=old.combo;comboT=old.comboT;essence=old.essence;life=old.life;maxLife=old.maxLife;score=old.score;SAVE.sundial=old.save;V=old.V;parts=old.parts}}
+/* SAINT ANVIL: a forge against the right wall of uncleared
+   fight, key and boss rooms, its great hammer raised over a
+   glowing billet. Kills stoke the coals: every death feeds
+   the fire, and while the billet is hot the hammer falls on
+   its own clock, sending a readable shockwave ring rolling
+   across the floor that bites and shoves every foe it
+   crosses. Standing in the quench ring beside the forge
+   stokes the fire by prayer and banks combo time. Dashing
+   calls the hammer down at once if the billet is hot, or
+   stokes the coals if it is cold. Foes that crowd the anvil
+   jam the hammer and spill the heat; getting hurt douses
+   half the fire and breaks the rings. Either spoils a
+   flawless forge. While golden at combo x8 the ring rolls
+   faster, wider and harder and kills stoke twice as much.
+   Clearing pays for strikes landed and quenches prayed,
+   more if the forge was never jammed or doused. */
+const ANVIL_ROOMS=['fight','key','boss'];
+const ANVIL_X=4.05,ANVIL_Z=0;
+const ANVIL_RING_X=2.75,ANVIL_RING_R=1.25;
+const ANVIL_STRIKE_EVERY=3.4,ANVIL_STRIKE_HEAT=20;
+const ANVIL_DASH_HEAT=10,ANVIL_DASH_CD=4;
+const ANVIL_JAM_EVERY=1.5,ANVIL_PRAY_EVERY=3;
+const ANVIL_RING_SPEED=4.2,ANVIL_RING_W=.48;
+SAVE.anvil=Object.assign({strikes:0,ringHits:0,kills:0,
+ stokes:0,quenches:0,dashes:0,jams:0,douses:0,clears:0,
+ perfect:0,bestStrikes:0},SAVE.anvil||{});
+for(const k of ['strikes','ringHits','kills','stokes',
+ 'quenches','dashes','jams','douses','clears','perfect',
+ 'bestStrikes']){
+ const v=+SAVE.anvil[k];
+ SAVE.anvil[k]=Number.isFinite(v)&&v>0?Math.floor(v):0;
+}
+let anvilRoom=null,anvil=null,anvilBanner=null;
+let anvilClearPaid=false;
+function anvilEligible(r){
+ return !!r&&ANVIL_ROOMS.includes(r.kind)&&!r.cleared;
+}
+function anvilGolden(){return combo>=8}
+function anvilResetRun(){
+ anvilRoom=null;anvil=null;anvilBanner=null;
+ anvilClearPaid=false;
+}
+function anvilRoomSetup(r){
+ anvilBanner=null;anvilClearPaid=false;
+ anvilRoom=anvilEligible(r)?r:null;
+ if(anvilRoom){
+  anvil={heat:35,strikeT:1.2,hammerT:0,rings:[],
+   kills:0,strikes:0,quenches:0,dashCd:0,jamT:0,
+   prayT:0,perfect:true,elapsed:0};
+  anvilBanner={text:'SAINT ANVIL - FEED THE FORGE',t:1.7};
+ }else anvil=null;
+}
+function anvilStoke(n){
+ if(!anvil)return 0;
+ const before=anvil.heat;
+ anvil.heat=Math.min(100,anvil.heat+n);
+ return anvil.heat-before;
+}
+function anvilStrike(source){
+ if(!anvil)return false;
+ const gold=anvilGolden();
+ anvil.heat=Math.max(0,anvil.heat-ANVIL_STRIKE_HEAT);
+ anvil.strikes++;SAVE.anvil.strikes++;
+ anvil.hammerT=.38;
+ anvil.rings.push({r:.55,hit:[],
+  maxR:gold?6.6:5.3,speed:ANVIL_RING_SPEED*(gold?1.3:1),
+  dmg:gold?3:2});
+ burst(ANVIL_X-.55,1.35,ANVIL_Z,
+  gold?0xffd166:0xff9f43,26,3.6);
+ beep(196,.16,'square');beep(1244,.07,'triangle');
+ anvilBanner={text:(source==='dash'?
+  'THE HAMMER ANSWERS':'THE HAMMER FALLS')+
+  ' - HEAT '+Math.round(anvil.heat),t:.95};
+ return true;
+}
+function anvilOnKill(e){
+ if(!anvilRoom||room!==anvilRoom||!anvil)return;
+ anvil.kills++;SAVE.anvil.kills++;
+ const gain=anvilStoke(anvilGolden()?30:16);
+ if(gain>0)SAVE.anvil.stokes++;
+ if(anvil.heat>=100)
+  anvilBanner={text:'THE BILLET IS WHITE-HOT',t:.9};
+}
+function anvilOnDash(){
+ if(!anvilRoom||room!==anvilRoom||!anvil)return;
+ if(anvil.dashCd>0)return;
+ anvil.dashCd=ANVIL_DASH_CD;SAVE.anvil.dashes++;
+ if(anvil.heat>=ANVIL_DASH_HEAT){
+  anvilStrike('dash');
+ }else{
+  anvilStoke(14);SAVE.anvil.stokes++;
+  anvilBanner={text:'DASH STOKES THE COALS',t:.9};
+ }
+}
+function anvilOnHurt(){
+ if(!anvilRoom||room!==anvilRoom||!anvil)return;
+ if(anvil.heat<=0&&!anvil.rings.length)return;
+ anvil.heat=Math.floor(anvil.heat/2);
+ anvil.rings=[];anvil.perfect=false;
+ SAVE.anvil.douses++;
+ anvilBanner={text:'THE FORGE IS DOUSED',t:.9};
+}
+function anvilOnRoomClear(){
+ if(!anvilRoom||room!==anvilRoom||!anvil||
+  anvilClearPaid)return;
+ anvilClearPaid=true;
+ const strikes=anvil.strikes,perfect=anvil.perfect;
+ const rose=2+Math.floor(strikes/2)+(perfect?2:0);
+ const time=1+Math.floor(anvil.quenches/2)+
+  (perfect?1:0);
+ const points=220+strikes*110+anvil.kills*25+
+  (perfect?260:0);
+ essence+=rose;life=Math.min(maxLife,life+time);
+ addScore(points);
+ SAVE.anvil.clears++;if(perfect)SAVE.anvil.perfect++;
+ if(strikes>SAVE.anvil.bestStrikes)
+  SAVE.anvil.bestStrikes=strikes;
+ anvilBanner={text:(perfect?'FLAWLESS FORGE':'FORGE PAID')+
+  ' +'+rose+' ROSE +'+time+'s',t:1.8};
+ burst(ANVIL_X-.6,2.6,ANVIL_Z,
+  perfect?0xffd166:0xff9f43,38,4.4);
+ save();
+}
+function anvilRingStep(ring,dt){
+ ring.r+=ring.speed*dt;
+ let hits=0;
+ for(const e of [...enemies]){
+  if(e.dead||ring.hit.includes(e))continue;
+  const dist=Math.hypot(e.x-ANVIL_X,e.z-ANVIL_Z);
+  if(Math.abs(dist-ring.r)<=ANVIL_RING_W+(e.r||.3)){
+   ring.hit.push(e);hits++;
+   const m=dist||1;
+   damageEnemy(e,ring.dmg,
+    (e.x-ANVIL_X)/m*1.1,(e.z-ANVIL_Z)/m*1.1);
+   burst(e.x,.8,e.z,0xffb35c,7,2);
+  }
+ }
+ if(hits)SAVE.anvil.ringHits+=hits;
+ return hits;
+}
+function anvilUpdate(dt){
+ if(anvilBanner&&(anvilBanner.t-=dt)<=0)
+  anvilBanner=null;
+ if(!anvilRoom||room!==anvilRoom||!anvil||
+  state!=='play')return;
+ const a=anvil;a.elapsed+=dt;
+ a.dashCd=Math.max(0,a.dashCd-dt);
+ a.hammerT=Math.max(0,a.hammerT-dt);
+ /* coals cool slowly; a white-hot billet cools faster */
+ a.heat=Math.max(0,a.heat-dt*(a.heat>75?3.4:1.7));
+ /* foes crowding the anvil jam the hammer */
+ let jammer=null;
+ for(const e of enemies){
+  if(e.dead)continue;
+  if(Math.hypot(e.x-ANVIL_X,e.z-ANVIL_Z)<1.35){
+   jammer=e;break;
+  }
+ }
+ if(jammer){
+  a.jamT+=dt;
+  if(a.jamT>=ANVIL_JAM_EVERY){
+   a.jamT=0;a.perfect=false;SAVE.anvil.jams++;
+   a.heat=Math.max(0,a.heat-15);
+   a.strikeT=Math.max(a.strikeT,1.4);
+   anvilBanner={text:'A FOE JAMS THE HAMMER',t:1};
+  }
+ }else a.jamT=Math.max(0,a.jamT-dt*1.5);
+ /* the hammer falls on its own clock while foes live */
+ if(!jammer&&enemies.some(e=>!e.dead)){
+  a.strikeT-=dt;
+  if(a.strikeT<=0){
+   if(a.heat>=ANVIL_STRIKE_HEAT){
+    a.strikeT=ANVIL_STRIKE_EVERY*
+     (anvilGolden()?.72:1);
+    anvilStrike('clock');
+   }else{
+    a.strikeT=.7;
+    anvilBanner={text:'THE BILLET IS TOO COLD',t:.8};
+   }
+  }
+ }
+ /* the quench ring: stand and stoke by prayer */
+ const inRing=Math.hypot(P.x-ANVIL_RING_X,
+  P.z-ANVIL_Z)<ANVIL_RING_R;
+ if(inRing){
+  a.prayT+=dt;
+  const every=anvilGolden()?ANVIL_PRAY_EVERY*.62:
+   ANVIL_PRAY_EVERY;
+  if(a.prayT>=every){
+   a.prayT-=every;a.quenches++;
+   SAVE.anvil.quenches++;
+   anvilStoke(26);SAVE.anvil.stokes++;
+   comboT=Math.min(comboDuration()+3,comboT+1);
+   addScore(50);
+   burst(ANVIL_RING_X,.5,ANVIL_Z,0x9be7ff,14,2.4);
+   anvilBanner={text:'QUENCH PRAYER +1s HEAT '+
+    Math.round(a.heat),t:.95};
+  }
+ }else a.prayT=Math.max(0,a.prayT-dt*.5);
+ /* shockwave rings roll out and fade at their reach */
+ for(let i=a.rings.length-1;i>=0;i--){
+  anvilRingStep(a.rings[i],dt);
+  if(a.rings[i].r>=a.rings[i].maxR)
+   a.rings.splice(i,1);
+ }
+}
+function anvilHammerLift(){
+ if(!anvil)return 0;
+ if(anvil.hammerT>0)
+  return Math.sin(anvil.hammerT/.38*Math.PI)*-.25;
+ const raise=1-Math.max(0,Math.min(1,
+  anvil.strikeT/ANVIL_STRIKE_EVERY));
+ return raise*raise;
+}
+function anvilDraw(){
+ if(room!==anvilRoom||!anvil)return;
+ const a=anvil,gold=anvilGolden();
+ const heatFrac=a.heat/100;
+ /* forge body, chimney and stone foot on the right wall */
+ box(ANVIL_X,.35,ANVIL_Z,.95,.7,1.9,0x6e5a4a,0,0,1);
+ box(ANVIL_X,1.55,ANVIL_Z,.85,1.75,1.7,0x8a6a52,0,0,1);
+ box(ANVIL_X,2.62,ANVIL_Z,.6,.45,1.1,0x77573f,0,0,1);
+ box(ANVIL_X+.12,3.55,ANVIL_Z-.45,.42,1.5,.42,
+  0x5d4a3d,0,0,1);
+ box(ANVIL_X+.12,4.38,ANVIL_Z-.45,.56,.2,.56,
+  0x4a3a30,0,0,1);
+ /* coals glow with the heat the player has fed them */
+ const coalHex=a.heat>=75?0xffd166:
+  a.heat>=40?0xff9f43:a.heat>=20?0xd96a2e:0x4a3a30;
+ for(let i=0;i<7;i++){
+  const t=i*2.39;
+  sph(ANVIL_X-.48,.92+Math.sin(t)*.06,
+   ANVIL_Z+Math.cos(t)*.48,.15,coalHex,1,.85);
+ }
+ sph(ANVIL_X-.5,1.05,ANVIL_Z,.3,coalHex,1,
+  .35+heatFrac*.55);
+ /* the anvil itself: foot, waist, face and horn */
+ box(ANVIL_X-.62,.28,ANVIL_Z,.62,.56,.62,0x3a3444,0,0,1);
+ box(ANVIL_X-.62,.72,ANVIL_Z,.4,.36,.4,0x4a4358,0,0,1);
+ box(ANVIL_X-.62,1.02,ANVIL_Z,1.05,.26,.5,0x8f96ad,0,0,1);
+ box(ANVIL_X-1.28,1.0,ANVIL_Z,.42,.16,.3,0xaab2c6,0,0,1);
+ box(ANVIL_X-.62,1.2,ANVIL_Z,.5,.1,.34,
+  gold?0xffe3a3:coalHex,0,0,1);
+ /* heat pips over the forge, readable at a glance */
+ for(let i=0;i<5;i++){
+  const lit=a.heat>=(i+1)*20;
+  box(ANVIL_X-.55,2.95,ANVIL_Z-.72+i*.36,
+   .16,.3,.16,lit?(gold?0xffd166:0xff9f43):0x3a2f47,
+   0,0,lit?1:.55);
+ }
+ /* the great hammer on its pivot arm */
+ const lift=anvilHammerLift();
+ const armY=2.15+lift*.85;
+ box(ANVIL_X-.1,2.5,ANVIL_Z,.22,1.15,.22,0x5d4a3d,0,0,1);
+ box(ANVIL_X-.62,armY+.62,ANVIL_Z,1.15,.14,.14,
+  0x9a7a52,0,lift*.35,1);
+ box(ANVIL_X-1.05,armY+.28,ANVIL_Z,.52,.62,.52,
+  0x6b7288,0,lift*.35,1);
+ box(ANVIL_X-1.05,armY-.08,ANVIL_Z,.58,.14,.58,
+  gold?0xffd166:0x8f96ad,0,lift*.35,1);
+ /* quench barrel and its prayer ring */
+ cyl(ANVIL_RING_X+.95,.42,ANVIL_Z+.95,.34,.84,
+  0x7a5c3e,0,0,1);
+ cyl(ANVIL_RING_X+.95,.86,ANVIL_Z+.95,.3,.06,
+  0x9be7ff,0,0,.9);
+ const ringHex=gold?0xffd166:0x9be7ff;
+ for(let i=0;i<12;i++){
+  const t=i/12*Math.PI*2;
+  box(ANVIL_RING_X+Math.sin(t)*ANVIL_RING_R,.07,
+   ANVIL_Z+Math.cos(t)*ANVIL_RING_R,
+   .28,.06,.28,ringHex,t,0,.55);
+ }
+ if(Math.hypot(P.x-ANVIL_RING_X,P.z-ANVIL_Z)<
+  ANVIL_RING_R)
+  sph(ANVIL_RING_X,.35,ANVIL_Z,.2,ringHex,1,.5);
+ /* rolling shockwave rings, segment by segment */
+ for(const ring of a.rings){
+  const fade=1-ring.r/ring.maxR;
+  const segs=28;
+  for(let i=0;i<segs;i++){
+   const t=i/segs*Math.PI*2;
+   const x=ANVIL_X+Math.sin(t)*ring.r;
+   const z=ANVIL_Z+Math.cos(t)*ring.r;
+   if(Math.abs(x)>4.6||Math.abs(z)>4.6)continue;
+   box(x,.16,z,.34,.3,.34,
+    gold?0xffd166:0xff9f43,t,0,.25+fade*.65);
+  }
+ }
+ /* jammers get a red tell over their heads */
+ for(const e of enemies){
+  if(e.dead)continue;
+  if(Math.hypot(e.x-ANVIL_X,e.z-ANVIL_Z)<1.35)
+   sph(e.x,1.85,e.z,.13,0xff5d5d,1,.9);
+ }
+}
+function anvilHud(){
+ if(!anvilBanner)return;
+ x.save();x.textAlign='center';
+ x.font='bold 23px system-ui';x.lineWidth=5;
+ x.strokeStyle='rgba(20,12,30,.86)';
+ x.fillStyle=anvilGolden()?'#ffe08a':'#ffd9ae';
+ x.strokeText(anvilBanner.text,W/2,984);
+ x.fillText(anvilBanner.text,W/2,984);
+ x.restore();
+}
+function anvilSelftest(ok){
+ const old={room,state,anvilRoom,anvil,
+  banner:anvilBanner,paid:anvilClearPaid,enemies,
+  Px:P.x,Pz:P.z,combo,comboT,essence,life,maxLife,score,
+  save:SAVE.anvil,V,parts};
+ try{
+  SAVE.anvil={strikes:0,ringHits:0,kills:0,stokes:0,
+   quenches:0,dashes:0,jams:0,douses:0,clears:0,
+   perfect:0,bestStrikes:0};
+  parts=[];
+  const r={kind:'fight',gx:1,gy:2,cleared:false};
+  room=r;state='play';combo=0;comboT=2;essence=0;life=5;
+  maxLife=10;score=0;enemies=[];P.x=0;P.z=0;
+  anvilRoomSetup(r);
+  ok('anvil-created',!!anvil&&anvilRoom===r&&
+   anvil.heat===35);
+  ok('anvil-banner',
+   anvilBanner.text.includes('SAINT ANVIL'));
+  const shop={kind:'shop',cleared:false};
+  anvilRoomSetup(shop);
+  ok('anvil-shop-excluded',!anvil&&anvilRoom===null);
+  anvilRoomSetup({kind:'fight',cleared:true});
+  ok('anvil-cleared-excluded',!anvil);
+  room=r;anvilRoomSetup(r);
+  anvilOnKill(null);
+  ok('anvil-kill-stokes',anvil.kills===1&&
+   anvil.heat===51&&SAVE.anvil.stokes===1);
+  combo=8;anvilOnKill(null);
+  ok('anvil-golden-stokes-double',
+   anvil.heat===81&&anvilGolden());
+  combo=0;
+  ok('anvil-stoke-capped',anvilStoke(999)===19&&
+   anvil.heat===100);
+  /* a strike spends heat and rolls a ring */
+  anvilStrike('clock');
+  ok('anvil-strike-spends-heat',anvil.heat===80&&
+   anvil.strikes===1&&anvil.rings.length===1&&
+   SAVE.anvil.strikes===1);
+  /* the ring bites a foe it crosses, once only */
+  const foe={x:ANVIL_X-1.6,z:0,r:.4,hp:40,maxhp:40,
+   vx:0,vz:0,dead:false,flash:0};
+  enemies=[foe];
+  const hp0=foe.hp;
+  anvilRingStep(anvil.rings[0],.3);
+  ok('anvil-ring-bites',foe.hp<hp0&&
+   SAVE.anvil.ringHits===1);
+  const hp1=foe.hp;
+  anvilRingStep(anvil.rings[0],.05);
+  ok('anvil-ring-hits-once',foe.hp===hp1);
+  /* dash calls the hammer down while hot */
+  anvil.dashCd=0;anvil.rings=[];
+  anvilOnDash();
+  ok('anvil-dash-strikes',anvil.strikes===2&&
+   anvil.rings.length===1&&SAVE.anvil.dashes===1);
+  anvilOnDash();
+  ok('anvil-dash-cooldown',anvil.strikes===2);
+  /* dash on a cold billet stokes instead */
+  anvil.heat=4;anvil.dashCd=0;anvil.rings=[];
+  anvilOnDash();
+  ok('anvil-dash-stokes-cold',anvil.heat===18&&
+   anvil.strikes===2);
+  /* hurt douses half the heat and breaks rings */
+  anvil.heat=60;anvil.perfect=true;
+  anvil.rings.push({r:1,hit:[],maxR:5,speed:4,dmg:2});
+  anvilOnHurt();
+  ok('anvil-hurt-douses',anvil.heat===30&&
+   anvil.rings.length===0&&!anvil.perfect&&
+   SAVE.anvil.douses===1);
+  /* a foe at the anvil jams the hammer */
+  anvilRoomSetup(r);anvil.strikeT=99;
+  foe.x=ANVIL_X-.7;foe.z=0;enemies=[foe];
+  anvilUpdate(ANVIL_JAM_EVERY+.01);
+  ok('anvil-jammer-works',SAVE.anvil.jams===1&&
+   !anvil.perfect&&anvil.heat<35);
+  foe.x=0;foe.z=3;anvilUpdate(.2);
+  ok('anvil-no-jammer-no-jam',SAVE.anvil.jams===1);
+  /* prayer in the quench ring stokes and banks time */
+  enemies=[];P.x=ANVIL_RING_X;P.z=ANVIL_Z;comboT=2;
+  anvil.prayT=0;const heat0=anvil.heat;
+  anvilUpdate(ANVIL_PRAY_EVERY+.01);
+  ok('anvil-prayer-stokes',anvil.heat>heat0&&
+   anvil.quenches===1&&comboT>2);
+  P.x=0;anvilUpdate(.2);
+  ok('anvil-prayer-needs-ring',anvil.quenches===1);
+  /* the clock strikes while hot, waits while cold */
+  anvilRoomSetup(r);enemies=[foe];foe.x=0;foe.z=3;
+  anvil.heat=60;anvil.strikeT=.01;P.x=0;P.z=0;
+  anvilUpdate(.05);
+  ok('anvil-clock-strikes',anvil.strikes===1&&
+   anvil.rings.length===1);
+  anvil.heat=5;anvil.strikeT=.01;anvil.rings=[];
+  anvilUpdate(.05);
+  ok('anvil-cold-waits',anvil.strikes===1&&
+   anvilBanner.text.includes('TOO COLD'));
+  /* rings fade at their reach */
+  anvil.rings.push({r:5.2,hit:[],maxR:5.3,
+   speed:4.2,dmg:2});
+  anvilUpdate(.1);
+  ok('anvil-ring-fades',anvil.rings.length===0);
+  /* clear pays once, perfect only when flawless */
+  anvil.perfect=true;anvil.strikes=4;
+  anvilClearPaid=false;
+  const ess1=essence;
+  anvilOnRoomClear();
+  ok('anvil-clear-pays',essence>ess1&&
+   SAVE.anvil.clears===1&&SAVE.anvil.perfect===1&&
+   SAVE.anvil.bestStrikes===4);
+  const ess2=essence;anvilOnRoomClear();
+  ok('anvil-clear-once',essence===ess2);
+  V=[];anvilDraw();
+  ok('anvil-draw-geometry',V.length>200);
+  anvilHud();
+  ok('anvil-banner-only-hud',true);
+  ok('anvil-save-sanitized',
+   Object.values(SAVE.anvil).every(
+    v=>Number.isInteger(v)&&v>=0));
+  anvilResetRun();
+  ok('anvil-reset',anvil===null&&anvilRoom===null);
+ }finally{
+  room=old.room;state=old.state;
+  anvilRoom=old.anvilRoom;anvil=old.anvil;
+  anvilBanner=old.banner;
+  anvilClearPaid=old.paid;enemies=old.enemies;
+  P.x=old.Px;P.z=old.Pz;combo=old.combo;comboT=old.comboT;
+  essence=old.essence;life=old.life;maxLife=old.maxLife;
+  score=old.score;SAVE.anvil=old.save;V=old.V;
+  parts=old.parts;
+ }
+}
 /* GRAVE BLOOMS: foe deaths leave a short-lived, room-local harvest. */
 const BLOOM_ORDER=['rose','clock','thorn','shield','fever'];
 const BLOOM_DEFS={
@@ -17227,7 +17661,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
-bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);myceliumRoomSetup(r);carillonRoomSetup(r);censerRoomSetup(r);lodestoneRoomSetup(r);glacierRoomSetup(r);abacusRoomSetup(r);windmillRoomSetup(r);dovecoteRoomSetup(r);sundialRoomSetup(r);
+bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);myceliumRoomSetup(r);carillonRoomSetup(r);censerRoomSetup(r);lodestoneRoomSetup(r);glacierRoomSetup(r);abacusRoomSetup(r);windmillRoomSetup(r);dovecoteRoomSetup(r);sundialRoomSetup(r);anvilRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -17452,7 +17886,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();myceliumResetRun();carillonResetRun();censerResetRun();lodestoneResetRun();glacierResetRun();abacusResetRun();windmillResetRun();dovecoteResetRun();sundialResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();myceliumResetRun();carillonResetRun();censerResetRun();lodestoneResetRun();glacierResetRun();abacusResetRun();windmillResetRun();dovecoteResetRun();sundialResetRun();anvilResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -17493,7 +17927,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -17518,7 +17952,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
-if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();
+if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -17544,7 +17978,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);myceliumOnKill(e);carillonOnKill(e);censerOnKill(e);lodestoneOnKill(e);glacierOnKill(e);abacusOnKill(e);windmillOnKill(e);dovecoteOnKill(e);sundialOnKill(e);
+augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);myceliumOnKill(e);carillonOnKill(e);censerOnKill(e);lodestoneOnKill(e);glacierOnKill(e);abacusOnKill(e);windmillOnKill(e);dovecoteOnKill(e);sundialOnKill(e);anvilOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -17688,7 +18122,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();myceliumOnDash();carillonOnDash();censerOnDash();lodestoneOnDash();glacierOnDash();abacusOnDash();windmillOnDash();dovecoteOnDash();sundialOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();myceliumOnDash();carillonOnDash();censerOnDash();lodestoneOnDash();glacierOnDash();abacusOnDash();windmillOnDash();dovecoteOnDash();sundialOnDash();anvilOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -17716,7 +18150,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();myceliumOnHurt();carillonOnHurt();censerOnHurt();lodestoneOnHurt();glacierOnHurt();abacusOnHurt();windmillOnHurt();dovecoteOnHurt();sundialOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();myceliumOnHurt();carillonOnHurt();censerOnHurt();lodestoneOnHurt();glacierOnHurt();abacusOnHurt();windmillOnHurt();dovecoteOnHurt();sundialOnHurt();anvilOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -17729,7 +18163,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
-districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);myceliumUpdate(dt);carillonUpdate(dt);censerUpdate(dt);lodestoneUpdate(dt);glacierUpdate(dt);abacusUpdate(dt);windmillUpdate(dt);dovecoteUpdate(dt);sundialUpdate(dt);
+districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);myceliumUpdate(dt);carillonUpdate(dt);censerUpdate(dt);lodestoneUpdate(dt);glacierUpdate(dt);abacusUpdate(dt);windmillUpdate(dt);dovecoteUpdate(dt);sundialUpdate(dt);anvilUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -18665,7 +19099,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
-aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();myceliumDraw();carillonDraw();censerDraw();lodestoneDraw();glacierDraw();abacusDraw();windmillDraw();dovecoteDraw();sundialDraw();
+aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();myceliumDraw();carillonDraw();censerDraw();lodestoneDraw();glacierDraw();abacusDraw();windmillDraw();dovecoteDraw();sundialDraw();anvilDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -19172,7 +19606,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();myceliumHud();carillonHud();censerHud();lodestoneHud();glacierHud();abacusHud();windmillHud();dovecoteHud();sundialHud();}bloomHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();myceliumHud();carillonHud();censerHud();lodestoneHud();glacierHud();abacusHud();windmillHud();dovecoteHud();sundialHud();anvilHud();}bloomHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -20135,7 +20569,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   tideSelftest(ok);
   marionetteSelftest(ok);
   beaconSelftest(ok);myceliumSelftest(ok);
-carillonSelftest(ok);censerSelftest(ok);lodestoneSelftest(ok);glacierSelftest(ok);abacusSelftest(ok);windmillSelftest(ok);dovecoteSelftest(ok);sundialSelftest(ok);
+carillonSelftest(ok);censerSelftest(ok);lodestoneSelftest(ok);glacierSelftest(ok);abacusSelftest(ok);windmillSelftest(ok);dovecoteSelftest(ok);sundialSelftest(ok);anvilSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
