@@ -966,7 +966,7 @@ function weaponAttack(){
  for(const e of targets.slice(0,limit)){
   const strikes=id==='twin'&&variant===0?2:1;
   for(let strike=0;strike<strikes;strike++){
-   hits++;damageEnemy(e,dmg,fx*weaponKnockback(id,variant,rank),fz*weaponKnockback(id,variant,rank));
+   hits++;damageEnemy(e,dmg,fx*weaponKnockback(id,variant,rank),fz*weaponKnockback(id,variant,rank));aetherWeaponHit(e,id);
   }
   if(id==='twin'&&variant){e.x+=fx*.18;e.z+=fz*.18}
  }
@@ -1107,9 +1107,957 @@ function castResonance(id){
   for(const e of [...enemies])if(!e.dead){e.stun=Math.max(e.stun||0,1.35);damageEnemy(e,1,(e.x-P.x)*1.8,(e.z-P.z)*1.8)}
   burst(P.x,1.2,P.z,0xb388ff,40,6);toast={kind:'star',t:1.3,label:'GHOST ECHO'};beep(740,.2,'triangle');
  }
+ aetherResonanceSeed(id);
  return true
 }
 function resonanceUpdate(dt){for(const id in resonanceState)resonanceState[id]=Math.max(0,resonanceState[id]-dt)}
+/* ---------- AETHER: elemental status, reactions, surge, fonts ----------
+   Integrated combat layer for DIE AGAIN, SAINT. Every existing verb feeds
+   it: heavy slash burns, air slash frosts, glaive burns, twin fangs
+   venom, grave bell volts, dash chills what it passes, parry arcs volt,
+   bombs burn, arrows frost, boomerang and hookshot volt, resonance
+   powers seed their element, Mochi's third bite venoms. Applying a
+   second element to a marked foe triggers a reaction that consumes both
+   marks. Reactions and marked kills charge the Aether Surge (Y key or
+   the left-side AETHER button); while surging, every slash and weapon
+   hit imbues the chosen element. Fight rooms hold an Aether Font: stand
+   in its ring to charge and attune, or lure foes into it so the font
+   marks them for you. Mastery per element persists in the save and
+   raises potency. Status is colour AND shape coded (flame cone, frost
+   cube, volt orb, venom ring) so it reads without colour vision. */
+const AETHER_ORDER=['burn','frost','volt','venom'];
+const AETHER_DEFS={
+ burn:{name:'BURN',hex:0xff6a2a,css:'#ff6a2a',dark:'#8a2c08',pitch:196,
+  blurb:'damage over time, stacks to 3',
+  tickEvery:.8,tickDamage:.62,maxStacks:3,duration:3.6},
+ frost:{name:'FROST',hex:0x7ee7ff,css:'#7ee7ff',dark:'#14586e',pitch:1244,
+  blurb:'slows foes, 3 stacks freeze',
+  tickEvery:.9,tickDamage:.2,maxStacks:3,duration:4.2},
+ volt:{name:'VOLT',hex:0xffe14d,css:'#ffe14d',dark:'#7a5c00',pitch:1568,
+  blurb:'arcs to a nearby foe',
+  tickEvery:1.1,tickDamage:.55,maxStacks:3,duration:3.4},
+ venom:{name:'VENOM',hex:0x7dff6a,css:'#7dff6a',dark:'#1e5c14',pitch:440,
+  blurb:'stacking poison, spreads on death',
+  tickEvery:.7,tickDamage:.3,maxStacks:5,duration:5}
+};
+const AETHER_REACTIONS={
+ 'burn+frost':{name:'STEAM VEIL',hex:0xdff6ff,css:'#dff6ff',pitch:880,
+  blurb:'steam burst stuns the pack and veils you'},
+ 'burn+volt':{name:'OVERLOAD',hex:0xffb03a,css:'#ffb03a',pitch:132,
+  blurb:'the mark detonates in a wide blast'},
+ 'burn+venom':{name:'TOXIC BLAZE',hex:0xb6ff4d,css:'#b6ff4d',pitch:330,
+  blurb:'burning poison leaps to nearby foes'},
+ 'frost+volt':{name:'SHATTER',hex:0xbdf3ff,css:'#bdf3ff',pitch:1760,
+  blurb:'frozen charge cracks for heavy damage'},
+ 'frost+venom':{name:'RIME ROT',hex:0x9fffd8,css:'#9fffd8',pitch:587,
+  blurb:'rot sets in deep and chills the pack'},
+ 'venom+volt':{name:'GALVANIC BLOOM',hex:0xd8ff7a,css:'#d8ff7a',pitch:1046,
+  blurb:'lightning carries venom through the pack'}
+};
+const AETHER_FONT_SPOTS=[[-3,-3.8],[3,-3.8],[-3,3.4],[3,3.4]];
+const AETHER_BTN={x:96,y:690,r:46};
+const AETHER_SURGE_COST=50;
+const AETHER_SURGE_TIME=6;
+SAVE.aether=SAVE.aether&&typeof SAVE.aether==='object'?SAVE.aether:{};
+SAVE.aether.mastery=Object.assign(
+ {burn:0,frost:0,volt:0,venom:0},SAVE.aether.mastery||{});
+for(const el of AETHER_ORDER){
+ const v=+SAVE.aether.mastery[el];
+ SAVE.aether.mastery[el]=Number.isFinite(v)&&v>0?Math.min(400,v):0;
+}
+SAVE.aether.reactions=Math.max(0,+SAVE.aether.reactions||0);
+SAVE.aether.surges=Math.max(0,+SAVE.aether.surges||0);
+SAVE.aether.bestChain=Math.max(0,+SAVE.aether.bestChain||0);
+let aetherCurrent='burn';
+let aetherCharge=30;
+let aetherSurgeT=0;
+let aetherChain=0;
+let aetherChainT=0;
+let aetherBanner=null;
+let aetherFont=null;
+let aetherFx=[];
+let aetherReactionDepth=0;
+let aetherRunReactions=0;
+let aetherHintShown=!!SAVE.aether.seenHint;
+
+function aetherDef(el){
+ return AETHER_DEFS[el]||AETHER_DEFS.burn;
+}
+function aetherMasteryRank(el){
+ const xp=SAVE.aether.mastery[el]||0;
+ return Math.min(5,Math.floor(xp/40));
+}
+function aetherPotency(el){
+ return 1+aetherMasteryRank(el)*.08;
+}
+function aetherGainMastery(el,n){
+ const before=aetherMasteryRank(el);
+ SAVE.aether.mastery[el]=Math.min(400,
+  (SAVE.aether.mastery[el]||0)+n);
+ const after=aetherMasteryRank(el);
+ if(after>before){
+  toast={kind:'star',t:2.2,
+   label:aetherDef(el).name+' MASTERY '+after+' - marks hit harder'};
+  beep(1318,.16,'triangle');
+ }
+ save();
+ return after;
+}
+function aetherReactionKey(a,b){
+ if(a===b)return null;
+ const pair=[a,b].sort().join('+');
+ if(AETHER_REACTIONS[pair])return pair;
+ const flipped=[b,a].sort().join('+');
+ return AETHER_REACTIONS[flipped]?flipped:null;
+}
+function aetherMarks(e){
+ if(!e.aether)e.aether={};
+ return e.aether;
+}
+function aetherMark(e,el){
+ if(!e||!e.aether)return null;
+ return e.aether[el]||null;
+}
+function aetherActiveElements(e){
+ if(!e||!e.aether)return[];
+ return AETHER_ORDER.filter(el=>{
+  const m=e.aether[el];
+  return m&&m.t>0&&m.stacks>0;
+ });
+}
+function aetherHasAnyMark(e){
+ return aetherActiveElements(e).length>0;
+}
+function aetherSlow(e){
+ const m=aetherMark(e,'frost');
+ if(!m||m.t<=0)return 1;
+ const perStack=e.boss?.07:.15;
+ return clamp(1-perStack*m.stacks,.45,1);
+}
+function aetherChargeGain(n,why){
+ const before=aetherCharge;
+ aetherCharge=clamp(aetherCharge+n,0,100);
+ if(before<AETHER_SURGE_COST&&aetherCharge>=AETHER_SURGE_COST){
+  beep(1568,.14,'triangle');
+  if(!aetherHintShown){
+   aetherHintShown=true;
+   SAVE.aether.seenHint=true;
+   save();
+   toast={kind:'star',t:3,
+    label:'AETHER SURGE READY - press Y or tap the AETHER button'};
+  }else if(why){
+   toast={kind:'star',t:1.4,label:'AETHER SURGE READY'};
+  }
+ }
+ return aetherCharge;
+}
+function aetherShowBanner(text,css){
+ aetherBanner={text:text,css:css||'#ffffff',t:1.7};
+}
+function aetherRingFx(x,z,hex,maxR){
+ aetherFx.push({x:x,z:z,hex:hex,r:.3,maxR:maxR||2.4,t:.45});
+ if(aetherFx.length>14)aetherFx.shift();
+}
+function aetherApply(e,el,stacks,source){
+ if(!e||e.dead||!AETHER_DEFS[el])return false;
+ stacks=Math.max(1,stacks||1);
+ const marks=aetherMarks(e);
+ const others=aetherActiveElements(e).filter(other=>other!==el);
+ if(others.length&&aetherReactionDepth<2){
+  const other=others[0];
+  const key=aetherReactionKey(other,el);
+  if(key){
+   const otherStacks=marks[other].stacks;
+   delete marks[other];
+   delete marks[el];
+   aetherTriggerReaction(e,key,otherStacks+stacks,source);
+   return true;
+  }
+ }
+ const def=AETHER_DEFS[el];
+ const scale=e.boss?.55:e.elite?.75:1;
+ const existing=marks[el];
+ if(existing){
+  existing.stacks=Math.min(def.maxStacks,existing.stacks+stacks);
+  existing.t=Math.max(existing.t,def.duration*scale);
+ }else{
+  marks[el]={
+   stacks:Math.min(def.maxStacks,stacks),
+   t:def.duration*scale,
+   tick:def.tickEvery*.6,
+   zaps:0
+  };
+ }
+ if(el==='frost'&&marks.frost.stacks>=3&&!e.boss){
+  e.stun=Math.max(e.stun||0,.9);
+  marks.frost.stacks=1;
+  marks.frost.t=Math.max(marks.frost.t,1.6);
+  burst(e.x,1.2,e.z,def.hex,16,3);
+  beep(def.pitch,.12,'sine');
+  aetherShowBanner('FROZEN','#bdf3ff');
+ }
+ burst(e.x,1.05,e.z,def.hex,reducedFlashes?4:9,2.4);
+ aetherGainMastery(el,1);
+ return true;
+}
+function aetherNearby(e,radius,includeSelf){
+ const out=[];
+ for(const other of enemies){
+  if(other.dead)continue;
+  if(other===e&&!includeSelf)continue;
+  const d=Math.hypot(other.x-e.x,other.z-e.z);
+  if(d<=radius+(other.r||.5))out.push({e:other,d:d});
+ }
+ out.sort((a,b)=>a.d-b.d);
+ return out.map(entry=>entry.e);
+}
+function aetherReactionDamage(e,n,kx,kz){
+ if(!e||e.dead)return;
+ const capped=e.boss?Math.min(n,2.4):n;
+ damageEnemy(e,capped,kx||0,kz||0);
+}
+function aetherTriggerReaction(e,key,totalStacks,source){
+ const def=AETHER_REACTIONS[key];
+ if(!def)return false;
+ aetherReactionDepth++;
+ try{
+  const power=clamp(totalStacks,2,6);
+  const els=key.split('+');
+  aetherRunReactions++;
+  SAVE.aether.reactions++;
+  if(aetherChainT>0)aetherChain++;
+  else aetherChain=1;
+  aetherChainT=4;
+  if(aetherChain>SAVE.aether.bestChain){
+   SAVE.aether.bestChain=aetherChain;
+  }
+  for(const el of els)aetherGainMastery(el,4);
+  save();
+  combo+=2;
+  comboT=comboDuration();
+  essence+=1;
+  addScore(90+power*25+aetherChain*30);
+  aetherChargeGain(34,'reaction');
+  aetherShowBanner(def.name+(aetherChain>1?' x'+aetherChain:''),
+   def.css);
+  toast={kind:'star',t:1.8,label:def.name+' - '+def.blurb};
+  beep(def.pitch,.22,'triangle');
+  beep(def.pitch*1.5,.16,'sine');
+  burst(e.x,1.25,e.z,def.hex,reducedFlashes?10:30,4.6);
+  aetherRingFx(e.x,e.z,def.hex,2.2+power*.22);
+  shake=Math.max(shake,reducedFlashes?.08:.18);
+  if(key==='burn+frost'){
+   for(const other of aetherNearby(e,2.3,true)){
+    other.stun=Math.max(other.stun||0,other.boss?.25:.55);
+    const dx=other.x-e.x,dz=other.z-e.z;
+    const d=Math.hypot(dx,dz)||1;
+    aetherReactionDamage(other,.9+power*.22,dx/d*3.4,dz/d*3.4);
+   }
+   invuln=Math.max(invuln,.55);
+   slowT=Math.max(slowT,.3);
+  }else if(key==='burn+volt'){
+   for(const other of aetherNearby(e,2.7,true)){
+    const dx=other.x-e.x,dz=other.z-e.z;
+    const d=Math.hypot(dx,dz)||1;
+    const fall=other===e?1:.65;
+    aetherReactionDamage(other,(1.5+power*.34)*fall,
+     dx/d*5.2,dz/d*5.2);
+   }
+   shake=Math.max(shake,reducedFlashes?.12:.3);
+   hitstop=Math.max(hitstop,.05);
+  }else if(key==='burn+venom'){
+   aetherReactionDamage(e,1+power*.2,0,0);
+   for(const other of aetherNearby(e,3.1,false)){
+    aetherApply(other,'burn',2,'toxic-blaze');
+    aetherApply(other,'venom',2,'toxic-blaze');
+   }
+  }else if(key==='frost+volt'){
+   const execute=!e.boss&&e.hp<=3.4;
+   aetherReactionDamage(e,execute?e.hp+1:1.9+power*.36,0,0);
+   if(!e.dead)e.stun=Math.max(e.stun||0,e.boss?.3:1);
+   for(const other of aetherNearby(e,1.7,false)){
+    aetherReactionDamage(other,.8,0,0);
+    other.stun=Math.max(other.stun||0,.4);
+   }
+   hitstop=Math.max(hitstop,.06);
+  }else if(key==='frost+venom'){
+   aetherReactionDamage(e,1.1+power*.24,0,0);
+   if(!e.dead){
+    aetherApply(e,'venom',3,'rime-rot');
+    aetherApply(e,'frost',1,'rime-rot');
+   }
+   for(const other of aetherNearby(e,2.2,false)){
+    aetherApply(other,'frost',1,'rime-rot');
+    aetherApply(other,'venom',1,'rime-rot');
+   }
+  }else if(key==='venom+volt'){
+   const chain=aetherNearby(e,3.6,true).slice(0,4);
+   let from=e;
+   for(const other of chain){
+    burst((from.x+other.x)/2,1.3,(from.z+other.z)/2,
+     def.hex,reducedFlashes?3:8,2.6);
+    aetherReactionDamage(other,1+power*.2,0,0);
+    if(other!==e&&!other.dead)aetherApply(other,'venom',1,'bloom');
+    from=other;
+   }
+  }
+ }finally{
+  aetherReactionDepth--;
+ }
+ return true;
+}
+function aetherOnDeath(e){
+ if(!e)return;
+ const marked=aetherHasAnyMark(e);
+ const venom=aetherMark(e,'venom');
+ if(marked)aetherChargeGain(e.boss?30:e.elite?20:12,'marked-kill');
+ if(venom&&venom.stacks>0){
+  const spread=Math.min(3,1+Math.floor(venom.stacks/2));
+  for(const other of aetherNearby(e,2.6,false).slice(0,3)){
+   aetherApply(other,'venom',spread,'death-spread');
+   burst(other.x,1,other.z,AETHER_DEFS.venom.hex,8,2.4);
+  }
+  if(aetherNearby(e,2.6,false).length){
+   aetherShowBanner('VENOM SPREADS',AETHER_DEFS.venom.css);
+  }
+ }
+ e.aether={};
+}
+function aetherTickMark(e,el,mark,dt){
+ const def=AETHER_DEFS[el];
+ mark.t-=dt;
+ mark.tick-=dt;
+ if(mark.tick>0)return;
+ mark.tick=def.tickEvery;
+ const potency=aetherPotency(el);
+ if(el==='burn'){
+  const n=def.tickDamage*mark.stacks*potency;
+  burst(e.x,1.15,e.z,def.hex,reducedFlashes?2:6,2);
+  aetherChargeGain(1.2);
+  damageEnemy(e,n,0,0);
+ }else if(el==='venom'){
+  const n=def.tickDamage*mark.stacks*potency;
+  burst(e.x,.8,e.z,def.hex,reducedFlashes?2:5,1.7);
+  aetherChargeGain(1);
+  damageEnemy(e,n,0,0);
+ }else if(el==='frost'){
+  if(mark.stacks>=2){
+   damageEnemy(e,def.tickDamage*mark.stacks*potency,0,0);
+  }
+ }else if(el==='volt'){
+  mark.zaps++;
+  const targets=aetherNearby(e,3.3,false)
+   .filter(other=>!(other.mimic&&!other.awake));
+  if(targets.length){
+   const target=targets[mark.zaps%targets.length];
+   burst((e.x+target.x)/2,1.35,(e.z+target.z)/2,
+    def.hex,reducedFlashes?3:9,2.8);
+   beep(1568,.06,'square');
+   damageEnemy(target,(.55+.22*mark.stacks)*potency,0,0);
+   if(mark.zaps%3===0&&!target.boss){
+    target.stun=Math.max(target.stun||0,.28);
+   }
+  }else{
+   damageEnemy(e,def.tickDamage*mark.stacks*potency,0,0);
+  }
+  aetherChargeGain(1.4);
+ }
+}
+function aetherUpdate(dt){
+ if(aetherBanner){
+  aetherBanner.t-=dt;
+  if(aetherBanner.t<=0)aetherBanner=null;
+ }
+ for(const fx of aetherFx){
+  fx.t-=dt;
+  fx.r=lerp(fx.r,fx.maxR,1-Math.pow(.001,dt));
+ }
+ aetherFx=aetherFx.filter(fx=>fx.t>0);
+ if(state!=='play')return;
+ aetherSurgeT=Math.max(0,aetherSurgeT-dt);
+ aetherChainT-=dt;
+ if(aetherChainT<=0)aetherChain=0;
+ for(const e of[...enemies]){
+  if(e.dead||!e.aether)continue;
+  for(const el of AETHER_ORDER){
+   const mark=e.aether[el];
+   if(!mark)continue;
+   aetherTickMark(e,el,mark,dt);
+   if(e.dead)break;
+   if(mark.t<=0)delete e.aether[el];
+  }
+ }
+ aetherFontUpdate(dt);
+}
+function aetherFontForRoom(r){
+ if(!r||(r.kind!=='fight'&&r.kind!=='key'))return null;
+ const hash=Math.abs((r.gx*7+r.gy*13+level*3)|0);
+ const spot=AETHER_FONT_SPOTS[hash%AETHER_FONT_SPOTS.length];
+ const el=AETHER_ORDER[hash%AETHER_ORDER.length];
+ return{x:spot[0],z:spot[1],el:el,tick:0,attuned:false};
+}
+function aetherRoomSetup(r){
+ aetherFont=aetherFontForRoom(r);
+ aetherFx=[];
+ if(aetherFont&&state==='play'&&r&&!r.aetherHinted&&!(toast&&toast.roomBanner)){
+  r.aetherHinted=true;
+  const def=aetherDef(aetherFont.el);
+  toast={kind:'star',t:2.6,
+   label:def.name+' FONT - stand in the ring to charge Aether'};
+ }
+}
+function aetherFontUpdate(dt){
+ const font=aetherFont;
+ if(!font||!room||(room.kind!=='fight'&&room.kind!=='key'))return;
+ const def=aetherDef(font.el);
+ const playerDist=Math.hypot(P.x-font.x,P.z-font.z);
+ const playerIn=playerDist<1.25&&P.y<.8;
+ if(playerIn){
+  aetherChargeGain(15*dt,'font');
+  if(aetherCurrent!==font.el){
+   aetherCurrent=font.el;
+   aetherShowBanner('ATTUNED '+def.name,def.css);
+   beep(def.pitch,.12,'sine');
+  }
+  if(Math.floor(t*8)%4===0){
+   burst(P.x,1+P.y,P.z,def.hex,2,1.4);
+  }
+ }
+ font.tick-=dt;
+ if(font.tick>0)return;
+ font.tick=1.15;
+ for(const e of enemies){
+  if(e.dead||(e.mimic&&!e.awake))continue;
+  if(Math.hypot(e.x-font.x,e.z-font.z)<1.35){
+   aetherApply(e,font.el,1,'font');
+  }
+ }
+}
+function aetherCycle(){
+ const i=AETHER_ORDER.indexOf(aetherCurrent);
+ aetherCurrent=AETHER_ORDER[(i+1)%AETHER_ORDER.length];
+ const def=aetherDef(aetherCurrent);
+ aetherShowBanner(def.name+' AETHER',def.css);
+ toast={kind:'star',t:1.5,
+  label:def.name+' AETHER - '+def.blurb};
+ beep(def.pitch,.1,'sine');
+ burst(P.x,1.2+P.y,P.z,def.hex,reducedFlashes?4:12,2.6);
+ return aetherCurrent;
+}
+function aetherSurge(){
+ if(state!=='play'||paused)return false;
+ if(aetherSurgeT>0){
+  toast={kind:'star',t:1.2,
+   label:'SURGE ACTIVE - hits imbue '+aetherDef(aetherCurrent).name};
+  return false;
+ }
+ if(aetherCharge<AETHER_SURGE_COST){
+  toast={kind:'lock',t:1.4,
+   label:'AETHER '+Math.floor(aetherCharge)+'/'+AETHER_SURGE_COST+
+    ' - reactions and fonts charge it'};
+  beep(220,.12,'sine');
+  return false;
+ }
+ aetherCharge-=AETHER_SURGE_COST;
+ aetherSurgeT=AETHER_SURGE_TIME;
+ SAVE.aether.surges++;
+ save();
+ const def=aetherDef(aetherCurrent);
+ aetherShowBanner(def.name+' SURGE',def.css);
+ toast={kind:'star',t:2,
+  label:def.name+' SURGE - every hit imbues for '+AETHER_SURGE_TIME+'s'};
+ beep(def.pitch,.2,'triangle');
+ beep(def.pitch*2,.18,'sine');
+ burst(P.x,1.3+P.y,P.z,def.hex,reducedFlashes?8:34,4.4);
+ aetherRingFx(P.x,P.z,def.hex,2.6);
+ shake=Math.max(shake,reducedFlashes?.05:.14);
+ return true;
+}
+function aetherButton(cycleOnly){
+ if(state!=='play'||paused)return false;
+ if(cycleOnly||aetherCharge<AETHER_SURGE_COST)return aetherCycle();
+ return aetherSurge();
+}
+function aetherImbue(e,baseEl,stacks){
+ if(!e||e.dead)return false;
+ if(aetherSurgeT>0){
+  return aetherApply(e,aetherCurrent,2,'surge');
+ }
+ if(baseEl)return aetherApply(e,baseEl,stacks||1,'verb');
+ return false;
+}
+function aetherSlashHit(e,heavy,air){
+ if(!e||e.dead)return;
+ if(aetherSurgeT>0){
+  aetherApply(e,aetherCurrent,2,'surge-slash');
+ }else if(heavy){
+  aetherApply(e,'burn',1,'heavy-slash');
+ }else if(air){
+  aetherApply(e,'frost',1,'air-slash');
+ }else if(chain===1){
+  aetherApply(e,aetherCurrent,1,'opening-slash');
+ }
+}
+function aetherWeaponHit(e,weaponId){
+ if(!e||e.dead)return;
+ const base=weaponId==='glaive'?'burn':
+  weaponId==='twin'?'venom':
+  weaponId==='bell'?'volt':null;
+ aetherImbue(e,base,1);
+}
+function aetherDashThrough(){
+ let chilled=0;
+ for(const e of[...enemies]){
+  if(e.dead||(e.mimic&&!e.awake))continue;
+  if(Math.hypot(e.x-P.x,e.z-P.z)<1.75+e.r){
+   aetherImbue(e,'frost',1);
+   chilled++;
+  }
+ }
+ if(chilled)aetherChargeGain(3*chilled,'dash');
+ return chilled;
+}
+function aetherParryArc(nearest){
+ aetherChargeGain(10,'parry');
+ if(nearest&&!nearest.dead){
+  aetherApply(nearest,'volt',2,'parry');
+ }
+}
+function aetherResonanceSeed(id){
+ const map={pulse:['volt',3.4],aegis:['frost',2.4],
+  bloom:['venom',3.2],echo:['volt',99]};
+ const entry=map[id];
+ if(!entry)return;
+ for(const e of[...enemies]){
+  if(e.dead)continue;
+  if(Math.hypot(e.x-P.x,e.z-P.z)<=entry[1]){
+   aetherApply(e,entry[0],1,'resonance-'+id);
+  }
+ }
+}
+function aetherResetRun(){
+ aetherCurrent='burn';
+ aetherCharge=30;
+ aetherSurgeT=0;
+ aetherChain=0;
+ aetherChainT=0;
+ aetherBanner=null;
+ aetherFx=[];
+ aetherRunReactions=0;
+}
+function aetherDrawMark(e,el,index){
+ const def=AETHER_DEFS[el];
+ const mark=e.aether[el];
+ const a=t*2.6+index*1.7;
+ const radius=(e.r||.5)+.34;
+ const mx=e.x+Math.cos(a)*radius;
+ const mz=e.z+Math.sin(a)*radius;
+ const my=1.25+Math.sin(t*3.4+index*2.1)*.16+(e.y||0);
+ if(el==='burn'){
+  cone(mx,my,mz,.15,.42,def.hex,0,0,.95,8);
+ }else if(el==='frost'){
+  box(mx,my,mz,.26,.26,.26,def.hex,a,.6,.95);
+ }else if(el==='volt'){
+  sph(mx,my,mz,.15,def.hex,1,.95);
+  box(mx,my+.24,mz,.07,.3,.07,def.hex,0,.5,.9);
+ }else{
+  torus(mx,my,mz,.16,.05,def.hex,a,.8,.95,12,6);
+ }
+ for(let i=0;i<mark.stacks;i++){
+  const pa=-.5+i*.5;
+  box(e.x+Math.sin(pa)*.42,2.05+(e.y||0),
+   e.z+Math.cos(pa)*.42,.13,.13,.13,def.hex,pa,0,.95);
+ }
+}
+function aetherDrawFont(){
+ const font=aetherFont;
+ if(!font||state!=='play')return;
+ const def=aetherDef(font.el);
+ const pulse=.5+.5*Math.sin(t*3.2);
+ cyl(font.x,.14,font.z,.78,.28,0x2a1a3e,0,0,1);
+ cyl(font.x,.34,font.z,.58,.16,def.hex,0,0,.85);
+ torus(font.x,.1,font.z,1.22,.055,def.hex,0,0,.55+.35*pulse,26,6);
+ torus(font.x,.16,font.z,.92,.04,0xffffff,0,0,.35+.3*pulse,22,6);
+ const cy=1.15+Math.sin(t*2.2)*.16;
+ if(font.el==='burn'){
+  cone(font.x,cy,font.z,.3,.85,def.hex,t*.8,0,.96,10);
+  cone(font.x,cy-.45,font.z,.2,.5,0xffd166,t*.8,0,.9,10);
+ }else if(font.el==='frost'){
+  box(font.x,cy,font.z,.48,.72,.48,def.hex,t*.7,.55,.96);
+  box(font.x,cy,font.z,.3,.95,.3,0xffffff,t*.7+.6,.2,.85);
+ }else if(font.el==='volt'){
+  sph(font.x,cy,font.z,.34,def.hex,1.15,.96);
+  box(font.x,cy+.42,font.z,.11,.62,.11,def.hex,0,.55,.95);
+  box(font.x,cy-.42,font.z,.11,.62,.11,def.hex,0,-.55,.95);
+ }else{
+  torus(font.x,cy,font.z,.36,.11,def.hex,t*.9,.7,.96,16,7);
+  sph(font.x,cy,font.z,.18,0xd8ffb0,1,.95);
+ }
+ for(let i=0;i<6;i++){
+  const a=t*1.8+i*1.047;
+  const mx=font.x+Math.cos(a)*1.05;
+  const mz=font.z+Math.sin(a)*1.05;
+  sph(mx,.42+Math.sin(t*3+i)*.18,mz,.07,def.hex,1,.9);
+ }
+}
+function aetherDraw(){
+ if(state!=='play')return;
+ aetherDrawFont();
+ for(const fx of aetherFx){
+  const alpha=clamp(fx.t/.45,0,1)*.8;
+  torus(fx.x,.14,fx.z,fx.r,.07,fx.hex,0,0,alpha,28,6);
+  torus(fx.x,.3,fx.z,fx.r*.78,.045,0xffffff,0,0,alpha*.6,24,6);
+ }
+ for(const e of enemies){
+  if(e.dead||!e.aether)continue;
+  const els=aetherActiveElements(e);
+  els.forEach((el,i)=>aetherDrawMark(e,el,i));
+  if(els.length){
+   const def=aetherDef(els[0]);
+   torus(e.x,.09+(e.y||0),e.z,(e.r||.5)+.24,.05,
+    def.hex,0,0,.75,20,6);
+  }
+ }
+ if(aetherSurgeT>0){
+  const def=aetherDef(aetherCurrent);
+  torus(P.x,.12+P.y,P.z,.95,.07,def.hex,0,0,.85,24,6);
+  for(let i=0;i<5;i++){
+   const a=t*4.2+i*1.257;
+   const mx=P.x+Math.cos(a)*.82;
+   const mz=P.z+Math.sin(a)*.82;
+   const my=1+P.y+Math.sin(t*5+i*1.7)*.28;
+   if(aetherCurrent==='burn')cone(mx,my,mz,.11,.3,def.hex,0,0,.95,8);
+   else if(aetherCurrent==='frost')box(mx,my,mz,.18,.18,.18,def.hex,a,.5,.95);
+   else if(aetherCurrent==='volt')sph(mx,my,mz,.11,def.hex,1,.95);
+   else torus(mx,my,mz,.12,.04,def.hex,a,.8,.95,10,6);
+  }
+ }
+}
+function aetherDrawIcon(el,cx,cy,s,css){
+ x.save();
+ x.translate(cx,cy);
+ x.scale(s,s);
+ x.fillStyle=css;
+ x.strokeStyle=css;
+ if(el==='burn'){
+  x.beginPath();
+  x.moveTo(0,-22);
+  x.bezierCurveTo(14,-6,18,4,12,14);
+  x.bezierCurveTo(7,22,-7,22,-12,14);
+  x.bezierCurveTo(-18,4,-12,-8,0,-22);
+  x.fill();
+  x.fillStyle='#ffd166';
+  x.beginPath();
+  x.moveTo(0,-6);
+  x.bezierCurveTo(7,2,7,10,0,16);
+  x.bezierCurveTo(-7,10,-7,2,0,-6);
+  x.fill();
+ }else if(el==='frost'){
+  x.lineWidth=5;
+  x.lineCap='round';
+  for(let i=0;i<6;i++){
+   const a=i*Math.PI/3;
+   x.beginPath();
+   x.moveTo(0,0);
+   x.lineTo(Math.cos(a)*20,Math.sin(a)*20);
+   x.stroke();
+   x.beginPath();
+   x.moveTo(Math.cos(a)*12,Math.sin(a)*12);
+   x.lineTo(Math.cos(a+.6)*18,Math.sin(a+.6)*18);
+   x.moveTo(Math.cos(a)*12,Math.sin(a)*12);
+   x.lineTo(Math.cos(a-.6)*18,Math.sin(a-.6)*18);
+   x.stroke();
+  }
+ }else if(el==='volt'){
+  x.beginPath();
+  x.moveTo(6,-24);
+  x.lineTo(-12,4);
+  x.lineTo(-1,4);
+  x.lineTo(-7,24);
+  x.lineTo(14,-5);
+  x.lineTo(2,-5);
+  x.closePath();
+  x.fill();
+ }else{
+  x.beginPath();
+  x.moveTo(0,-22);
+  x.bezierCurveTo(13,-4,17,5,13,13);
+  x.bezierCurveTo(8,22,-8,22,-13,13);
+  x.bezierCurveTo(-17,5,-13,-4,0,-22);
+  x.fill();
+  x.fillStyle='rgba(255,255,255,.75)';
+  x.beginPath();
+  x.arc(-5,8,4,0,Math.PI*2);
+  x.arc(6,13,3,0,Math.PI*2);
+  x.fill();
+ }
+ x.restore();
+}
+function aetherHud(){
+ if(state!=='play'||paused)return;
+ const def=aetherDef(aetherCurrent);
+ const b=AETHER_BTN;
+ const ready=aetherCharge>=AETHER_SURGE_COST;
+ const surging=aetherSurgeT>0;
+ x.save();
+ x.beginPath();
+ x.arc(b.x,b.y,b.r+7,0,Math.PI*2);
+ x.fillStyle='rgba(22,10,42,.78)';
+ x.fill();
+ x.lineWidth=3;
+ x.strokeStyle=surging||ready?def.css:'rgba(255,255,255,.4)';
+ x.stroke();
+ x.beginPath();
+ x.arc(b.x,b.y,b.r+2,-Math.PI/2,
+  -Math.PI/2+Math.PI*2*clamp(aetherCharge/100,0,1));
+ x.lineWidth=6;
+ x.strokeStyle=def.css;
+ x.stroke();
+ if(ready&&!surging&&flashActive(Math.floor(t*3)%2===0)){
+  x.beginPath();
+  x.arc(b.x,b.y,b.r+13,0,Math.PI*2);
+  x.lineWidth=3;
+  x.strokeStyle=def.css;
+  x.stroke();
+ }
+ aetherDrawIcon(aetherCurrent,b.x,b.y-7,1.05,def.css);
+ x.textAlign='center';
+ x.fillStyle='#ffffff';
+ x.font='900 17px system-ui,sans-serif';
+ x.fillText(def.name,b.x,b.y+34);
+ x.font='800 14px system-ui,sans-serif';
+ x.fillStyle=surging?def.css:ready?'#ffd166':'rgba(255,255,255,.75)';
+ const label=surging?'SURGE '+aetherSurgeT.toFixed(1):
+  ready?'SURGE · Y':'AETHER '+Math.floor(aetherCharge)+'%';
+ x.fillText(label,b.x,b.y+b.r+24);
+ x.restore();
+ const counts={};
+ for(const e of enemies){
+  if(e.dead)continue;
+  for(const el of aetherActiveElements(e)){
+   counts[el]=(counts[el]||0)+1;
+  }
+ }
+ const marked=AETHER_ORDER.filter(el=>counts[el]);
+ if(marked.length){
+  x.save();
+  marked.forEach((el,i)=>{
+   const d=AETHER_DEFS[el];
+   const cy=574+i*40;
+   x.fillStyle='rgba(22,10,42,.72)';
+   x.beginPath();
+   x.roundRect(18,cy-17,132,34,10);
+   x.fill();
+   x.strokeStyle=d.css;
+   x.lineWidth=2;
+   x.stroke();
+   aetherDrawIcon(el,42,cy,.62,d.css);
+   x.textAlign='left';
+   x.fillStyle='#ffffff';
+   x.font='900 16px system-ui,sans-serif';
+   x.fillText(d.name+' x'+counts[el],64,cy+6);
+  });
+  x.restore();
+ }
+ if(aetherChain>1&&aetherChainT>0){
+  x.save();
+  x.textAlign='center';
+  x.fillStyle='#ffd166';
+  x.font='900 22px system-ui,sans-serif';
+  x.fillText('REACTION CHAIN x'+aetherChain,360,318);
+  x.restore();
+ }
+ if(aetherBanner){
+  const alpha=clamp(aetherBanner.t/.45,0,1);
+  x.save();
+  x.globalAlpha=alpha;
+  x.textAlign='center';
+  x.font='900 40px system-ui,sans-serif';
+  x.lineWidth=7;
+  x.strokeStyle='rgba(22,10,42,.9)';
+  x.strokeText(aetherBanner.text,360,282);
+  x.fillStyle=aetherBanner.css;
+  x.fillText(aetherBanner.text,360,282);
+  x.restore();
+ }
+}
+function aetherSelftest(ok){
+ const saved={
+  state:state,paused:paused,enemies:enemies,room:room,
+  essence:essence,life:life,score:score,combo:combo,
+  comboT:comboT,toast:toast,shake:shake,slowT:slowT,
+  invuln:invuln,hitstop:hitstop,kills:kills,
+  waveDirector:waveDirector,pickups:pickups,
+  px:P.x,pz:P.z,py:P.y,
+  current:aetherCurrent,charge:aetherCharge,
+  surgeT:aetherSurgeT,chain:aetherChain,chainT:aetherChainT,
+  banner:aetherBanner,font:aetherFont,fx:aetherFx,
+  runReactions:aetherRunReactions,
+  saveAether:JSON.parse(JSON.stringify(SAVE.aether))
+ };
+ const foe=(x,z,hp)=>({x:x,z:z,r:.5,hp:hp||30,maxhp:hp||30,
+  vx:0,vz:0,ph:0,cd:9,flash:0,tele:0});
+ try{
+  state='play';paused=false;
+  room={kind:'boss',gx:2,gy:0,cleared:false};
+  waveDirector=null;pickups=[];
+  aetherResetRun();
+  ok('aether-four-elements',
+   AETHER_ORDER.length===4&&
+   AETHER_ORDER.every(el=>AETHER_DEFS[el].maxStacks>=3));
+  ok('aether-reaction-table-complete',
+   Object.keys(AETHER_REACTIONS).length===6&&
+   aetherReactionKey('frost','burn')==='burn+frost'&&
+   aetherReactionKey('volt','venom')==='venom+volt'&&
+   aetherReactionKey('burn','burn')===null);
+  const a=foe(0,-2,40),b=foe(1.2,-2,40);
+  enemies=[a,b];
+  aetherApply(a,'burn',2,'test');
+  ok('aether-burn-stacks',
+   aetherMark(a,'burn').stacks===2&&aetherHasAnyMark(a));
+  aetherApply(a,'burn',5,'test');
+  ok('aether-stack-cap',aetherMark(a,'burn').stacks===3);
+  const chargeBefore=aetherCharge;
+  aetherApply(a,'frost',1,'test');
+  ok('aether-steam-reaction',
+   !aetherMark(a,'burn')&&!aetherMark(a,'frost')&&
+   aetherBanner&&aetherBanner.text.includes('STEAM VEIL'));
+  ok('aether-reaction-charges-surge',
+   aetherCharge>chargeBefore&&aetherChain===1);
+  ok('aether-steam-stuns-pack',b.stun>0||a.stun>0);
+  const c=foe(-2,-2,40),d=foe(-.8,-2,40);
+  enemies=[c,d];
+  aetherApply(c,'burn',1,'test');
+  const dHp=d.hp;
+  aetherApply(c,'volt',1,'test');
+  ok('aether-overload-aoe',d.hp<dHp&&
+   aetherBanner.text.includes('OVERLOAD'));
+  const f=foe(2,1,40);
+  enemies=[f];
+  aetherApply(f,'frost',2,'test');
+  ok('aether-frost-slow',aetherSlow(f)<.75&&aetherSlow(f)>=.45);
+  const fHp=f.hp;
+  aetherApply(f,'volt',1,'test');
+  ok('aether-shatter',f.hp<fHp-2&&f.stun>0);
+  const g=foe(0,2,40);
+  enemies=[g];
+  aetherApply(g,'frost',3,'test');
+  ok('aether-freeze-at-three',g.stun>=.9&&
+   aetherMark(g,'frost').stacks===1);
+  const h=foe(-2,2,40);
+  enemies=[h];
+  aetherApply(h,'burn',2,'test');
+  const hHp=h.hp;
+  aetherUpdate(1);
+  ok('aether-burn-tick-damage',h.hp<hHp);
+  const v=foe(2,-3,40),w=foe(3,-3,40);
+  enemies=[v,w];
+  aetherApply(v,'venom',4,'test');
+  v.dead=true;
+  aetherOnDeath(v);
+  ok('aether-venom-death-spread',
+   !!aetherMark(w,'venom')&&aetherMark(w,'venom').stacks>=2);
+  const z1=foe(-3,-3,40),z2=foe(-1.6,-3,40);
+  enemies=[z1,z2];
+  aetherApply(z1,'volt',2,'test');
+  const z2Hp=z2.hp;
+  aetherUpdate(1.2);
+  ok('aether-volt-arcs',z2.hp<z2Hp);
+  aetherCharge=80;aetherSurgeT=0;aetherCurrent='venom';
+  ok('aether-surge-spends-charge',
+   aetherSurge()&&aetherCharge===30&&aetherSurgeT>0);
+  const s=foe(0,0,40);
+  enemies=[s];
+  aetherSlashHit(s,false,false);
+  ok('aether-surge-imbues-slash',
+   !!aetherMark(s,'venom')&&aetherMark(s,'venom').stacks===2);
+  aetherSurgeT=0;
+  const heavy=foe(1,0,40),air=foe(-1,0,40);
+  enemies=[heavy,air];
+  aetherSlashHit(heavy,true,false);
+  aetherSlashHit(air,false,true);
+  ok('aether-verb-elements',
+   !!aetherMark(heavy,'burn')&&!!aetherMark(air,'frost'));
+  const glaive=foe(0,1,40),twin=foe(1,1,40),bell=foe(-1,1,40);
+  enemies=[glaive,twin,bell];
+  aetherWeaponHit(glaive,'glaive');
+  aetherWeaponHit(twin,'twin');
+  aetherWeaponHit(bell,'bell');
+  ok('aether-weapon-elements',
+   !!aetherMark(glaive,'burn')&&!!aetherMark(twin,'venom')&&
+   !!aetherMark(bell,'volt'));
+  aetherCurrent='burn';
+  ok('aether-cycle-order',
+   aetherCycle()==='frost'&&aetherCycle()==='volt');
+  const fightRoom={kind:'fight',gx:1,gy:2,cleared:false};
+  const font=aetherFontForRoom(fightRoom);
+  ok('aether-font-deterministic',
+   !!font&&AETHER_ORDER.includes(font.el)&&
+   aetherFontForRoom(fightRoom).x===font.x&&
+   aetherFontForRoom({kind:'shop',gx:1,gy:2})===null);
+  room=fightRoom;
+  aetherRoomSetup(fightRoom);
+  P.x=aetherFont.x;P.z=aetherFont.z;P.y=0;
+  aetherCharge=10;
+  enemies=[];
+  aetherUpdate(.5);
+  ok('aether-font-charges-and-attunes',
+   aetherCharge>10&&aetherCurrent===aetherFont.el);
+  const fontFoe=foe(aetherFont.x,aetherFont.z,40);
+  enemies=[fontFoe];
+  aetherFont.tick=0;
+  aetherFontUpdate(.01);
+  ok('aether-font-marks-foes',
+   !!aetherMark(fontFoe,aetherFont.el));
+  room={kind:'boss',gx:2,gy:0,cleared:false};
+  aetherFont=null;
+  const labels=[];
+  const oldFill=x.fillText;
+  try{
+   x.fillText=function(text){labels.push(String(text))};
+   aetherHud();
+  }finally{
+   x.fillText=oldFill;
+  }
+  ok('aether-hud-readout',
+   labels.some(label=>label.includes('AETHER'))&&
+   labels.some(label=>AETHER_ORDER.some(
+    el=>label.includes(AETHER_DEFS[el].name))));
+  const drawn=foe(0,-1,40);
+  enemies=[drawn];
+  aetherApply(drawn,'burn',1,'test');
+  aetherSurgeT=3;
+  const oldV=V;
+  V=[];
+  try{
+   aetherDraw();
+   ok('aether-draw-builds-geometry',V.length>200);
+  }finally{
+   V=oldV;
+  }
+  ok('aether-save-shape',
+   SAVE.aether.mastery&&SAVE.aether.reactions>=0&&
+   SAVE.aether.bestChain>=1);
+  ok('aether-mastery-rank',
+   aetherMasteryRank('burn')>=0&&aetherPotency('burn')>=1);
+ }finally{
+  state=saved.state;paused=saved.paused;
+  enemies=saved.enemies;room=saved.room;
+  essence=saved.essence;life=saved.life;score=saved.score;
+  combo=saved.combo;comboT=saved.comboT;toast=saved.toast;
+  shake=saved.shake;slowT=saved.slowT;invuln=saved.invuln;
+  hitstop=saved.hitstop;kills=saved.kills;
+  waveDirector=saved.waveDirector;pickups=saved.pickups;
+  P.x=saved.px;P.z=saved.pz;P.y=saved.py;
+  aetherCurrent=saved.current;aetherCharge=saved.charge;
+  aetherSurgeT=saved.surgeT;aetherChain=saved.chain;
+  aetherChainT=saved.chainT;aetherBanner=saved.banner;
+  aetherFont=saved.font;aetherFx=saved.fx;
+  aetherRunReactions=saved.runReactions;
+  SAVE.aether=saved.saveAether;
+  save();
+ }
+}
 /* ONE clean cluster: core 2x2 bottom-right, sword only accent.
    Tools appear only once unlocked, one small rail above the core.
    Locked tools are not drawn at all - no grey clutter. */
@@ -1816,7 +2764,7 @@ function bossExpansionSelftest(ok){
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
- setupProps(r);projs=[];placedBombs=[];hook=null;
+ setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
  pickups=r.savedPickups?r.savedPickups.slice():[];
  if(r.props.gate&&!r.props.chestTaken&&!pickups.some(pk=>pk.kind==='chest'))
@@ -2038,7 +2986,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -2130,7 +3078,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-  augKillReward();
+  augKillReward();aetherOnDeath(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -2202,7 +3150,7 @@ function explodeBomb(b){shake=Math.max(shake,.45);
  burst(b.x,.8,b.z,0xff8833,46,6.5);burst(b.x,.8,b.z,0xffd166,24,4);
  beep(90,.4,'sawtooth');addScore(60);
  for(const e of[...enemies]){const d=Math.hypot(e.x-b.x,e.z-b.z);
-  if(d<2.35+e.r)damageEnemy(e,3,(e.x-b.x)*3.4,(e.z-b.z)*3.4)}
+  if(d<2.35+e.r){damageEnemy(e,3,(e.x-b.x)*3.4,(e.z-b.z)*3.4);aetherImbue(e,'burn',2)}}
  for(const p of room.props.pots)if(Math.hypot(p.x-b.x,p.z-b.z)<2.2)breakPot(p);
  for(const c of room.props.cracks)if(!c.broken&&Math.hypot(c.x-b.x,c.z-b.z)<2.7){
   c.broken=true;shake=Math.max(shake,.55);
@@ -2257,7 +3205,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
   if(d<range+e.r&&(heavy||(dx*fx+dz*fz)/(d||1)>0.15)){hitAny=true;
    if(air&&!e.boss&&!e.elite){e.y=Math.max(e.y||0,.7);e.vy=5.6;juggles++;
     combo++;comboT=comboDuration();addScore(55)}
-   damageEnemy(e,dmg,fx*(heavy?10:5),fz*(heavy?10:5))}}
+   damageEnemy(e,dmg,fx*(heavy?10:5),fz*(heavy?10:5));aetherSlashHit(e,heavy,air)}}
  if(hitAny)weaponMasteryAdd('sword',1);
  if(kills>killsBeforeWeapon)weaponMasteryAdd('sword',3*(kills-killsBeforeWeapon));
  if(heavy&&hitAny&&augRank('echo')){
@@ -2279,7 +3227,7 @@ function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.ma
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;beep(420,.1,'sine');
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;beep(420,.1,'sine');aetherDashThrough();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
@@ -2292,7 +3240,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
     beep(1760,.16,'triangle');
     let ne=null,nd2=3.4;for(const e of enemies){const dd=Math.hypot(e.x-P.x,e.z-P.z);
      if(dd<nd2){nd2=dd;ne=e}}
-    if(ne&&!ne.boss)ne.stun=Math.max(ne.stun||0,1.6+augRank('riposte')*.2);
+    if(ne&&!ne.boss)ne.stun=Math.max(ne.stun||0,1.6+augRank('riposte')*.2);aetherParryArc(ne);
     return}
    invuln=.45;
    P.vx-=dx/d*4;P.vz-=dz/d*4;burst(P.x+Math.sin(P.face)*.6,1.1,
@@ -2315,7 +3263,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt;if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -2396,7 +3344,7 @@ function update(dt){t+=dt;
    if(near){fam.cd=Math.max(.7,(2.2-up.mochi*.18)/(relics.includes('fang')?2:1));fam.bites++;fam.x=near.x+.55;fam.z=near.z+.55;
     fam.face=Math.atan2(near.x-fam.x,near.z-fam.z);
     burst(near.x,1,near.z,0xffffff,12,3);beep(880,.09,'square');
-    damageEnemy(near,1+Math.floor(up.mochi/3),(near.x-P.x)*1.6,(near.z-P.z)*1.6)}}}
+    damageEnemy(near,1+Math.floor(up.mochi/3),(near.x-P.x)*1.6,(near.z-P.z)*1.6);if(fam.bites%3===0)aetherImbue(near,'venom',1)}}}
  /* ghost of last life fights beside you */
  ghostDmgT-=dt;
  if(ghost.length&&ghostDmgT<=0){const g=ghost[Math.floor((t*11)%ghost.length)];
@@ -2411,7 +3359,7 @@ function update(dt){t+=dt;
      beep(1200,.15,'triangle')}
     else{if(hook.kind==='enemy'&&hook.tgt&&!hook.tgt.dead){
       hook.tgt.stun=Math.max(hook.tgt.stun||0,2);
-      damageEnemy(hook.tgt,1,(P.x-hook.tgt.x)*1.6,(P.z-hook.tgt.z)*1.6)}
+      damageEnemy(hook.tgt,1,(P.x-hook.tgt.x)*1.6,(P.z-hook.tgt.z)*1.6);aetherImbue(hook.tgt,'volt',1)}
      hook.phase='back'}}
    else{hook.x+=dx/d*19*dt;hook.z+=dz/d*19*dt}}
   else if(hook.phase==='pull'){const dx=hook.tx-P.x,dz=hook.tz-P.z,d=Math.hypot(dx,dz);
@@ -2440,9 +3388,9 @@ function update(dt){t+=dt;
    else{pr.vx*=-.7;pr.vz*=-.7;pr.x=clamp(pr.x,-RX+.3,RX-.3);
     pr.z=clamp(pr.z,-RZ+.3,RZ-.3)}}
   for(const e of[...enemies])if(Math.hypot(e.x-pr.x,e.z-pr.z)<e.r+.34){
-   if(pr.kind==='arrow'){damageEnemy(e,2,pr.vx*.35,pr.vz*.35);pr.life=0}
+   if(pr.kind==='arrow'){damageEnemy(e,2,pr.vx*.35,pr.vz*.35);aetherImbue(e,'frost',1);pr.life=0}
    else if(!e.boomHit||t-e.boomHit>1){e.boomHit=t;
-    e.stun=Math.max(e.stun||0,1.8);damageEnemy(e,1,pr.vx*.3,pr.vz*.3)}}
+    e.stun=Math.max(e.stun||0,1.8);damageEnemy(e,1,pr.vx*.3,pr.vz*.3);aetherImbue(e,'volt',1)}}
   for(const p of room.props.pots)if(!p.broken&&Math.hypot(p.x-pr.x,p.z-pr.z)<.55){
    breakPot(p);if(pr.kind==='arrow')pr.life=0}
   for(const eye of room.props.eyes)if(!eye.hit&&
@@ -2514,7 +3462,7 @@ function update(dt){t+=dt;
    if(sd>0&&sd<e.r+o.r+.15){e.x+=sx/sd*dt*1.6;e.z+=sz/sd*dt*1.6}}
   for(const ob of room.props.obstacles){const ox=e.x-ob.x,oz=e.z-ob.z,od=Math.hypot(ox,oz);
    if(od>0&&od<ob.r+e.r){e.x=ob.x+ox/od*(ob.r+e.r);e.z=ob.z+oz/od*(ob.r+e.r)}}
-  const spd=(e.wisp?1.45:e.brute?.62:1)*biome.es*(fxT.greed>0?1.3:1)*eliteSpeed(e)*(fxT.hourglass>0?.5:1);
+  const spd=(e.wisp?1.45:e.brute?.62:1)*biome.es*(fxT.greed>0?1.3:1)*eliteSpeed(e)*(fxT.hourglass>0?.5:1)*aetherSlow(e);
   e.x=clamp(e.x+e.vx*spd*dt,-RX+.6,RX-.6);e.z=clamp(e.z+e.vz*spd*dt,-RZ+.6,RZ-.6);
   const pd=Math.hypot(P.x-e.x,P.z-e.z);if(pd<e.r+.45){P.x=clamp(P.x+(P.x-e.x)/(pd||1)*dt*3.2,-RX+.4,RX-.4);P.z=clamp(P.z+(P.z-e.z)/(pd||1)*dt*3.2,-RZ+.4,RZ-.4)}
   if(pd<e.r+.42&&!(e.y>.3))hurt(1,e.x,e.z,e.boss?'BOSS':'FOE')}
@@ -3251,6 +4199,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
+ aetherDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -3753,7 +4702,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();}
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();waveHud();}
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -4073,6 +5022,7 @@ function press(p){
    life=maxLife;P.hp=P.maxhp;respawn();beep(880,.18,'triangle');return}return}
  if(window.__shopBuy&&Math.abs(p.x-252)<220&&Math.abs(p.y-HUD.labelY)<52){
   buyShop(window.__shopBuy);return}
+ if(state==='play'&&!paused&&Math.hypot(p.x-AETHER_BTN.x,p.y-AETHER_BTN.y)<AETHER_BTN.r+14){aetherButton(false);return}
  for(const b of visibleBtns())if(Math.hypot(p.x-b.x,p.y-b.y)<b.r+(bigTouchButtons?0:14)){
   if(b.id==='slash')slash();else if(b.id==='dash')dash();
   else if(b.id.startsWith('power-'))castResonance(b.id.slice(6));
@@ -4103,7 +5053,7 @@ addEventListener('keydown',e=>{unlockAudio();const k=e.key.toLowerCase();keysDow
  if(settingsOpen){if(k==='escape')closeSettings();return}
  if((k==='f'||k==='shift')&&state==='play')parryT=.24;
  if(k==='m')toggleMute();if((k==='p'||k==='escape')&&state==='play')paused=!paused;if(paused)return;if(k==='j')slash();if(k==='x')cycleWeapon(e.shiftKey?-1:1);if(k==='v')swapWeaponVariant();if(k==='k')dash();if(k==='l'||k===' ')jump();
- if(k==='5')castResonance('pulse');if(k==='6')castResonance('aegis');if(k==='7')castResonance('bloom');if(k==='8')castResonance('echo');
+ if(k==='y')aetherButton(e.shiftKey);if(k==='5')castResonance('pulse');if(k==='6')castResonance('aegis');if(k==='7')castResonance('bloom');if(k==='8')castResonance('echo');
  if(k==='q'||k==='1')hookshot();if(k==='e'||k==='2')placeBomb();
  if(k==='r'||k==='3')throwBoom();if(k==='t'||k==='4')shootBow();
  if(state==='title'&&k==='h'){state='how';return}
@@ -4677,6 +5627,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   districtSelftest(ok);
   weaponSelftest(ok);
   waveSelftest(ok);
+  aetherSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
@@ -4831,7 +5782,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     ok('aug-fervor-siphon-stack',life>2&&P.hp===2);
    }finally{SAVE.perm=saved;up=oldUp;life=oldLife;P.hp=oldHp;maxLife=oldMax;permPage=0;permOwned=false;save()}}
   {const e0=essence;applyReward('essence',true);ok('gift-jackpot-exact',essence===e0+11+(up.luck||0)&&toast.label.includes('ROSE JACKPOT'))}
-  {life=5;maxLife=10;applyReward('freeze',false);const l0=life;step(30);ok('gift-freeze-clock',fxT.freeze>0&&life===l0)}
+  {enemies=[];pickups=[];life=5;maxLife=10;applyReward('freeze',false);const l0=life;step(30);ok('gift-freeze-clock',fxT.freeze>0&&life===l0)}
   {fxT.freeze=0;life=.05;bellArmed=true;step(10);ok('gift-last-bell',life>3&&!bellArmed)}
   {const sk0=smallKeys;applyReward('keyring',false);ok('gift-keyring',smallKeys===sk0+2)}
   {const oldFx=fxT.hourglass,oldE=enemies,oldRoom=room,oldProps=room.props,oldBiome=biome;applyReward('hourglass',false);ok('gift-hourglass-timer',fxT.hourglass===5);const foe={x:0,z:0,hp:10,vx:0,vz:0,ph:0,r:.3};enemies=[foe];room={props:{obstacles:[]}};const sim=(active)=>{const dt=.1*(active?.5:1);foe.vx=lerp(foe.vx,1.5,Math.min(1,dt*3));foe.x+=foe.vx*dt};sim(false);const normal=foe.x;foe.x=0;foe.vx=0;sim(true);ok('gift-hourglass-slows',foe.x<normal*.3);fxT.hourglass=oldFx;enemies=oldE;room=oldRoom;room.props=oldProps;biome=oldBiome}
