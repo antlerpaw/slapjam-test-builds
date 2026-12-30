@@ -1889,6 +1889,267 @@ function drawGears(){
  }
 }
 
+/* WINDMILL SAILS (debil): the decorative mill in windmill and
+   bamboo fight rooms is now a working machine. Slash the crank at
+   its base to spin the four sails faster -- the side you slash from
+   sets the turning direction, and slashing against a fast spin
+   brakes and reverses it. Catch a sail as it sweeps low (gold
+   marker under the tip) for a bigger pump and a breath of life.
+   Every full revolution at speed drops a hay bale from the chute:
+   it rolls south, bounces off the walls, and crushes guardians in
+   its path, losing straw with every hit until it bursts. Slash a
+   bale to kick it at the nearest guardian, dash into one to
+   redirect it along your facing, and dash past the tower while the
+   sails are fast to steal the gust. Tower, sails, chute chevrons
+   and bale straw are the whole interface, zero HUD. */
+let mills=[],millBales=[];
+const MILL_IDLE=.55,MILL_MAX=3.4,MILL_BALE_R=.52;
+function millLowSail(m){
+ for(let k=0;k<4;k++)
+  if(Math.sin(m.ang+k*Math.PI/2)<-.78)return true;
+ return false;
+}
+function millNearestFoe(x,z){
+ let best=null,bd=1e9;
+ for(const e of enemies){
+  if(e.dead||e.boss||e.wisp)continue;
+  const d=Math.hypot(e.x-x,e.z-z);
+  if(d<bd){bd=d;best=e}
+ }
+ return best;
+}
+function millSpawnBale(m){
+ if(millBales.length>=3)return false;
+ const foe=millNearestFoe(m.x,m.z);
+ const drift=foe?clamp((foe.x-m.x)*.35,-1.2,1.2):m.dir*.6;
+ const speed=2.6+m.spin*.85;
+ millBales.push({x:m.x+drift*.25,z:m.z+1.05,vx:drift,vz:speed,
+  r:MILL_BALE_R,hp:3,roll:0,cd:0,ph:rnd()*6,life:9});
+ burst(m.x,.7,m.z+1,0xe8d9a0,18,2.6);
+ beep(300+m.spin*90,.16,'triangle');
+ addScore(15);
+ return true;
+}
+function millKickBale(b,tx,tz,power){
+ const dx=tx-b.x,dz=tz-b.z,d=Math.hypot(dx,dz)||1;
+ const speed=Math.max(Math.hypot(b.vx,b.vz),power);
+ b.vx=dx/d*speed;b.vz=dz/d*speed;b.cd=.3;
+ burst(b.x,.6,b.z,0xffd166,14,2.8);
+ beep(520,.12,'sine');
+ return true;
+}
+function millSlash(){
+ let hit=false;
+ /* slash a bale to kick it at the nearest guardian */
+ for(const b of millBales){
+  if(Math.hypot(P.x-b.x,P.z-b.z)>1.7)continue;
+  const foe=millNearestFoe(b.x,b.z);
+  const tx=foe?foe.x:b.x+Math.sin(P.face)*4;
+  const tz=foe?foe.z:b.z+Math.cos(P.face)*4;
+  millKickBale(b,tx,tz,5.2);
+  addScore(20);hit=true;
+ }
+ /* slash the crank: side sets direction, low sail = catch */
+ for(const m of mills){
+  if(Math.hypot(P.x-m.x,P.z-m.z)>2.05||m.cd>0)continue;
+  m.cd=.28;
+  const side=P.x<m.x?1:-1;
+  if(side!==m.dir&&m.spin>1.7){
+   m.spin*=.35;m.dir=side;addScore(25);
+   beep(320,.14,'triangle');
+   burst(m.x,.9,m.z+.6,0xffffff,16,2.6);
+  }else{
+   m.dir=side;
+   const caught=millLowSail(m);
+   m.spin=clamp(m.spin+(caught?.95:.55),MILL_IDLE,MILL_MAX);
+   if(caught){
+    addScore(35);
+    life=Math.min(maxLife,life+.12);
+    burst(m.x,.8,m.z+.9,0xffd166,20,3.2);
+   }
+   if(m.spin>=MILL_MAX-.01&&combo>=8)addScore(40);
+   beep(440+m.spin*140,.13,'sine');
+   burst(m.x,1.2,m.z+.6,0xe8d9a0,12,2.4);
+  }
+  hit=true;
+ }
+ return hit;
+}
+function millDashPass(){
+ let hit=false;
+ /* dash into a bale to redirect it along your facing */
+ for(const b of millBales){
+  if(b.cd>0||P.y>1.2)continue;
+  if(Math.hypot(P.x-b.x,P.z-b.z)>1.35)continue;
+  b.vx=Math.sin(P.face)*5.6;
+  b.vz=Math.cos(P.face)*5.6;
+  b.cd=.9;
+  life=Math.min(maxLife,life+.14);
+  addScore(24);
+  burst(b.x,.6,b.z,0xffe14d,16,3);
+  beep(880,.12,'sine');
+  hit=true;
+ }
+ /* dash past a fast tower to steal the gust */
+ for(const m of mills){
+  if(m.dashCd>0||m.spin<=1.8)continue;
+  if(Math.hypot(P.x-m.x,P.z-m.z)>2.3)continue;
+  m.dashCd=1.4;
+  P.vx+=m.dir*2.6;P.vz+=2.2;
+  life=Math.min(maxLife,life+.1);
+  addScore(18);
+  burst(P.x,.8,P.z,0xffffff,16,3);
+  beep(1040,.11,'sine');
+  hit=true;
+ }
+ return hit;
+}
+function millUpdate(dt){
+ for(const e of enemies)if(e.millCd>0)e.millCd-=dt;
+ for(const m of mills){
+  m.cd=Math.max(0,m.cd-dt);
+  m.dashCd=Math.max(0,m.dashCd-dt);
+  m.ang+=m.dir*m.spin*dt;
+  m.rev+=m.spin*dt;
+  /* friction settles the sails back to a lazy turn */
+  m.spin+=(MILL_IDLE-m.spin)*Math.min(1,dt*.14);
+  if(m.rev>=6.283){
+   m.rev-=6.283;
+   if(m.spin>1.25)millSpawnBale(m);
+  }
+  if(m.spin>2.2&&rnd()<dt*8)
+   burst(m.x+(rnd()-.5)*2.6,2.4+(rnd()-.5)*2,m.z+.6,
+    0xffffff,1,1.1);
+ }
+ for(let i=millBales.length-1;i>=0;i--){
+  const b=millBales[i];
+  b.cd=Math.max(0,b.cd-dt);
+  b.life-=dt;
+  b.x+=b.vx*dt;b.z+=b.vz*dt;
+  b.roll+=Math.hypot(b.vx,b.vz)*dt/Math.max(b.r,.1);
+  const fr=Math.max(0,1-dt*.35);
+  b.vx*=fr;b.vz*=fr;
+  /* bales bounce off the arena walls, shedding speed */
+  if(b.x<-3.9){b.x=-3.9;b.vx=Math.abs(b.vx)*.82;
+   burst(b.x,.5,b.z,0xe8d9a0,8,2)}
+  if(b.x>3.9){b.x=3.9;b.vx=-Math.abs(b.vx)*.82;
+   burst(b.x,.5,b.z,0xe8d9a0,8,2)}
+  if(b.z<-5){b.z=-5;b.vz=Math.abs(b.vz)*.82;
+   burst(b.x,.5,b.z,0xe8d9a0,8,2)}
+  if(b.z>5){b.z=5;b.vz=-Math.abs(b.vz)*.82;
+   burst(b.x,.5,b.z,0xe8d9a0,8,2)}
+  const speed=Math.hypot(b.vx,b.vz);
+  /* a rolling bale shoves the saint aside, never wounds */
+  if(P.y<.8&&speed>1&&
+   Math.hypot(P.x-b.x,P.z-b.z)<b.r+.45){
+   P.vx+=b.vx*.55;P.vz+=b.vz*.55;
+   b.vx*=.82;b.vz*=.82;
+   burst(P.x,.6,P.z,0xe8d9a0,10,2.4);
+  }
+  /* guardians in the roll path get crushed and stunned */
+  if(speed>1.15)for(const e of[...enemies]){
+   if(e.dead||e.boss||e.wisp||(e.millCd||0)>0)continue;
+   if(Math.hypot(e.x-b.x,e.z-b.z)>b.r+e.r)continue;
+   e.millCd=1.2;
+   e.stun=Math.max(e.stun||0,.65);
+   damageEnemy(e,speed>4?2:1,b.vx*1.15,b.vz*1.15);
+   addScore(16);
+   b.hp--;b.vx*=.72;b.vz*=.72;
+   burst(e.x,.8,e.z,0xe8d9a0,14,3);
+   beep(240,.14,'triangle');
+   if(b.hp<=0)break;
+  }
+  if(b.hp<=0||b.life<=0||Math.hypot(b.vx,b.vz)<.35){
+   burst(b.x,.6,b.z,0xe8d9a0,22,3.2);
+   burst(b.x,.6,b.z,0xffd166,10,2.4);
+   addScore(12);
+   millBales.splice(i,1);
+  }
+ }
+}
+function drawMills(){
+ for(const m of mills){
+  const fast=m.spin>1.8;
+  /* stone footing and the bale chute chevrons running south */
+  cyl(m.x,.06,m.z,1.08,.12,0x5b4a72,0,0,.96);
+  cyl(m.x,.12,m.z,.86,.1,0x6e5a8a,0,0,.94);
+  for(let i=0;i<5;i++){
+   const cz=m.z+1.45+i*.85;
+   const cc=fast?0xffd166:0x8a76a8;
+   box(m.x-.24,.05,cz,.55,.05,.16,cc,.6,0,.55);
+   box(m.x+.24,.05,cz,.55,.05,.16,cc,-.6,0,.55);
+  }
+  /* tapered tower, rose roof, door and lit window */
+  cyl(m.x,.78,m.z,.64,1.56,0xe8d9c9,0,0,.97);
+  cyl(m.x,1.98,m.z,.5,1.0,0xf2e3c9,0,0,.97);
+  cone(m.x,2.9,m.z,.74,.88,0x8a4a6a,0,0,1,10);
+  sph(m.x,3.42,m.z,.13,fast?0xff5d8f:0xffd166,.92);
+  box(m.x,.55,m.z+.6,.44,1.05,.1,0x6a4632,0,0,.97);
+  sph(m.x,.72,m.z+.67,.07,0xffd166,.9);
+  box(m.x,1.78,m.z+.48,.3,.42,.08,
+   fast?0xffd166:0x9be7ff,0,0,.95);
+  /* grain sacks waiting at the base */
+  sph(m.x-.88,.32,m.z+.4,.35,0xd9b96a,.85);
+  sph(m.x+.88,.32,m.z+.4,.35,0xd9b96a,.85);
+  sph(m.x+.72,.27,m.z-.38,.28,0xc9a24d,.85);
+  sph(m.x-.72,.27,m.z-.38,.28,0xc9a24d,.85);
+  /* crank wheel on the south-east base: slash here */
+  const crankA=m.ang*2;
+  box(m.x+.82,.82,m.z+.5,.72,.08,.08,0x78513a,0,crankA,.95);
+  box(m.x+.82,.82,m.z+.5,.08,.72,.08,0x78513a,0,crankA,.95);
+  sph(m.x+.82,.82,m.z+.56,.12,0xb98232,.92);
+  sph(m.x+.82+Math.cos(crankA)*.38,
+   .82+Math.sin(crankA)*.38,m.z+.58,.09,0xff5d8f,.92);
+  /* hub and four canvas sails turning with m.ang */
+  sph(m.x,2.45,m.z+.64,.23,fast?0xff5d8f:0xffd166,.94);
+  for(let k=0;k<4;k++){
+   const a=m.ang+k*Math.PI/2;
+   const dx=Math.cos(a),dy=Math.sin(a);
+   box(m.x+dx*.88,2.45+dy*.88,m.z+.6,
+    1.8,.09,.09,0x78513a,0,a,.96);
+   const px=-dy*.3,py=dx*.3;
+   box(m.x+dx*1.08+px,2.45+dy*1.08+py,m.z+.56,
+    1.28,.54,.06,k%2?0xffffff:0xffe9f2,0,a,.96);
+   box(m.x+dx*1.08+px,2.45+dy*1.08+py,m.z+.61,
+    1.28,.1,.04,0xff8fab,0,a,.9);
+   sph(m.x+dx*1.76,2.45+dy*1.76,m.z+.6,.11,0xff5d8f,.92);
+   /* gold floor marker under a low sail: catch it now */
+   if(dy<-.78)
+    box(m.x+dx*1.76,.06,m.z+1.0,.52,.05,.52,
+     0xffd166,0,0,.85);
+  }
+  /* wind streaks off the sail tips while it spins hard */
+  if(fast)for(let i=0;i<8;i++){
+   const a=m.ang+i/8*6.283;
+   box(m.x+Math.cos(a)*1.92,2.45+Math.sin(a)*1.92,m.z+.5,
+    .36,.06,.06,0xffffff,0,a+.5,.55);
+  }
+ }
+ /* rolling hay bales: straw ball, twine bands, loose trail */
+ for(const b of millBales){
+  const speed=Math.hypot(b.vx,b.vz);
+  sph(b.x,b.r,b.z,b.r,0xe8d9a0,.94);
+  sph(b.x-.16,b.r+.14,b.z+.12,b.r*.62,0xd9b96a,.9);
+  sph(b.x+.18,b.r-.08,b.z-.14,b.r*.55,0xf2e3a9,.9);
+  torus(b.x,b.r,b.z,b.r*.94,.045,0xb98232,b.roll,0,.95);
+  torus(b.x,b.r,b.z,b.r*.8,.04,0x8a5a2b,b.roll*1.3,0,.9);
+  box(b.x,b.r*2-.04,b.z,b.r*1.5,.06,.14,
+   0xc9a24d,b.roll,0,.92);
+  if(speed>1.15){
+   const bx=b.x-b.vx/speed*(b.r+.3);
+   const bz=b.z-b.vz/speed*(b.r+.3);
+   box(bx,.3,bz,.5,.07,.14,0xe8d9a0,
+    Math.atan2(b.vx,b.vz),0,.6);
+   box(bx,.55,bz,.36,.06,.11,0xffd166,
+    Math.atan2(b.vx,b.vz)+.4,0,.55);
+  }
+  /* straw left in the bale, shown as gold pips above it */
+  for(let i=0;i<b.hp;i++)
+   sph(b.x-.25+i*.25,b.r*2+.2,b.z,.065,0xffd166,.92);
+ }
+}
+
+
 /* Ash drifts and holy fonts are drawn in the arena scene, not as a
    side effect of querying smoke: smokeAt stays a pure lookup. */
 function drawAshFonts(){
@@ -3464,7 +3725,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];prisms=[];shrooms=[];pendulums=[];gears=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -3555,6 +3816,8 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
    chordT:0,waveZ:null,wavePow:0,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[24,31].includes(r.layout||0))
   gears.push({x:0,z:-.8,ang:rnd()*6,spin:((r.gx+r.gy)%2?1:-1)*GEAR_LAZY,ph:rnd()*6});
+ if((r.kind==='fight'||r.kind==='key')&&[30,36].includes(r.layout||0))
+  mills.push({x:0,z:r.layout===30?-1.6:-2.4,ang:rnd()*6,spin:MILL_IDLE,dir:(r.gx+r.gy)%2?1:-1,rev:0,cd:0,dashCd:0,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[40,37].includes(r.layout||0))
   pendulums.push({x:0,z:-1.4,phase:rnd()*6,amp:.3,speed:1.15,ph:rnd()*6,dashCd:0,hurtCd:0});
  if((r.kind==='fight'||r.kind==='key')&&[33,6].includes(r.layout||0))
@@ -3937,7 +4200,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();gearSlash();pendSlash();shroomSlash();prismSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -3967,7 +4230,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -4020,7 +4283,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -4841,7 +5104,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawGears();drawPendulums();drawShrooms();drawPrisms();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -4915,7 +5178,7 @@ function scene(){V=[];
   else if(ob.kind==='cauldron'){sph(ob.x,.55,ob.z,.62,0x2c2c38,.8);cyl(ob.x,1.05,ob.z,.5,.18,0x7fd84f);sph(ob.x,1.3,ob.z,.14,0xbfff9a)}
   else if(ob.kind==='bath'){cyl(ob.x,.4,ob.z,.85,.8,0xe8f6ff);cyl(ob.x,.85,ob.z,.72,.14,0x7fd8e8);sph(ob.x,1.25,ob.z,.2,0xffffff,.7)}
   else if(ob.kind==='anvil'){box(ob.x,.45,ob.z,1.1,.7,.7,0x3a3a4a);box(ob.x,.95,ob.z,1.3,.3,.5,0x8a8a9a);cone(ob.x,1.55,ob.z,.28,.7,0xff9a3d,0,0,1,6)}
-  else if(ob.kind==='mill'){cyl(ob.x,1.3,ob.z,.55,2.6,0xe8d9c9);for(let k=0;k<4;k++){const a=k/4*6.283+t*.7;box(ob.x+Math.cos(a)*.95,2.6+Math.sin(a)*.95,ob.z+.5,1.5,.34,.1,0xffffff,a)}}
+  else if(ob.kind==='mill'&&!mills.length){cyl(ob.x,1.3,ob.z,.55,2.6,0xe8d9c9);for(let k=0;k<4;k++){const a=k/4*6.283+t*.7;box(ob.x+Math.cos(a)*.95,2.6+Math.sin(a)*.95,ob.z+.5,1.5,.34,.1,0xffffff,a)}}
   else if(ob.kind==='hay'){cyl(ob.x,.5,ob.z,.62,1,0xe8d9a0);sph(ob.x,1.1,ob.z,.4,0xd9b96a,.8)}
   else if(ob.kind==='chess'){cyl(ob.x,.35,ob.z,.42,.7,0x241428);sph(ob.x,1,ob.z,.36,0xf2e3c9);box(ob.x,1.45,ob.z,.16,.35,.16,0xffd166)}
   else if(ob.kind==='hive'){sph(ob.x,.85,ob.z,.62,0xffc93f,.9);sph(ob.x,.45,ob.z,.48,0xd9971e,.9);sph(ob.x,1.3,ob.z,.34,0xffe14d,.9)}
@@ -7403,6 +7666,89 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    score=svGe.score;life=svGe.life;P.x=svGe.x;P.z=svGe.z;P.y=svGe.y;P.vx=svGe.vx;P.vz=svGe.vz;
    if(ges){ger.spawned=ges.spawned;ger.cleared=ges.cleared;ger.seen=ges.seen;ger.props=ges.props;
     ger.savedPickups=ges.savedPickups;ger.kind=ges.kind;ger.layout=ges.layout}
+  }
+
+  {const svMi={room,enemies,mills,millBales,combo,score,life,
+    x:P.x,z:P.z,y:P.y,vx:P.vx,vz:P.vz,face:P.face};
+   const mir=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const mis=mir&&{spawned:mir.spawned,cleared:mir.cleared,seen:mir.seen,
+    props:mir.props,savedPickups:mir.savedPickups,kind:mir.kind,
+    layout:mir.layout};
+   if(mir){room=mir;mir.kind='fight';mir.layout=30;
+    mir.spawned=false;mir.cleared=false;spawnRoom(mir)}
+   ok('mill-spawn-layout',mills.length===1&&mills[0].z===-1.6&&
+    mills[0].spin===MILL_IDLE&&millBales.length===0);
+   if(mir){mir.layout=36;mir.spawned=false;spawnRoom(mir)}
+   ok('mill-bamboo-layout',mills.length===1&&mills[0].z===-2.4);
+   if(mir){mir.layout=20;mir.spawned=false;spawnRoom(mir)}
+   ok('mill-no-other-layout',mills.length===0&&millBales.length===0);
+   mills=[{x:0,z:-1.6,ang:.78,spin:MILL_IDLE,dir:1,rev:0,cd:0,
+    dashCd:0,ph:0}];
+   millBales=[];enemies=[];combo=0;P.x=-1.4;P.z=-1.6;P.y=0;
+   ok('mill-slash-pumps',millSlash()===true&&
+    mills[0].spin>MILL_IDLE+.4&&mills[0].dir===1);
+   ok('mill-slash-cooldown',millSlash()===false);
+   mills[0].cd=0;mills[0].ang=0;life=4;score=0;
+   const spinCatch=mills[0].spin;
+   ok('mill-catch-low-sail',millSlash()===true&&
+    mills[0].spin>=spinCatch+.9&&life>4&&score>0);
+   mills[0].cd=0;P.x=1.4;
+   ok('mill-brake-reverse',millSlash()===true&&
+    mills[0].spin<1&&mills[0].dir===-1);
+   mills[0].spin=2.2;mills[0].dir=1;mills[0].rev=6.2;
+   enemies=[];millBales=[];P.x=3.8;P.z=4.5;
+   millUpdate(.1);
+   ok('mill-rev-drops-bale',millBales.length===1&&
+    millBales[0].vz>3&&millBales[0].hp===3);
+   const bale=millBales[0];
+   bale.x=0;bale.z=0;bale.vx=0;bale.vz=4.6;
+   const millFoe={x:0,z:.6,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,
+    flash:0,tele:0};
+   const millFar={x:-3.9,z:4.6,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,
+    flash:0,tele:0};
+   enemies=[millFoe,millFar];P.x=3.8;P.z=4.5;
+   millUpdate(.01);
+   ok('mill-bale-crushes',millFoe.hp===4&&millFar.hp===6&&
+    millFoe.stun>.6&&millFoe.millCd>0);
+   millUpdate(.01);
+   ok('mill-bale-cooldown',millFoe.hp===4);
+   bale.hp=1;millFoe.millCd=0;bale.vz=4.6;
+   millUpdate(.01);
+   ok('mill-bale-bursts',millBales.length===0&&millFoe.hp<4);
+   mills=[];enemies=[{x:2.5,z:2.5,r:.5,hp:6,vx:0,vz:0,ph:0,
+    cd:1,flash:0,tele:0}];
+   millBales=[{x:0,z:0,vx:0,vz:.5,r:MILL_BALE_R,hp:3,roll:0,
+    cd:0,ph:0,life:9}];
+   P.x=-.8;P.z=0;score=0;
+   ok('mill-slash-kicks-bale',millSlash()===true&&
+    millBales[0].vx>2&&millBales[0].vz>2&&score>0);
+   millBales[0].cd=0;P.x=0;P.z=-.8;P.y=0;P.face=0;
+   P.vx=0;P.vz=0;life=4;score=0;
+   ok('mill-dash-redirects',millDashPass()===true&&
+    millBales[0].vz>5&&Math.abs(millBales[0].vx)<.1&&life>4);
+   millBales[0].x=3.95;millBales[0].z=0;
+   millBales[0].vx=3;millBales[0].vz=0;enemies=[];
+   P.x=-3.9;P.z=-4.8;
+   millUpdate(.1);
+   ok('mill-bale-wall-bounce',millBales.length===1&&
+    millBales[0].vx<0&&millBales[0].x<=3.9);
+   mills=[{x:0,z:-1.6,ang:0,spin:3,dir:1,rev:0,cd:0,
+    dashCd:0,ph:0}];
+   millBales=[];enemies=[];
+   for(let i=0;i<10;i++)millUpdate(1);
+   ok('mill-friction-settles',mills[0].spin<1.2&&
+    mills[0].spin>=MILL_IDLE-.01);
+   millBales=[{x:0,z:1,vx:0,vz:3,r:MILL_BALE_R,hp:2,roll:1,
+    cd:0,ph:0,life:9}];
+   V=[];drawMills();ok('mill-drawn',V.length>800);V=[];
+   room=svMi.room;enemies=svMi.enemies;mills=svMi.mills;
+   millBales=svMi.millBales;combo=svMi.combo;
+   score=svMi.score;life=svMi.life;P.x=svMi.x;P.z=svMi.z;
+   P.y=svMi.y;P.vx=svMi.vx;P.vz=svMi.vz;P.face=svMi.face;
+   if(mis){mir.spawned=mis.spawned;mir.cleared=mis.cleared;
+    mir.seen=mis.seen;mir.props=mis.props;
+    mir.savedPickups=mis.savedPickups;mir.kind=mis.kind;
+    mir.layout=mis.layout}
   }
 
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
