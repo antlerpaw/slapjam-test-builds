@@ -284,6 +284,66 @@ let room=at(2,4),enemies=[],pickups=[],parts=[],orbs=[],ghost=[],ghostRec=[],gho
 let slashFx=0,slashDir=0,dashCd=0,slashCd=0,invuln=0,boss=null;
 let up={speed:0,slash:0,heart:0,shield:0,magnet:0,clock:0,combo:0,essence:0,dash:0,mochi:0,ghost:0,luck:0,armor:0,thorns:0};
 let shield=0,magnetT=0,slowT=0,hitstop=0,toast=null,levelMsg='',spikes=[],dashReward=false,spikeCd=0;
+/* CENSER ACOLYTE (pedał): ash-hooded cat that swings a smoking censer.
+   It keeps its distance, telegraphs a ring on the saint's feet, then
+   drops a lingering smoke cloud there. Smoke hurts whoever stands in
+   it - saint or guardian - and a fast dash through it tears it apart.
+   No HUD: the ring, the chain and the cloud are the whole interface. */
+let smoke=[];
+const SMOKE_R=1.25,SMOKE_LIFE=3.4,SMOKE_WARN=.5,SMOKE_TICK=.8;
+const CENSER_CD=3.1,CENSER_SWING=.55,CENSER_RANGE=6.5;
+function smokeAt(x,z){
+ for(const c of smoke){
+  if(c.warn>0)continue;
+  if(Math.hypot(c.x-x,c.z-z)<c.r)return c;
+ }
+ return null;
+}
+function censerCast(e){
+ /* swing starts: snapshot where the saint stands, ring shows there */
+ e.tele=CENSER_SWING;
+ e.smokeX=clamp(P.x,-RX+.7,RX-.7);
+ e.smokeZ=clamp(P.z,-RZ+.7,RZ-.7);
+ e.cd=CENSER_CD*(fxT.greed>0?.75:1);
+ beep(330,.18,'triangle');
+ burst(e.x,1.5,e.z,0xcfc4ff,10,2.2);
+}
+function censerDrop(e){
+ smoke.push({x:e.smokeX,z:e.smokeZ,r:SMOKE_R,
+  life:SMOKE_LIFE,warn:SMOKE_WARN,tick:0,ph:rnd()*6,owner:e});
+ burst(e.smokeX,.7,e.smokeZ,0x8f86b8,22,3.2);
+ beep(196,.22,'sine');
+}
+function smokeUpdate(dt){
+ const dashing=Math.hypot(P.vx||0,P.vz||0)>7;
+ for(const c of smoke){
+  c.ph+=dt*2.4;
+  if(c.warn>0){c.warn-=dt;continue}
+  c.life-=dt;
+  const pd=Math.hypot(P.x-c.x,P.z-c.z);
+  if(dashing&&pd<c.r+.5){
+   /* dashing through smoke shreds it: counterplay with a cost */
+   c.life-=dt*3.2;
+   if(rnd()<dt*22)burst(P.x,.8,P.z,0xcfc4ff,3,2.4);
+  }
+  c.tick-=dt;
+  if(c.tick<=0){
+   c.tick=SMOKE_TICK;
+   if(pd<c.r&&P.y<.9)hurt(1,c.x,c.z);
+   for(const e of[...enemies]){
+    if(e.dead||e.boss)continue;
+    if(Math.hypot(e.x-c.x,e.z-c.z)<c.r)
+     damageEnemy(e,1,(e.x-c.x)*.6,(e.z-c.z)*.6);
+   }
+  }
+ }
+ smoke=smoke.filter(c=>c.life>0);
+}
+function censerDown(e){
+ /* killing the acolyte starves its clouds: they thin out fast */
+ for(const c of smoke)if(c.owner===e)c.life=Math.min(c.life,.6);
+ burst(e.x,1.3,e.z,0xcfc4ff,26,4.2);
+}
 let toastQ=[],toastSeen=null;
 function toastTick(dt){if(toast!==toastSeen){const prev=toastSeen;if(prev&&prev.label&&prev.t>.35&&prev.t<10&&toast&&toast.label!==prev.label&&!toastQ.some(q=>q.label===prev.label)){toastQ.push({kind:prev.kind,t:Math.min(prev.t,2),label:prev.label});if(toastQ.length>3)toastQ.shift()}toastSeen=toast}if(toast&&(toast.t-=dt)<=0){toast=toastQ.shift()||null;toastSeen=toast}}
 let level=1,floorN=1,ng=false,kills=0,deaths=0,perfects=0,giftsGot=0;
@@ -601,7 +661,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -659,7 +719,8 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];boss
  const hpMul=1+(level-1)*.16+(ng?.55:0)+(mode==='arcade'?floorN*.08:0);
  for(let i=0;i<n;i++){const roll=rnd(),wisp=roll<.18,brute=roll>.88,
    splitter=!wisp&&!brute&&level>=2&&roll>.72&&roll<=.88,
-   orbiter=!wisp&&!brute&&!splitter&&level>=3&&roll<.34;
+   orbiter=!wisp&&!brute&&!splitter&&level>=3&&roll<.34,
+   censer=!wisp&&!brute&&!splitter&&!orbiter&&level>=2&&roll>=.34&&roll<.48;
   const form=r.layout||0,fa=i/Math.max(1,n)*6.283;
   const fp=form===3?[Math.cos(fa)*2.4,-1+Math.sin(fa)*2.2]:
    form===4?[-3+(i%4)*2,-2.8+((i/4)|0)*2.4]:
@@ -681,11 +742,12 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];boss
    [-3+rnd()*6,-3.6+rnd()*4.6];
   const isElite=!!r.elite&&i===0;
   enemies.push({x:fp[0],z:fp[1],r:isElite?.78:brute?.72:wisp?.36:.5,
-   hp:Math.ceil((isElite?11:brute?7:wisp?2:splitter?4:3)*hpMul),vx:0,vz:0,ph:rnd()*6,
+   hp:Math.ceil((isElite?11:brute?7:wisp?2:splitter?4:censer?5:3)*hpMul),vx:0,vz:0,ph:rnd()*6,
    elite:isElite,wisp:isElite?false:wisp,brute:isElite?true:brute,
    splitter:isElite?false:splitter,orbiter:isElite?false:orbiter,
-   shooter:!wisp&&!brute&&!splitter&&!orbiter&&rnd()<.32,
-   charger:!wisp&&!brute&&!splitter&&!orbiter&&rnd()<.28,
+   censer:isElite?false:censer,
+   shooter:!wisp&&!brute&&!splitter&&!orbiter&&!censer&&rnd()<.32,
+   charger:!wisp&&!brute&&!splitter&&!orbiter&&!censer&&rnd()<.28,
    cd:1+rnd(),flash:0,tele:0})}
  if(r.elite&&enemies.some(e=>e.elite)&&state==='play')
   toast={kind:'star',t:2.4,label:eliteName()+' x5'}}
@@ -837,6 +899,7 @@ function damageEnemy(e,n,kx,kz,byGhost){if(e.dead)return;e.hp-=n;e.flash=.15;
    pickups.push({x:e.x,z:e.z,kind:P.hp<P.maxhp?'heart':'clock',ph:0});
    toast={kind:'star',t:2.2,label:eliteName()+' DOWN +rose'}}life=Math.min(maxLife,life+biome.killT+(relics.includes('sands')?.25:0)); /* kill stretches the clock */
   addScore(e.boss?1500:160);
+  if(e.censer)censerDown(e);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
@@ -1201,6 +1264,21 @@ function update(dt){t+=dt;
    e.vx=lerp(e.vx,(tx*1.9+ux*rad),dt*2.5);e.vz=lerp(e.vz,(tz*1.9+uz*rad),dt*2.5);
    if(e.cd<0&&d<6.5){e.cd=2.4;for(const sd of[-.35,0,.35]){const a=Math.atan2(ux,uz)+sd;
     orbs.push({x:e.x,z:e.z,vx:Math.sin(a)*3.4,vz:Math.cos(a)*3.4,life:3})}beep(620,.08)}}
+  else if(e.censer){
+   /* keep censer range, strafe slowly, swing on cooldown */
+   const want=d>3.6?1.35:d<2.4?-1.1:0;
+   const strafe=Math.sin(e.ph*.7)>.0?.55:-.55;
+   e.vx=lerp(e.vx,ux*want-uz*strafe,dt*2.2);
+   e.vz=lerp(e.vz,uz*want+ux*strafe,dt*2.2);
+   if(e.tele>0){
+    e.tele-=dt;
+    e.vx*=.88;e.vz*=.88; /* planted while swinging */
+    if(e.tele<=0)censerDrop(e);
+   }else{
+    e.cd-=dt;
+    if(e.cd<0&&d<CENSER_RANGE)censerCast(e);
+   }
+  }
   else if(e.shooter){e.cd-=dt;
    e.vx=lerp(e.vx,ux*(d>3.6?1.2:-.8),dt*2);e.vz=lerp(e.vz,uz*(d>3.6?1.2:-.8),dt*2);
    if(e.cd<0&&d<6){e.cd=2.1;orbs.push({x:e.x,z:e.z,vx:ux*3.6,vz:uz*3.6,life:3});beep(500,.08)}}
@@ -1231,6 +1309,7 @@ function update(dt){t+=dt;
     burst(o.x,.9,o.z,0x9be7ff,18,3.2);beep(1500,.14,'triangle');addScore(60)}
    else if(Math.hypot(o.x-P.x,o.z-P.z)<.5){o.life=0;hurt(1,o.x-o.vx,o.z-o.vz)}}}
  orbs=orbs.filter(o=>o.life>0&&Math.abs(o.x)<RX&&Math.abs(o.z)<RZ);
+ smokeUpdate(dt);
  for(const pk of pickups){pk.ph+=dt*3;const d=Math.hypot(pk.x-P.x,pk.z-P.z);
   if(pk.kind!=='chest'&&pk.kind!=='key'&&pk.kind!=='smallkey'&&(pk.kind==='rose'||magnetT>0)&&d<(magnetT>0?5:2.6)){pk.x=lerp(pk.x,P.x,dt*5);pk.z=lerp(pk.z,P.z,dt*5)}
   if(pk.kind==='shopitem')continue; /* tap prompt buys, no accidental walk-buy */
@@ -1346,7 +1425,7 @@ function hero(x,y,z,face,alpha,ghostMode){
  const bk=pt(.3,2.08,.16);ell(bk[0],bk[1],bk[2],.07,.07,.07,bowC,face,0,A,10,8)}
 
 function guardian(e){const bob=Math.abs(Math.sin(e.ph))*.12+(e.y||0),fl=e.flash>0;
- const body=fl?0xffffff:(e.boss?0xf4ecff:e.wisp?0x2ec4b6:e.brute?0x7a2436:e.splitter?0x3fae6a:e.orbiter?0x9b4dff:e.mimic?0x7c4dff:e.shooter?0x6c3fb5:e.charger?0xa8324a:0x3b2b58);
+ const body=fl?0xffffff:(e.boss?0xf4ecff:e.wisp?0x2ec4b6:e.brute?0x7a2436:e.splitter?0x3fae6a:e.orbiter?0x9b4dff:e.mimic?0x7c4dff:e.censer?0x5a5470:e.shooter?0x6c3fb5:e.charger?0xa8324a:0x3b2b58);
  const face=Math.atan2(P.x-e.x,P.z-e.z);
  const fx=Math.sin(face),fz=Math.cos(face),rx=Math.cos(face),rz=-Math.sin(face);
  const pt=(sd,up,fw)=>[e.x+rx*sd+fx*fw,up+bob,e.z+rz*sd+fz*fw];
@@ -1445,6 +1524,44 @@ function guardian(e){const bob=Math.abs(Math.sin(e.ph))*.12+(e.y||0),fl=e.flash>
   ell(hood[0],hood[1],hood[2],.48*gs,.46*gs,.42*gs,0x4a2a7a,face,0,1,10,7);
   const orb=pt(.62*gs,1.25*gs,.42*gs);
   ell(orb[0],orb[1]+Math.sin(t*5)*.07,orb[2],.15,.15,.15,0xff8fab,0,0,1,10,7)}
+ if(e.censer){
+  /* ash hood + pale mask stripe */
+  const hood=pt(0,1.66*gs,-.16*gs);
+  ell(hood[0],hood[1],hood[2],.5*gs,.48*gs,.44*gs,0x3d3852,face,0,1,10,7);
+  const stripe=pt(0,1.56*gs,.5*gs);
+  ell(stripe[0],stripe[1],stripe[2],.3*gs,.07*gs,.05*gs,0xcfc4ff,face,0,1,8,6);
+  /* chain from the right paw, censer ball swinging wide on cast */
+  const paw=pt(.58*gs,1.05*gs,.34*gs);
+  const swing=e.tele>0?Math.sin((1-e.tele/CENSER_SWING)*Math.PI):0;
+  const ang=t*2.6+e.ph+swing*2.4;
+  const reach=.62+swing*.85;
+  const ball=[paw[0]+Math.sin(ang)*reach,
+   Math.max(.34,paw[1]-.62+Math.abs(Math.cos(ang))*.34+swing*.3),
+   paw[2]+Math.cos(ang)*reach];
+  for(let i=1;i<=5;i++){
+   const f=i/6;
+   ell(lerp(paw[0],ball[0],f),lerp(paw[1],ball[1],f)-Math.sin(f*Math.PI)*.12,
+    lerp(paw[2],ball[2],f),.045,.045,.045,0xffd166,0,0,1,6,5);
+  }
+  ell(ball[0],ball[1],ball[2],.21,.24,.21,0xc9973f,face,0,1,10,8);
+  ell(ball[0],ball[1]+.2,ball[2],.13,.1,.13,0x8a6a2a,face,0,1,8,6);
+  torus(ball[0],ball[1]+.02,ball[2],.21,.035,0xffd166,face,.5,1,14,6);
+  /* ember heart + rising smoke wisps, brighter while telegraphing */
+  ell(ball[0],ball[1]+.1,ball[2],.09,.09,.09,
+   e.tele>0?0xff5533:0xff8833,0,0,1,8,6);
+  for(let i=0;i<4;i++){
+   const f=((t*.55+i/4+e.ph)%1);
+   ell(ball[0]+Math.sin(t*3+i*2.1)*.16*f,ball[1]+.3+f*1.15,
+    ball[2]+Math.cos(t*2.4+i)*.14*f,
+    .1+f*.22,.09+f*.16,.1+f*.22,0x8f86b8,0,0,.34*(1-f)+.08,8,6);
+  }
+  /* telegraph ring where the cloud will land */
+  if(e.tele>0)for(let i=0;i<16;i++){
+   const a=i/16*6.283+t*2;
+   box(e.smokeX+Math.cos(a)*SMOKE_R,.08,e.smokeZ+Math.sin(a)*SMOKE_R,
+    .22,.14,.22,0xcfc4ff,a,0,.85);
+  }
+ }
  if(e.elite){ /* crown: torus + smooth points + gem */
   torus(e.x,1.9*gs+bob,e.z,.32*gs,.06*gs,0xffd166,face,0,1,18,7);
   for(let i=0;i<6;i++){const a=i/6*6.283;
@@ -1685,6 +1802,39 @@ function scene(){V=[];
  for(const sp of spikes){box(sp.x,.06,sp.z,1.05,.12,1.05,0x241428);
   for(const ox of[-.3,0,.3])for(const oz of[-.3,0,.3])
    cone(sp.x+ox,.34+Math.sin(t*3+sp.ph)*.04,sp.z+oz,.13,.62,0xd9d2ff,0,0,1,5)}
+ for(const c of smoke){
+  if(c.warn>0){
+   /* warning: thin ring closing in, no damage yet */
+   const f=1-c.warn/SMOKE_WARN;
+   for(let i=0;i<16;i++){
+    const a=i/16*6.283;
+    box(c.x+Math.cos(a)*c.r*(1.25-.25*f),.08,c.z+Math.sin(a)*c.r*(1.25-.25*f),
+     .2,.12,.2,0xcfc4ff,a,0,.4+.5*f);
+   }
+   continue;
+  }
+  const fade=clamp(c.life/1.2,0,1);
+  /* low ash disc so the danger area reads on the floor */
+  cyl(c.x,.05,c.z,c.r,.1,0x4a4468,0,0,.55*fade);
+  for(let i=0;i<16;i++){
+   const a=i/16*6.283+c.ph*.4;
+   box(c.x+Math.cos(a)*c.r,.09,c.z+Math.sin(a)*c.r,
+    .2,.13,.2,0x8f86b8,a,0,.8*fade);
+  }
+  /* billowing puffs: three heights, slow churn, ember flecks */
+  for(let i=0;i<9;i++){
+   const a=c.ph+i/9*6.283,rr=c.r*(.25+.62*((i*37)%10)/10);
+   const px=c.x+Math.cos(a)*rr,pz=c.z+Math.sin(a)*rr;
+   const py=.42+((i*53)%10)/10*.95+Math.sin(t*2.2+i*1.7)*.09;
+   const pr=(.34+((i*29)%10)/10*.3)*(.7+.3*fade);
+   ell(px,py,pz,pr,pr*.72,pr,i%3?0x6e6594:0x8f86b8,0,0,.42*fade,9,7);
+  }
+  for(let i=0;i<5;i++){
+   const a=t*1.8+i/5*6.283+c.ph;
+   ell(c.x+Math.cos(a)*c.r*.55,.3+((t*.7+i/5)%1)*1.1,
+    c.z+Math.sin(a)*c.r*.55,.05,.05,.05,0xff8833,0,0,.9*fade,6,5);
+  }
+ }
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -3250,6 +3400,29 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     const winOk=state==='win'&&lastVerdictBonus===1500&&score===3900&&resultText().includes('+1500');
     sin=sv.sin;sinTotal=sv.sinTotal;confessions=sv.confessions;absolutions=sv.absolutions;score=sv.score;lives=sv.lives;mode=sv.mode;
     ok('verdict-bonus',b1===1500&&b2===1000&&b3===500&&b4===0&&winOk);   {const sv2={sin,sinTotal,confessions,absolutions};    sin=0;sinTotal=0;confessions=0;absolutions=0;const f1=verdictForecast();    sinTotal=8;absolutions=2;confessions=1;const f2=verdictForecast();    sin=2;const f3=verdictForecast();    sin=sv2.sin;sinTotal=sv2.sinTotal;confessions=sv2.confessions;absolutions=sv2.absolutions;    ok('verdict-forecast',VERDICT_FORECAST===true&&f1==='PURE SAINT +1500 AT WIN'&&f2==='ABSOLVED SAINT +1000 AT WIN'&&f3==='UNCONFESSED +0 AT WIN - ATONE OR CONFESS');   {const sv3={sin,sinTotal};sin=2;sinTotal=8;const n1=verdictNext();    sin=1;const n2=verdictNext();sin=0;const n3=verdictNext();    sinTotal=0;const n4=verdictNext();sin=sv3.sin;sinTotal=sv3.sinTotal;    ok('verdict-next',VERDICT_NEXT===true&&n1==='NEXT: 2 KILLS TO ATONE - OR 3 GHOST SIN TO CONFESS'&&n2==='NEXT: 1 KILL TO ATONE - OR 4 GHOST SIN TO CONFESS'&&n3==='NEXT: SIN CLEAR - GHOST KILL REOPENS SIN'&&n4==='NEXT: GHOST KILL COSTS PURE - ATONE BACK TO +1000');   {const sv4=SAVE.bestVerdict;SAVE.bestVerdict='';const t0=verdictBest();    sin=2;sinTotal=8;confessions=0;absolutions=0;const r1=recordVerdictBest();const t1=verdictBest();    sin=0;confessions=2;absolutions=0;const r2=recordVerdictBest();const t2=verdictBest();    sin=2;const r3=recordVerdictBest();const t3=verdictBest();    sin=0;sinTotal=0;confessions=0;absolutions=0;const r4=recordVerdictBest();const t4=verdictBest();    SAVE.bestVerdict=sv4;    ok('verdict-best',VERDICT_BEST===true&&t0==='NO VERDICT YET'&&r1===true&&t1==='UNCONFESSED'&&r2===true&&t2==='CONFESSED SINNER'&&r3===false&&t3==='CONFESSED SINNER'&&r4===true&&t4==='PURE SAINT');   {const sv5=SAVE.bestVerdict;SAVE.bestVerdict='CONFESSED SINNER';    sin=0;sinTotal=0;confessions=0;absolutions=0;lastVerdictNew=recordVerdictBest();    const u1=lastVerdictNew,u2=resultText().includes('NEW TOP VERDICT!');    lastVerdictNew=recordVerdictBest();    const u3=lastVerdictNew,u4=resultText().includes('NEW TOP VERDICT!');    SAVE.bestVerdict=sv5;lastVerdictNew=false;    ok('verdict-new',VERDICT_NEW===true&&u1===true&&u2===true&&u3===false&&u4===false);   {const sv6=SAVE.verdicts,sv7=SAVE.bestVerdict;SAVE.verdicts=undefined;SAVE.bestVerdict='';    sin=2;sinTotal=8;confessions=0;absolutions=0;recordVerdictBest();    const w1=verdictTally('UNCONFESSED'),w2=verdictTally();    sin=0;sinTotal=0;recordVerdictBest();recordVerdictBest();    const w3=verdictTally('PURE SAINT'),w4=verdictTally(),w5=verdictTally('ABSOLVED SAINT');    SAVE.verdicts=sv6;SAVE.bestVerdict=sv7;    ok('verdict-tally',VERDICT_TALLY===true&&w1===1&&w2===1&&w3===2&&w4===2&&w5===0);   {const sv8=SAVE.verdicts;SAVE.verdicts=undefined;const s0=verdictSet();    SAVE.verdicts={'PURE SAINT':3,'BOGUS':9,'UNCONFESSED':0};const s1=verdictSet();    SAVE.verdicts={'PURE SAINT':1,'ABSOLVED SAINT':1,'CONFESSED SINNER':2,'UNCONFESSED':1};const s2=verdictSet();    SAVE.verdicts=sv8;ok('verdict-set',VERDICT_SET===true&&s0===0&&s1===1&&s2===4);   {const sv9=SAVE.verdicts,sv10=SAVE.bestVerdict;    SAVE.verdicts={'PURE SAINT':1,'ABSOLVED SAINT':1,'CONFESSED SINNER':1};SAVE.bestVerdict='PURE SAINT';    const l1=verdictSetLabel();sin=2;sinTotal=8;confessions=0;absolutions=0;recordVerdictBest();    const c1=lastVerdictSetComplete,c2=resultText().includes('VERDICT SET COMPLETE!'),l2=verdictSetLabel();    recordVerdictBest();const c3=lastVerdictSetComplete;    SAVE.verdicts=sv9;SAVE.bestVerdict=sv10;lastVerdictSetComplete=false;    ok('verdict-set-complete',VERDICT_SET_COMPLETE===true&&l1===' - SET 3/4 MISSING UNCONFESSED'&&c1===true&&c2===true&&l2===' - SET 4/4 COMPLETE'&&c3===false);   {const sv11=SAVE.verdicts;    SAVE.verdicts={'PURE SAINT':3,'ABSOLVED SAINT':1,'CONFESSED SINNER':2};const m1=verdictMissing();    SAVE.verdicts={'PURE SAINT':1,'UNCONFESSED':1};const m2=verdictMissing();    SAVE.verdicts={'PURE SAINT':1,'ABSOLVED SAINT':1,'CONFESSED SINNER':1,'UNCONFESSED':1};const m3=verdictMissing();    SAVE.verdicts=undefined;const m4=verdictMissing();    SAVE.verdicts=sv11;    ok('verdict-missing',VERDICT_MISSING===true&&m1==='UNCONFESSED'&&m2===''&&m3===''&&m4==='');   {const sv12=SAVE.verdicts;    SAVE.verdicts={'PURE SAINT':3,'ABSOLVED SAINT':1,'CONFESSED SINNER':2};const t1=verdictSetLabel();    SAVE.verdicts={'PURE SAINT':1,'UNCONFESSED':1};const t2=verdictSetLabel();    SAVE.verdicts={'PURE SAINT':1,'ABSOLVED SAINT':1,'CONFESSED SINNER':1,'UNCONFESSED':1};const t3=verdictSetLabel();    SAVE.verdicts=undefined;const t4=verdictSetLabel();    SAVE.verdicts=sv12;    ok('verdict-missing-title',VERDICT_MISSING_TITLE===true&&t1===' - SET 3/4 MISSING UNCONFESSED'&&t2===' - SET 2/4'&&t3===' - SET 4/4 COMPLETE'&&t4==='');   {const sv13=SAVE.verdicts,sv14=lastVerdictSetComplete;lastVerdictSetComplete=false;    SAVE.verdicts={'PURE SAINT':3,'ABSOLVED SAINT':1,'CONFESSED SINNER':2};const c1=resultText();    SAVE.verdicts={'PURE SAINT':1,'UNCONFESSED':1};const c2=resultText();    SAVE.verdicts={'PURE SAINT':1,'ABSOLVED SAINT':1,'CONFESSED SINNER':1,'UNCONFESSED':1};const c3=resultText();    SAVE.verdicts=sv13;lastVerdictSetComplete=sv14;    ok('verdict-missing-copy',VERDICT_MISSING_COPY===true&&c1.includes('VERDICT SET 3/4 MISSING UNCONFESSED!')&&!c2.includes('MISSING')&&!c3.includes('MISSING'));   {const sv15=SAVE.verdicts,sv16={sin,sinTotal,confessions,absolutions};    SAVE.verdicts={'PURE SAINT':3,'ABSOLVED SAINT':1,'CONFESSED SINNER':2};sin=2;sinTotal=8;confessions=0;absolutions=0;const p1=verdictForecast();    sin=0;const p2=verdictForecast();    SAVE.verdicts={'PURE SAINT':1,'UNCONFESSED':1};sin=0;sinTotal=0;const p3=verdictForecast();    SAVE.verdicts=sv15;sin=sv16.sin;sinTotal=sv16.sinTotal;confessions=sv16.confessions;absolutions=sv16.absolutions;    ok('verdict-missing-pause',VERDICT_MISSING_PAUSE===true&&p1==='UNCONFESSED +0 AT WIN - LAST VERDICT!'&&p2==='ABSOLVED SAINT +1000 AT WIN'&&p3==='PURE SAINT +1500 AT WIN');   {const sv17=SAVE.verdicts,sv18={sin,sinTotal,confessions,absolutions};    SAVE.verdicts={'PURE SAINT':3,'ABSOLVED SAINT':1,'CONFESSED SINNER':2};sin=2;sinTotal=8;confessions=0;absolutions=0;const q1=verdictNext();    SAVE.verdicts={'ABSOLVED SAINT':1,'CONFESSED SINNER':2,'UNCONFESSED':1};sin=0;sinTotal=0;const q2=verdictNext();    SAVE.verdicts={'PURE SAINT':1,'UNCONFESSED':1};sin=2;sinTotal=8;const q3=verdictNext();    SAVE.verdicts=sv17;sin=sv18.sin;sinTotal=sv18.sinTotal;confessions=sv18.confessions;absolutions=sv18.absolutions;    ok('verdict-missing-next',VERDICT_MISSING_NEXT===true&&q1==='NEXT: HOLD THIS VERDICT TO WIN - LAST VERDICT!'&&q2===q1&&q3==='NEXT: 2 KILLS TO ATONE - OR 3 GHOST SIN TO CONFESS')};   {const sv19=SAVE.verdicts,sv20={sin,sinTotal,confessions,absolutions};    SAVE.verdicts={'PURE SAINT':3,'ABSOLVED SAINT':1,'CONFESSED SINNER':2};sin=0;sinTotal=8;confessions=2;absolutions=1;const r1=verdictNext();    SAVE.verdicts={'ABSOLVED SAINT':1,'CONFESSED SINNER':2,'UNCONFESSED':1};sin=2;const r2=verdictNext();    SAVE.verdicts={'PURE SAINT':1,'CONFESSED SINNER':2,'UNCONFESSED':1};sin=0;confessions=2;absolutions=0;const r3=verdictNext();    SAVE.verdicts={'PURE SAINT':1,'ABSOLVED SAINT':1,'UNCONFESSED':1};confessions=1;absolutions=2;const r4=verdictNext();    SAVE.verdicts={'PURE SAINT':1,'UNCONFESSED':1};sin=2;sinTotal=8;const r5=verdictNext();    SAVE.verdicts=sv19;sin=sv20.sin;sinTotal=sv20.sinTotal;confessions=sv20.confessions;absolutions=sv20.absolutions;    ok('verdict-missing-path',VERDICT_MISSING_PATH===true&&r1==='NEXT: GHOST KILL, KEEP SIN <5 TO WIN LAST VERDICT'&&r2==='NEXT: PURE LOST - WIN CLEAN NEXT RUN, LAST VERDICT'&&r3==='NEXT: 2 ABSOLUTIONS TO WIN LAST VERDICT'&&r4==='NEXT: 5 GHOST SIN TO CONFESSION - THEN 1 MORE - LAST VERDICT'&&r5==='NEXT: 2 KILLS TO ATONE - OR 3 GHOST SIN TO CONFESS');   {const sv21=SAVE.verdicts,sv22={sin,sinTotal,confessions,absolutions};    SAVE.verdicts={'PURE SAINT':1,'CONFESSED SINNER':2,'UNCONFESSED':1};sin=3;sinTotal=8;confessions=2;absolutions=0;const t1=verdictNext();    confessions=1;absolutions=1;const t2=verdictNext();    SAVE.verdicts={'PURE SAINT':1,'ABSOLVED SAINT':1,'UNCONFESSED':1};sin=3;confessions=1;absolutions=2;const t3=verdictNext();    confessions=2;absolutions=2;const t4=verdictNext();    SAVE.verdicts={'PURE SAINT':1,'UNCONFESSED':1};sin=2;const t5=verdictNext();    SAVE.verdicts=sv21;sin=sv22.sin;sinTotal=sv22.sinTotal;confessions=sv22.confessions;absolutions=sv22.absolutions;    ok('verdict-missing-steps',VERDICT_MISSING_STEPS===true&&t1==='NEXT: ATONE 3 SIN FOR ABSOLUTION - THEN 1 MORE - LAST VERDICT'&&t2==='NEXT: ATONE 3 SIN FOR ABSOLUTION - LAST VERDICT'&&t3==='NEXT: 2 GHOST SIN TO CONFESSION - THEN 1 MORE - LAST VERDICT'&&t4==='NEXT: 2 GHOST SIN TO CONFESSION - LAST VERDICT'&&t5==='NEXT: 2 KILLS TO ATONE - OR 3 GHOST SIN TO CONFESS')}}}}}}}}}}}}}}}}}
+  { /* censer acolyte: cast -> cloud -> ticks -> dash shred -> death */
+   const svE=enemies,svS=smoke,svHp=P.hp,svInv=invuln,svPx=P.x,svPz=P.z;
+   const ce={x:0,z:-3,r:.5,hp:5,vx:0,vz:0,ph:0,censer:true,cd:0,flash:0,tele:0};
+   enemies=[ce];smoke=[];P.x=1;P.z=1;P.y=0;P.vx=0;P.vz=0;invuln=0;
+   censerCast(ce);
+   ok('censer-cast',ce.tele===CENSER_SWING&&ce.smokeX===1&&ce.smokeZ===1&&ce.cd>2);
+   ce.tele=0;censerDrop(ce);
+   ok('censer-cloud',smoke.length===1&&smoke[0].warn===SMOKE_WARN&&!smokeAt(1,1));
+   smokeUpdate(SMOKE_WARN+.01);
+   ok('censer-warn-ends',smoke[0].warn<=0&&!!smokeAt(1,1)&&!smokeAt(3.5,1));
+   const hpBefore=P.hp;invuln=0;smoke[0].tick=0;smokeUpdate(.01);
+   ok('censer-smoke-hurts-saint',P.hp<hpBefore||invuln>0);
+   const foe={x:1.4,z:1,r:.5,hp:5,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   enemies=[ce,foe];smoke[0].tick=0;P.x=-3;P.z=4;smokeUpdate(.01);
+   ok('censer-smoke-friendly-fire',foe.hp<5);
+   const lifeBefore=smoke[0].life;P.x=1;P.z=1;P.vx=9;P.vz=0;
+   smokeUpdate(.1);
+   ok('censer-dash-shreds',smoke.length===0||smoke[0].life<lifeBefore-.25);
+   smoke=[{x:0,z:0,r:SMOKE_R,life:3,warn:0,tick:9,ph:0,owner:ce}];
+   censerDown(ce);
+   ok('censer-death-starves-cloud',smoke[0].life<=.6);
+   enemies=svE;smoke=svS;P.hp=svHp;invuln=svInv;P.x=svPx;P.z=svPz;P.vx=0;P.vz=0;
+  }
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
  }catch(err){R.push('EXC:'+err.message)}
