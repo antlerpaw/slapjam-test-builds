@@ -950,6 +950,81 @@ function drawRods(){
   }
  }
 }
+
+/* ROSE PORTALS (debil): a pair of rose rings in split layouts.
+   Step into one and you come out of the other with your momentum
+   intact and a blink of grace. Guardians and their orbs use them
+   too, so a portal is an escape route and a flank at once, never
+   a safe corner. The boss is too grand to fit. No HUD: the twin
+   rings and their drifting petals are the whole interface. */
+let portals=[];
+const PORTAL_R=.85,PORTAL_CD=1.1;
+function portalPair(p){return portals.find(o=>o!==p)||null}
+function portalAt(x,z){
+ return portals.find(p=>Math.hypot(x-p.x,z-p.z)<PORTAL_R)||null;
+}
+function portalHop(ent,p,isSaint){
+ const q=portalPair(p);
+ if(!q)return false;
+ burst(p.x,1.1,p.z,0xff5d8f,24,3.8);
+ ent.x=q.x;ent.z=q.z;
+ burst(q.x,1.1,q.z,0xffd166,24,3.8);
+ beep(isSaint?1046:784,.16,'sine');
+ if(isSaint){
+  invuln=Math.max(invuln,.45);
+  addScore(25);
+ }
+ return true;
+}
+function portalUpdate(dt){
+ for(const p of portals){
+  p.ph+=dt*2.4;
+  p.cd=Math.max(0,(p.cd||0)-dt);
+ }
+ if(portals.length<2)return;
+ const here=portalAt(P.x,P.z);
+ if(here&&here.cd<=0&&P.y<1.1){
+  if(portalHop(P,here,true)){
+   here.cd=PORTAL_CD;
+   const q=portalPair(here);if(q)q.cd=PORTAL_CD;
+  }
+ }
+ for(const e of enemies){
+  e.portalCd=Math.max(0,(e.portalCd||0)-dt);
+  if(e.dead||e.boss||e.portalCd>0)continue;
+  const ep=portalAt(e.x,e.z);
+  if(ep&&portalHop(e,ep,false))e.portalCd=PORTAL_CD+.6;
+ }
+ for(const o of orbs){
+  o.portalCd=Math.max(0,(o.portalCd||0)-dt);
+  if(o.portalCd>0)continue;
+  const op=portalAt(o.x,o.z);
+  if(op&&portalHop(o,op,false))o.portalCd=PORTAL_CD;
+ }
+}
+function drawPortals(){
+ portals.forEach((p,idx)=>{
+  const colr=idx?0xffd166:0xff5d8f;
+  cyl(p.x,.04,p.z,PORTAL_R+.25,.06,colr,0,0,.28);
+  for(let i=0;i<14;i++){
+   const a=i/14*6.283+p.ph*(idx?-1:1);
+   box(p.x+Math.cos(a)*PORTAL_R,.1,p.z+Math.sin(a)*PORTAL_R,
+    .17,.1,.17,colr,a,0,.8);
+  }
+  torus(p.x,1.25,p.z,.82,.07,colr,p.ph*.6,0,.95,26,7);
+  torus(p.x,1.25,p.z,.62,.045,0xffffff,-p.ph*.8,0,.7,22,6);
+  ell(p.x,1.25,p.z,.55,.78,.1,colr,0,0,.3,14,10);
+  for(let i=0;i<6;i++){
+   const a=t*2.2+i*1.047+p.ph;
+   ell(p.x+Math.cos(a)*.95,1.25+Math.sin(a*2)*.55,
+    p.z+Math.sin(a)*.3,.09,.13,.06,0xffb1cb,a,0,.9,8,6);
+  }
+  for(const sd of[-1,1]){
+   cyl(p.x+sd*.95,.55,p.z,.09,1.1,0x5b3a7a);
+   sph(p.x+sd*.95,1.22,p.z,.16,colr,.9);
+  }
+ });
+}
 /* pex i senis */
 function censerDown(e){
  /* killing the acolyte starves its clouds: they thin out fast */
@@ -1273,7 +1348,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -1360,6 +1435,10 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
  if((r.kind==='fight'||r.kind==='key')&&[16,32].includes(r.layout||0))
   for(const[sx,sz]of(r.layout===16?[[-2.9,-2.9],[2.9,2.4]]:[[0,-3.2],[-3,2.2],[3,2.2]]))
    rods.push({x:sx,z:sz,charge:.35,ph:rnd()*6,warn:0,strikeX:0,strikeZ:0});
+
+ if((r.kind==='fight'||r.kind==='key')&&[25,40].includes(r.layout||0))
+  for(const[sx,sz]of(r.layout===25?[[-3,-3.2],[3,3.2]]:[[-3.1,2.8],[3.1,-2.8]]))
+   portals.push({x:sx,z:sz,ph:rnd()*6,cd:0});
  let n=['start','shrine','gift','shop','secret'].includes(r.kind)?0:
   2+((rnd()*3)|0)+Math.min(3,((level-1)/3)|0)+(ng?1:0);
  if(r.kind==='gift'&&level>=3&&rnd()<.55)enemies.push({x:2.4,z:-3.2,r:.55,hp:6,
@@ -1756,7 +1835,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -2512,6 +2591,7 @@ function scene(){V=[];
  drawWind();
  drawWells();
  drawRods();
+ drawPortals();
  drawAshFonts();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
@@ -4335,6 +4415,31 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    room=sv.room;enemies=sv.enemies;rods=sv.rods;
    P.x=sv.x;P.z=sv.z;P.y=sv.y;P.hp=sv.hp;invuln=sv.invuln;
    if(rs){rr.kind=rs.kind;rr.layout=rs.layout;rr.spawned=rs.spawned;rr.cleared=rs.cleared;rr.seen=rs.seen;rr.props=rs.props;rr.savedPickups=rs.savedPickups}
+  }
+
+  {const sv={room,enemies,portals,orbs,x:P.x,z:P.z,y:P.y,vx:P.vx,vz:P.vz,invuln};
+   const pr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const ps=pr&&{kind:pr.kind,layout:pr.layout,spawned:pr.spawned,cleared:pr.cleared,seen:pr.seen,props:pr.props,savedPickups:pr.savedPickups};
+   if(pr){room=pr;pr.kind='fight';pr.layout=25;pr.spawned=false;pr.cleared=false;spawnRoom(pr)}
+   ok('portal-spawn-pair',!!pr&&portals.length===2);
+   portals=[{x:-3,z:-3,ph:0,cd:0},{x:3,z:3,ph:0,cd:0}];
+   enemies=[];orbs=[];P.x=-3;P.z=-3;P.y=0;P.vx=4;P.vz=1;invuln=0;
+   portalUpdate(.01);
+   ok('portal-saint-hops',P.x===3&&P.z===3&&P.vx===4&&invuln>0);
+   portalUpdate(.01);
+   ok('portal-cooldown-no-bounce',P.x===3&&P.z===3);
+   const foe={x:-3,z:-3,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   const bossFoe={x:-3,z:-3,r:.95,hp:30,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0,boss:true};
+   enemies=[foe,bossFoe];P.x=0;P.z=4.5;
+   portalUpdate(.01);
+   ok('portal-foe-hops-boss-stays',foe.x===3&&bossFoe.x===-3);
+   orbs=[{x:-3,z:-3,vx:2,vz:0,life:3}];enemies=[];
+   portalUpdate(.01);
+   ok('portal-orb-hops',orbs[0].x===3&&orbs[0].vx===2);
+   V=[];drawPortals();ok('portal-drawn',V.length>1000);V=[];
+   room=sv.room;enemies=sv.enemies;portals=sv.portals;orbs=sv.orbs;
+   P.x=sv.x;P.z=sv.z;P.y=sv.y;P.vx=sv.vx;P.vz=sv.vz;invuln=sv.invuln;
+   if(ps){pr.kind=ps.kind;pr.layout=ps.layout;pr.spawned=ps.spawned;pr.cleared=ps.cleared;pr.seen=ps.seen;pr.props=ps.props;pr.savedPickups=ps.savedPickups}
   }
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
