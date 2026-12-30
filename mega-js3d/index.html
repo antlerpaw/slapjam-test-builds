@@ -3423,6 +3423,657 @@ function weatherSelftest(ok){
   save();
  }
 }
+/* ---------- ROOM CONTRACTS: a bounty on every fight ----------
+   Each fight, key and boss room posts one contract chosen from
+   what the room can actually ask: SWIFT clear against the
+   clock, UNTOUCHED clear without losing heart, COMBO peak,
+   PARRY count, AETHER reactions, EXECUTIONER heavy kills,
+   AERIAL air-slash kills, COLLECTOR pickups, FONT vigil in the
+   aether ring, DASHDANCER perfect dodges, HUNTER priority
+   target (elite or support, marked in 3D), SURVIVOR clear on
+   the last seconds. Counted contracts pay the moment the goal
+   lands; clear contracts judge at room clear; SWIFT and
+   UNTOUCHED fail loudly the moment they break. Pay scales
+   with tier (depth plus streak) and a completion streak
+   carries through the run, so one clean room makes the next
+   contract worth more - and one broken contract ends it.
+   Rewards feed the other systems: rose, clock, aether charge,
+   stance flow, and a shield at top tier. The card sits opposite
+   the weather card with a live progress bar. */
+const CONTRACT_DEFS={
+ swift:{name:'SWIFT',hex:0x7ee7ff,css:'#7ee7ff',pitch:1244,
+  blurb:'clear before the contract clock runs out',
+  kind:'clear'},
+ untouched:{name:'UNTOUCHED',hex:0xffffff,css:'#ffffff',
+  pitch:1568,blurb:'clear without losing a heart',kind:'clear'},
+ combo:{name:'COMBO',hex:0xffd166,css:'#ffd166',pitch:880,
+  blurb:'reach the combo peak in this room',kind:'count'},
+ parry:{name:'PARRY',hex:0x9be7ff,css:'#9be7ff',pitch:1760,
+  blurb:'parry foe strikes in this room',kind:'count'},
+ reaction:{name:'REACTION',hex:0xff6a2a,css:'#ff6a2a',
+  pitch:1046,blurb:'trigger aether reactions here',kind:'count'},
+ executioner:{name:'EXECUTIONER',hex:0xff5d8f,css:'#ff5d8f',
+  pitch:520,blurb:'finish foes with the saint heavy',
+  kind:'count'},
+ aerial:{name:'AERIAL',hex:0xb388ff,css:'#b388ff',pitch:1318,
+  blurb:'finish foes with air slashes',kind:'count'},
+ collector:{name:'COLLECTOR',hex:0xffb7d5,css:'#ffb7d5',
+  pitch:1174,blurb:'gather pickups in this room',kind:'count'},
+ font:{name:'FONT VIGIL',hex:0x7dff6a,css:'#7dff6a',pitch:740,
+  blurb:'stand in the aether font ring',kind:'count'},
+ dashdancer:{name:'DASHDANCER',hex:0xffe14d,css:'#ffe14d',
+  pitch:1320,blurb:'perfect-dodge danger with the dash',
+  kind:'count'},
+ hunter:{name:'HUNTER',hex:0xff3344,css:'#ff3344',pitch:392,
+  blurb:'bring down the marked priority foe',kind:'count'},
+ survivor:{name:'SURVIVOR',hex:0xff8833,css:'#ff8833',
+  pitch:330,blurb:'clear with the clock nearly empty',
+  kind:'clear'}
+};
+const CONTRACT_ORDER=Object.keys(CONTRACT_DEFS);
+SAVE.contract=SAVE.contract&&typeof SAVE.contract==='object'?
+ SAVE.contract:{};
+SAVE.contract.done=Math.max(0,+SAVE.contract.done||0);
+SAVE.contract.failed=Math.max(0,+SAVE.contract.failed||0);
+SAVE.contract.bestStreak=Math.max(0,
+ +SAVE.contract.bestStreak||0);
+SAVE.contract.byType=SAVE.contract.byType&&
+ typeof SAVE.contract.byType==='object'?
+ SAVE.contract.byType:{};
+let contract=null;
+let contractStreak=0;
+let contractBanner=null;
+let contractFx=[];
+let contractHeavyT=0;
+let contractAirT=0;
+let contractRunDone=0;
+
+function contractDef(id){
+ return CONTRACT_DEFS[id||(contract&&contract.id)]||
+  CONTRACT_DEFS.swift;
+}
+function contractFeasible(r){
+ const out=['swift','untouched','combo','parry','reaction',
+  'executioner','aerial','collector','dashdancer','survivor'];
+ if(aetherFont)out.push('font');
+ if(enemies.some(e=>e.elite||e.support))out.push('hunter');
+ if(r&&r.kind==='boss'){
+  return['swift','untouched','combo','parry','reaction',
+   'survivor'];
+ }
+ return out;
+}
+function contractGoal(id,r){
+ const foes=Math.max(1,enemies.filter(e=>!e.dead).length);
+ if(id==='swift'){
+  return r&&r.kind==='boss'?26:
+   Math.min(24,8+foes*2+level*.4);
+ }
+ if(id==='combo')return Math.min(24,9+level);
+ if(id==='parry')return level>=5?3:2;
+ if(id==='reaction')return 2;
+ if(id==='executioner')return Math.min(4,Math.max(2,foes-1));
+ if(id==='aerial')return 2;
+ if(id==='collector')return 3;
+ if(id==='font')return 3;
+ if(id==='dashdancer')return 2;
+ if(id==='hunter')return 1;
+ return 1;
+}
+function contractTier(){
+ return clamp(1+Math.floor((level-1)/3)+
+  (contractStreak>=3?1:0),1,3);
+}
+function contractRoomSetup(r){
+ if(!r||r.cleared||!['fight','key','boss'].includes(r.kind)){
+  contract=null;
+  return;
+ }
+ if(contract&&contract.room===r&&!contract.done)return;
+ const feasible=contractFeasible(r);
+ const hash=Math.abs((r.gx*13+r.gy*19+level*7+
+  (r.layout||0)*5+contractStreak*3)|0);
+ const id=feasible[hash%feasible.length];
+ contract={
+  id:id,room:r,goal:contractGoal(id,r),progress:0,
+  time:0,tier:contractTier(),done:false,failed:false,
+  startPerfects:perfects,startReactions:aetherRunReactions,
+  peakCombo:0,fontTime:0
+ };
+ contractFx=[];
+ if(state==='play'&&!(toast&&toast.roomBanner)){
+  const def=contractDef();
+  toast={kind:'star',t:2.6,
+   label:'CONTRACT '+def.name+' - '+def.blurb};
+ }
+}
+function contractShowBanner(text,css){
+ contractBanner={text:text,css:css||'#ffffff',t:1.7};
+}
+function contractRingFx(x,z,hex,maxR){
+ contractFx.push({x:x,z:z,hex:hex,r:.3,maxR:maxR||2.6,t:.5});
+ if(contractFx.length>10)contractFx.shift();
+}
+function contractReward(){
+ const tier=contract.tier;
+ const rose=4+tier*3+Math.min(6,contractStreak);
+ const time=1+tier*.5;
+ essence+=rose;
+ life=Math.min(maxLife,life+time);
+ addScore(150+tier*100+contractStreak*40);
+ aetherChargeGain(10+tier*5,'contract');
+ stanceFlowGain(10+tier*5,'contract');
+ if(tier>=3)shield=Math.min(3,shield+1);
+ if(contract.id==='untouched'){
+  P.hp=Math.min(P.maxhp,P.hp+1);
+ }
+ return{rose:rose,time:time};
+}
+function contractComplete(){
+ if(!contract||contract.done)return false;
+ contract.done=true;
+ contractStreak++;
+ contractRunDone++;
+ SAVE.contract.done++;
+ SAVE.contract.byType[contract.id]=
+  (SAVE.contract.byType[contract.id]||0)+1;
+ if(contractStreak>SAVE.contract.bestStreak){
+  SAVE.contract.bestStreak=contractStreak;
+ }
+ save();
+ const def=contractDef();
+ const pay=contractReward();
+ contractShowBanner('CONTRACT '+def.name+' PAID',def.css);
+ toast={kind:'star',t:2.4,
+  label:def.name+' PAID +'+pay.rose+' rose +'+
+   pay.time.toFixed(1)+'s · streak x'+contractStreak};
+ beep(def.pitch,.2,'triangle');
+ beep(def.pitch*1.5,.16,'sine');
+ burst(P.x,1.4+P.y,P.z,def.hex,reducedFlashes?10:34,4.6);
+ contractRingFx(P.x,P.z,def.hex,3);
+ return true;
+}
+function contractFail(why){
+ if(!contract||contract.done)return false;
+ contract.done=true;
+ contract.failed=true;
+ contractStreak=0;
+ SAVE.contract.failed++;
+ save();
+ const def=contractDef();
+ contractShowBanner('CONTRACT '+def.name+' BROKEN','#ff3344');
+ toast={kind:'lock',t:2.2,
+  label:def.name+' BROKEN - '+(why||def.blurb)};
+ beep(220,.22,'sawtooth');
+ return true;
+}
+function contractAdvance(n){
+ if(!contract||contract.done)return;
+ if(contractDef().kind!=='count')return;
+ contract.progress+=n;
+ if(contract.progress>=contract.goal){
+  contractComplete();
+ }else{
+  const def=contractDef();
+  toast={kind:'star',t:1.2,
+   label:def.name+' '+Math.floor(contract.progress)+
+    ' / '+contract.goal};
+  beep(def.pitch,.09,'sine');
+ }
+}
+function contractOnSlash(heavy,air){
+ if(heavy)contractHeavyT=.45;
+ if(air)contractAirT=.45;
+}
+function contractOnKill(e){
+ if(!contract||contract.done)return;
+ if(contract.id==='hunter'&&(e.elite||e.support)){
+  contractAdvance(1);
+  return;
+ }
+ if(contract.id==='executioner'&&contractHeavyT>0&&!e.boss){
+  contractAdvance(1);
+  return;
+ }
+ if(contract.id==='aerial'&&contractAirT>0&&!e.boss){
+  contractAdvance(1);
+  return;
+ }
+ if(e.boss&&contract.room&&contract.room.kind==='boss'){
+  contractOnRoomClear();
+ }
+}
+function contractOnHurt(){
+ if(!contract||contract.done)return;
+ if(contract.id==='untouched'){
+  contractFail('a heart was lost');
+ }
+}
+function contractOnParry(){
+ if(contract&&contract.id==='parry')contractAdvance(1);
+}
+function contractOnPickup(pk){
+ if(!contract||contract.id!=='collector')return;
+ if(pk&&pk.kind==='shopitem')return;
+ contractAdvance(1);
+}
+function contractOnRoomClear(){
+ if(!contract||contract.done)return;
+ if(contract.room!==room)return;
+ if(contract.id==='swift'){
+  if(contract.time<=contract.goal)contractComplete();
+  else contractFail('the clock ran out');
+ }else if(contract.id==='untouched'){
+  contractComplete();
+ }else if(contract.id==='survivor'){
+  if(life<=3.5)contractComplete();
+  else contractFail('too much clock left');
+ }else if(contractDef().kind==='count'){
+  contractFail('the room cleared first');
+ }
+}
+function contractUpdate(dt){
+ if(contractBanner){
+  contractBanner.t-=dt;
+  if(contractBanner.t<=0)contractBanner=null;
+ }
+ for(const fx of contractFx){
+  fx.t-=dt;
+  fx.r=lerp(fx.r,fx.maxR,1-Math.pow(.001,dt));
+ }
+ contractFx=contractFx.filter(fx=>fx.t>0);
+ contractHeavyT=Math.max(0,contractHeavyT-dt);
+ contractAirT=Math.max(0,contractAirT-dt);
+ if(state!=='play'||!contract||contract.done)return;
+ if(contract.room!==room)return;
+ contract.time+=dt;
+ contract.peakCombo=Math.max(contract.peakCombo,combo);
+ if(contract.id==='swift'&&contract.time>contract.goal){
+  contractFail('the clock ran out');
+  return;
+ }
+ if(contract.id==='combo'){
+  contract.progress=contract.peakCombo;
+  if(contract.progress>=contract.goal){
+   contractComplete();
+   return;
+  }
+ }
+ if(contract.id==='dashdancer'){
+  const gained=perfects-contract.startPerfects;
+  if(gained>contract.progress){
+   contract.progress=gained;
+   if(contract.progress>=contract.goal){
+    contractComplete();
+    return;
+   }
+  }
+ }
+ if(contract.id==='reaction'){
+  const gained=aetherRunReactions-contract.startReactions;
+  if(gained>contract.progress){
+   contract.progress=gained;
+   if(contract.progress>=contract.goal){
+    contractComplete();
+    return;
+   }
+  }
+ }
+ if(contract.id==='font'&&aetherFont){
+  const inside=Math.hypot(P.x-aetherFont.x,
+   P.z-aetherFont.z)<1.25&&P.y<.8;
+  if(inside){
+   contract.fontTime+=dt;
+   contract.progress=contract.fontTime;
+   if(contract.progress>=contract.goal){
+    contractComplete();
+   }
+  }
+ }
+}
+function contractProgressFrac(){
+ if(!contract)return 0;
+ if(contract.id==='swift'){
+  return clamp(1-contract.time/contract.goal,0,1);
+ }
+ if(contract.id==='untouched'||contract.id==='survivor'){
+  return contract.done?1:.5;
+ }
+ return clamp(contract.progress/contract.goal,0,1);
+}
+function contractProgressText(){
+ if(!contract)return'';
+ if(contract.id==='swift'){
+  return Math.max(0,contract.goal-contract.time)
+   .toFixed(1)+'s LEFT';
+ }
+ if(contract.id==='untouched')return'NO HEART LOST';
+ if(contract.id==='survivor'){
+  return 'CLEAR AT '+life.toFixed(1)+'s OR LESS';
+ }
+ if(contract.id==='font'){
+  return contract.progress.toFixed(1)+' / '+
+   contract.goal+'s IN RING';
+ }
+ return Math.floor(contract.progress)+' / '+contract.goal;
+}
+function contractResetRun(){
+ contract=null;
+ contractStreak=0;
+ contractBanner=null;
+ contractFx=[];
+ contractHeavyT=0;
+ contractAirT=0;
+ contractRunDone=0;
+}
+function contractPriorityFoe(){
+ if(!contract||contract.id!=='hunter')return null;
+ return enemies.find(e=>!e.dead&&(e.elite||e.support))||null;
+}
+function contractDraw(){
+ if(state!=='play')return;
+ for(const fx of contractFx){
+  const alpha=clamp(fx.t/.5,0,1)*.8;
+  torus(fx.x,.13,fx.z,fx.r,.06,fx.hex,0,0,alpha,26,6);
+ }
+ if(!contract||contract.done)return;
+ const def=contractDef();
+ const target=contractPriorityFoe();
+ if(target){
+  const bob=2.35+Math.sin(t*4)*.18+(target.y||0);
+  cone(target.x,bob,target.z,.3,.62,def.hex,
+   0,Math.PI,.95,8);
+  torus(target.x,.1+(target.y||0),target.z,
+   (target.r||.5)+.42,.06,def.hex,0,0,.9,22,6);
+  for(let i=0;i<4;i++){
+   const a=t*2.6+i*1.571;
+   box(target.x+Math.cos(a)*.85,.5+(target.y||0),
+    target.z+Math.sin(a)*.85,.13,.13,.13,def.hex,a,0,.9);
+  }
+ }
+ if(contract.id==='font'&&aetherFont){
+  torus(aetherFont.x,.22,aetherFont.z,1.5,.07,def.hex,
+   0,0,.75+.25*Math.sin(t*5),28,6);
+ }
+ if(contract.id==='collector'){
+  for(const pk of pickups){
+   if(pk.got||pk.kind==='shopitem')continue;
+   cone(pk.x,1.55+Math.sin(t*4+pk.ph)*.12,pk.z,
+    .16,.4,def.hex,0,Math.PI,.9,7);
+  }
+ }
+}
+function contractDrawIcon(id,cx,cy,s,css){
+ x.save();
+ x.translate(cx,cy);
+ x.scale(s,s);
+ x.fillStyle=css;
+ x.strokeStyle=css;
+ x.lineWidth=5;
+ x.lineCap='round';
+ if(id==='swift'||id==='survivor'){
+  x.beginPath();x.arc(0,2,17,0,6.29);x.stroke();
+  x.beginPath();x.moveTo(0,2);x.lineTo(0,-11);
+  x.moveTo(0,2);x.lineTo(9,6);x.stroke();
+  x.beginPath();x.moveTo(-7,-22);x.lineTo(7,-22);x.stroke();
+ }else if(id==='untouched'){
+  x.beginPath();
+  x.moveTo(0,20);
+  x.bezierCurveTo(-24,2,-15,-18,0,-8);
+  x.bezierCurveTo(15,-18,24,2,0,20);
+  x.fill();
+ }else if(id==='hunter'||id==='executioner'){
+  x.beginPath();
+  x.moveTo(0,-24);x.lineTo(7,8);x.lineTo(20,16);
+  x.lineTo(3,16);x.lineTo(3,24);x.lineTo(-3,24);
+  x.lineTo(-3,16);x.lineTo(-20,16);x.lineTo(-7,8);
+  x.closePath();x.fill();
+ }else if(id==='parry'){
+  x.beginPath();
+  x.moveTo(0,-22);x.lineTo(18,-14);x.lineTo(18,4);
+  x.quadraticCurveTo(18,18,0,24);
+  x.quadraticCurveTo(-18,18,-18,4);
+  x.lineTo(-18,-14);x.closePath();x.fill();
+ }else if(id==='collector'||id==='font'){
+  x.beginPath();x.arc(0,0,19,0,6.29);x.stroke();
+  x.beginPath();x.arc(0,0,7,0,6.29);x.fill();
+ }else{
+  for(let i=0;i<5;i++){
+   const a=-Math.PI/2+i*6.283/5;
+   const a2=a+Math.PI/5;
+   if(i===0)x.moveTo(Math.cos(a)*22,Math.sin(a)*22);
+   else x.lineTo(Math.cos(a)*22,Math.sin(a)*22);
+   x.lineTo(Math.cos(a2)*10,Math.sin(a2)*10);
+  }
+  x.closePath();x.fill();
+ }
+ x.restore();
+}
+function contractHud(){
+ if(state!=='play'||paused||!contract)return;
+ const def=contractDef();
+ x.save();
+ x.fillStyle='rgba(22,10,42,.74)';
+ x.beginPath();
+ x.roundRect(506,452,196,66,14);
+ x.fill();
+ x.strokeStyle=contract.done?
+  (contract.failed?'#ff3344':'#7dff6a'):def.css;
+ x.lineWidth=2;
+ x.stroke();
+ contractDrawIcon(contract.id,536,485,.78,def.css);
+ x.textAlign='left';
+ x.fillStyle='#ffffff';
+ x.font='900 17px system-ui,sans-serif';
+ x.fillText(def.name+' T'+contract.tier,564,480);
+ x.font='800 13px system-ui,sans-serif';
+ x.fillStyle=def.css;
+ x.fillText(contract.done?
+  (contract.failed?'BROKEN':'PAID · x'+contractStreak):
+  contractProgressText(),564,499);
+ x.fillStyle='rgba(255,255,255,.18)';
+ x.fillRect(564,506,122,6);
+ x.fillStyle=def.css;
+ x.fillRect(564,506,122*contractProgressFrac(),6);
+ x.restore();
+ if(contractBanner){
+  const alpha=clamp(contractBanner.t/.45,0,1);
+  x.save();
+  x.globalAlpha=alpha;
+  x.textAlign='center';
+  x.font='900 34px system-ui,sans-serif';
+  x.lineWidth=7;
+  x.strokeStyle='rgba(22,10,42,.9)';
+  x.strokeText(contractBanner.text,360,500);
+  x.fillStyle=contractBanner.css;
+  x.fillText(contractBanner.text,360,500);
+  x.restore();
+ }
+}
+function contractSelftest(ok){
+ const saved={
+  state:state,paused:paused,enemies:enemies,room:room,
+  essence:essence,life:life,score:score,combo:combo,
+  comboT:comboT,toast:toast,shake:shake,invuln:invuln,
+  kills:kills,pickups:pickups,level:level,shield:shield,
+  perfects:perfects,reactions:aetherRunReactions,
+  px:P.x,pz:P.z,py:P.y,php:P.hp,
+  contract:contract,streak:contractStreak,
+  banner:contractBanner,fx:contractFx,
+  heavyT:contractHeavyT,airT:contractAirT,
+  runDone:contractRunDone,font:aetherFont,
+  saveContract:JSON.parse(JSON.stringify(SAVE.contract))
+ };
+ const foe=(x,z,hp)=>({x:x,z:z,r:.5,hp:hp||40,maxhp:hp||40,
+  vx:0,vz:0,ph:0,cd:9,flash:0,tele:0});
+ const setContract=(id,goal)=>{
+  contract={id:id,room:room,goal:goal,progress:0,time:0,
+   tier:2,done:false,failed:false,startPerfects:perfects,
+   startReactions:aetherRunReactions,peakCombo:0,
+   fontTime:0};
+ };
+ try{
+  state='play';paused=false;level=3;
+  room={kind:'fight',gx:1,gy:2,layout:3,cleared:false};
+  enemies=[foe(0,-2),foe(1,-2)];
+  pickups=[];aetherFont=null;
+  contractResetRun();
+  ok('contract-catalogue',
+   CONTRACT_ORDER.length===12&&
+   CONTRACT_ORDER.every(id=>CONTRACT_DEFS[id].blurb.length>12));
+  contractRoomSetup(room);
+  ok('contract-room-posts',
+   !!contract&&CONTRACT_ORDER.includes(contract.id)&&
+   contract.goal>0&&contract.tier>=1);
+  const firstId=contract.id;
+  contractRoomSetup(room);
+  ok('contract-no-repost',contract.id===firstId);
+  ok('contract-shop-none',
+   (contractRoomSetup({kind:'shop',gx:0,gy:0,cleared:false}),
+    contract===null));
+  room={kind:'fight',gx:1,gy:2,layout:3,cleared:false};
+  enemies=[Object.assign(foe(0,-2),{elite:true})];
+  ok('contract-hunter-feasible',
+   contractFeasible(room).includes('hunter'));
+  aetherFont={x:0,z:0,el:'burn',tick:0};
+  ok('contract-font-feasible',
+   contractFeasible(room).includes('font'));
+  aetherFont=null;
+  setContract('combo',10);
+  combo=7;contractUpdate(.1);
+  ok('contract-combo-tracks',
+   contract.progress===7&&!contract.done);
+  combo=11;contractUpdate(.1);
+  ok('contract-combo-pays',
+   contract.done&&contractStreak===1);
+  setContract('parry',2);
+  contractOnParry();
+  ok('contract-parry-progress',
+   contract.progress===1&&!contract.done);
+  contractOnParry();
+  ok('contract-parry-pays',contract.done&&contractStreak===2);
+  setContract('executioner',2);
+  contractOnSlash(true,false);
+  contractOnKill(foe(0,0,1));
+  ok('contract-executioner-heavy',
+   contract.progress===1&&contractHeavyT>0);
+  contractHeavyT=0;
+  contractOnKill(foe(0,0,1));
+  ok('contract-executioner-needs-heavy',
+   contract.progress===1);
+  setContract('aerial',1);
+  contractOnSlash(false,true);
+  contractOnKill(foe(0,0,1));
+  ok('contract-aerial-pays',contract.done);
+  setContract('collector',2);
+  contractOnPickup({kind:'rose'});
+  contractOnPickup({kind:'shopitem'});
+  ok('contract-collector-skips-shop',
+   contract.progress===1);
+  contractOnPickup({kind:'heart'});
+  ok('contract-collector-pays',contract.done);
+  setContract('hunter',1);
+  enemies=[Object.assign(foe(0,-2),{support:'healer'})];
+  ok('contract-hunter-marks',!!contractPriorityFoe());
+  contractOnKill(enemies[0]);
+  ok('contract-hunter-pays',contract.done);
+  setContract('reaction',2);
+  aetherRunReactions+=2;
+  contractUpdate(.1);
+  ok('contract-reaction-pays',contract.done);
+  setContract('dashdancer',2);
+  perfects+=2;
+  contractUpdate(.1);
+  ok('contract-dashdancer-pays',contract.done);
+  aetherFont={x:0,z:0,el:'burn',tick:0};
+  P.x=0;P.z=0;P.y=0;
+  setContract('font',1);
+  contractUpdate(.6);
+  ok('contract-font-vigil',contract.progress>.5);
+  contractUpdate(.6);
+  ok('contract-font-pays',contract.done);
+  aetherFont=null;
+  setContract('untouched',1);
+  contractOnHurt();
+  ok('contract-untouched-breaks',
+   contract.done&&contract.failed&&contractStreak===0);
+  setContract('untouched',1);
+  P.hp=2;
+  contractOnRoomClear();
+  ok('contract-untouched-clear-pays',
+   contract.done&&!contract.failed&&P.hp===3);
+  setContract('swift',5);
+  contract.time=3;
+  contractOnRoomClear();
+  ok('contract-swift-clear-pays',contract.done);
+  setContract('swift',5);
+  contractUpdate(6);
+  ok('contract-swift-expires',
+   contract.done&&contract.failed);
+  setContract('survivor',1);
+  life=2.5;
+  contractOnRoomClear();
+  ok('contract-survivor-pays',contract.done);
+  setContract('survivor',1);
+  life=8;
+  contractOnRoomClear();
+  ok('contract-survivor-breaks',contract.failed);
+  setContract('combo',99);
+  contractOnRoomClear();
+  ok('contract-count-clear-fails',contract.failed);
+  const essBefore=essence;
+  setContract('parry',1);
+  contractStreak=4;
+  contractAdvance(1);
+  ok('contract-streak-pays-more',
+   contract.done&&essence>essBefore&&contractStreak===5);
+  ok('contract-progress-frac',
+   contractProgressFrac()>=0&&contractProgressFrac()<=1);
+  setContract('combo',10);
+  contract.progress=5;
+  ok('contract-progress-text',
+   contractProgressText().includes('5 / 10'));
+  const labels=[];
+  const oldFill=x.fillText;
+  try{
+   x.fillText=function(text){labels.push(String(text))};
+   contractHud();
+  }finally{
+   x.fillText=oldFill;
+  }
+  ok('contract-hud-readout',
+   labels.some(label=>label.includes('COMBO')));
+  enemies=[Object.assign(foe(0,-2),{elite:true})];
+  setContract('hunter',1);
+  const oldV=V;
+  V=[];
+  try{
+   contractDraw();
+   ok('contract-draw-builds-geometry',V.length>100);
+  }finally{
+   V=oldV;
+  }
+  ok('contract-save-shape',
+   SAVE.contract.done>=0&&SAVE.contract.byType&&
+   SAVE.contract.bestStreak>=1);
+ }finally{
+  state=saved.state;paused=saved.paused;
+  enemies=saved.enemies;room=saved.room;
+  essence=saved.essence;life=saved.life;score=saved.score;
+  combo=saved.combo;comboT=saved.comboT;toast=saved.toast;
+  shake=saved.shake;invuln=saved.invuln;kills=saved.kills;
+  pickups=saved.pickups;level=saved.level;shield=saved.shield;
+  perfects=saved.perfects;
+  aetherRunReactions=saved.reactions;
+  P.x=saved.px;P.z=saved.pz;P.y=saved.py;P.hp=saved.php;
+  contract=saved.contract;contractStreak=saved.streak;
+  contractBanner=saved.banner;contractFx=saved.fx;
+  contractHeavyT=saved.heavyT;contractAirT=saved.airT;
+  contractRunDone=saved.runDone;aetherFont=saved.font;
+  SAVE.contract=saved.saveContract;
+  save();
+ }
+}
 /* ONE clean cluster: core 2x2 bottom-right, sword only accent.
    Tools appear only once unlocked, one small rail above the core.
    Locked tools are not drawn at all - no grey clutter. */
@@ -4129,7 +4780,7 @@ function bossExpansionSelftest(ok){
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
- setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);
+ setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
  pickups=r.savedPickups?r.savedPickups.slice():[];
  if(r.props.gate&&!r.props.chestTaken&&!pickups.some(pk=>pk.kind==='chest'))
@@ -4155,7 +4806,7 @@ function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs
    add(2.2,-.6,'essence',null,'ROSE JACKPOT - +11 rose essence')}}
  if(r.kind==='boss'){boss={x:0,z:-3.2,y:0,r:0.95,hp:Math.round((24+level*4+(ng?16:0))*(mode==='arcade'?1+floorN*.12:1)),maxhp:Math.round((24+level*4+(ng?16:0))*(mode==='arcade'?1+floorN*.12:1)),vx:0,vz:0,ph:0,cd:2,boss:true,flash:0,slamT:0,slamX:0,slamZ:0,alt:0};
   const def=bossForLevel(level);if(def){boss.variant=def.id;boss.color=def.color;boss.phase=1;boss.warning=null;toast={kind:'star',t:3,label:def.name+' - WATCH THE WARNING',roomBanner:true}}
-  enemies.push(boss);return}
+  enemies.push(boss);contractRoomSetup(r);return}
  if(!r.spawned){r.spawned=true;
  if(r.kind==='key')pickups.push({x:0,z:-1.5,kind:'key',ph:rnd()*6});
  if(r.kind==='gift')pickups.push({x:0,z:-1.5,kind:'gift',ph:rnd()*6,
@@ -4239,6 +4890,7 @@ function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs
   else if(vei)toast={kind:'bolt',t:3.4,label:'VEIL DUELIST - ITS CHARGE CURVES, DODGE INTO IT'};
  }
  if(r.kind==='fight'&&r.layout!==7)waveStart(r,enemies.length);
+ contractRoomSetup(r);
  if(r.elite&&enemies.some(e=>e.elite)&&state==='play')
   toast={kind:'star',t:2.4,label:eliteName()+' - '+eliteDef(enemies.find(e=>e.elite)).name}}
 function burst(x,y,z,hex,n,sp){for(let i=0;i<n;i++)parts.push({x,y,z,
@@ -4351,7 +5003,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -4417,7 +5069,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
- if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;
+ if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -4443,7 +5095,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);
+  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -4550,7 +5202,7 @@ function hitEye(eye){if(eye.hit)return;eye.hit=true;
  else pickups.push({x:eye.x,z:eye.z+1.4,kind:'heart',ph:0})}
 function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||state!=='play')return;
  chain=chainT>0?chain%3+1:1;chainT=.95+augRank('tempo')*.12;slashKind=chain;
- const heavy=chain===3,air=P.y>.25;
+ const heavy=chain===3,air=P.y>.25;contractOnSlash(heavy,air);
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=comboDuration();addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -4605,7 +5257,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
     beep(1760,.16,'triangle');
     let ne=null,nd2=3.4;for(const e of enemies){const dd=Math.hypot(e.x-P.x,e.z-P.z);
      if(dd<nd2){nd2=dd;ne=e}}
-    if(ne&&!ne.boss)ne.stun=Math.max(ne.stun||0,1.6+augRank('riposte')*.2);aetherParryArc(ne);stanceOnParry();
+    if(ne&&!ne.boss)ne.stun=Math.max(ne.stun||0,1.6+augRank('riposte')*.2);aetherParryArc(ne);stanceOnParry();contractOnParry();
     return}
    invuln=.45;
    P.vx-=dx/d*4;P.vz-=dz/d*4;burst(P.x+Math.sin(P.face)*.6,1.1,
@@ -4615,7 +5267,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=stanceDamageTaken(n);stanceOnHurt(n,sx,sz);P.hp-=n;invuln=1;combo=0;shake=.35;
+ n=stanceDamageTaken(n);stanceOnHurt(n,sx,sz);contractOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -4628,7 +5280,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt;if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -4849,7 +5501,7 @@ function update(dt){t+=dt;
  for(const pk of pickups){pk.ph+=dt*3;const d=Math.hypot(pk.x-P.x,pk.z-P.z);
   if(pk.kind!=='chest'&&pk.kind!=='key'&&pk.kind!=='smallkey'&&(pk.kind==='rose'||magnetT>0)&&d<(magnetT>0?5:2.6)){pk.x=lerp(pk.x,P.x,dt*5);pk.z=lerp(pk.z,P.z,dt*5)}
   if(pk.kind==='shopitem')continue; /* tap prompt buys, no accidental walk-buy */
-  if(d<.85&&!pk.got){pk.got=true;addScore(120);beep(1046,.14,'triangle');
+  if(d<.85&&!pk.got){pk.got=true;contractOnPickup(pk);addScore(120);beep(1046,.14,'triangle');
    burst(pk.x,1,pk.z,0xffd166,16,3);
    if(pk.kind==='key')keys++;
    if(pk.kind==='smallkey'){smallKeys++;toast={kind:'key',t:1.2}}
@@ -5564,7 +6216,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
- aetherDraw();stanceDraw();weatherDraw();
+ aetherDraw();stanceDraw();weatherDraw();contractDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -6067,7 +6719,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();waveHud();}
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();waveHud();}
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -6996,6 +7648,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   aetherSelftest(ok);
   stanceSelftest(ok);
   weatherSelftest(ok);
+  contractSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
