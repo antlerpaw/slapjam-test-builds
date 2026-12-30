@@ -703,7 +703,7 @@ let best=SAVE.best;
 const DEATH_LINES=['THE SAINT FALLS. THE GHOST RISES.','TEN SECONDS. ONE MORE CHANCE.','EVEN SAINTS BREAK.','DEATH OPENS ANOTHER DOOR.','THE CLOCK WINS THIS ROUND.','ROSES BLOOM FROM RUIN.','FALL DOWN. RISE SHARPER.','YOUR GHOST REMEMBERS.'];
 const WIN_LINES=['THE SAINT SEES ANOTHER DAWN.','TEN SECONDS WERE ENOUGH.','THE TEMPLE BOWS AT LAST.','DEATH CAN WAIT.'];
 const ROOM_BANNERS={start:['SANCTUARY','BEGIN YOUR JOURNEY'],fight:['FIGHT ROOM','CLEAR THE ROOM'],boss:['THE SAINT','FACE THE FINAL JUDGMENT'],shop:['ROSE SHOP','SPEND WHAT YOU HAVE EARNED'],shrine:['SHRINE','CLAIM A BLESSING'],gift:['GIFT ROOM','FORTUNE FAVORS THE BOLD'],key:['KEY ROOM','THE BOSS DOOR AWAITS'],secret:['SECRET ROOM','A HIDDEN REWARD AWAITS']};
-const TUTORIAL_HINTS=['DRAG LEFT TO MOVE','TAP THE SWORD TO SLASH','TAP THE BOLT TO DASH','COLLECT 2 KEYS FOR THE BOSS'];
+const TUTORIAL_HINTS=['DRAG LEFT TO MOVE','TAP THE SWORD TO SLASH','TAP THE BOLT TO DASH','COLLECT 2 KEYS FOR THE BOSS','SPEND ROSE RESONANCE: TAP A POWER OR PRESS 5-8'];
 let tutorialTime=0,deathLine=DEATH_LINES[0],deathCause='',winLine=WIN_LINES[0];
 function finishTutorial(){if(!SAVE.tutorialDone){SAVE.tutorialDone=true;save()}tutorialTime=0}
 const LORE=['THE SAINT DIES EVERY 10 SECONDS.', 'RELICS REMAIN. THE GHOST SHOWS THE WAY.'];
@@ -1071,12 +1071,45 @@ function tickAchToast(dt){if(achToast&&(achToast.t-=dt)<=0)achToast=achQueue.shi
 function addScore(n){score+=Math.round(n*(feverT>0?2:1)*(ng?2:1))}
 const P={x:0,z:2.6,y:0,vy:0,vx:0,vz:0,face:Math.PI,hp:3,maxhp:3,moving:0};
 const joy={on:false,id:-1,ox:138,oy:1112,dx:0,dy:0};
+/* Resonance powers: essence is the shared rose currency. Each activation is
+   transactional (cost is paid only when ready) and updates its cooldown once. */
+const RESONANCE_POWERS={
+ pulse:{name:'ROSE PULSE',cost:5,cooldown:4.5,hint:'PULSE / 5 rose: stun and strike nearby foes',color:'#ff5d8f'},
+ aegis:{name:'SAINT AEGIS',cost:7,cooldown:8,hint:'AEGIS / 7 rose: gain a shield and brief ward',color:'#9be7ff'},
+ bloom:{name:'SECOND BLOOM',cost:9,cooldown:12,hint:'BLOOM / 9 rose: heal and gain time',color:'#ffd166'},
+ echo:{name:'GHOST ECHO',cost:6,cooldown:6.5,hint:'ECHO / 6 rose: blast and stagger all foes',color:'#b388ff'}
+};
+const resonanceState={pulse:0,aegis:0,bloom:0,echo:0};
+const RESONANCE_BTNS=Object.keys(RESONANCE_POWERS).map((id,i)=>({id:'power-'+id,x:292+i*78,y:744,r:31}));
+function resonanceReady(id){const d=RESONANCE_POWERS[id];return !!d&&state==='play'&&!paused&&resonanceState[id]<=0&&essence>=d.cost}
+function castResonance(id){
+ const d=RESONANCE_POWERS[id];if(!d||!resonanceReady(id))return false;
+ essence-=d.cost;resonanceState[id]=d.cooldown;
+ if(id==='pulse'){
+  for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<3.3){
+   e.stun=Math.max(e.stun||0,1.15);damageEnemy(e,2,(e.x-P.x)*2.2,(e.z-P.z)*2.2)}
+  burst(P.x,1,P.z,0xff5d8f,34,5.2);shake=Math.max(shake,.16);toast={kind:'rose',t:1.3,label:'ROSE PULSE'};beep(620,.16,'triangle');
+ }else if(id==='aegis'){
+  shield=Math.min(4,shield+1);invuln=Math.max(invuln,.9);slowT=Math.max(slowT,.7);
+  for(const e of enemies)if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.2)e.stun=Math.max(e.stun||0,.65);
+  burst(P.x,1.1,P.z,0x9be7ff,26,4.2);toast={kind:'shield',t:1.3,label:'SAINT AEGIS'};beep(1040,.18,'sine');
+ }else if(id==='bloom'){
+  P.hp=Math.min(P.maxhp,P.hp+1);life=Math.min(maxLife,life+1.6);combo=Math.max(0,combo)+1;comboT=comboDuration();
+  burst(P.x,1.2,P.z,0xffd166,28,4.5);toast={kind:'clock',t:1.4,label:'SECOND BLOOM +HP +TIME'};beep(880,.2,'sine');
+ }else{
+  for(const e of [...enemies])if(!e.dead){e.stun=Math.max(e.stun||0,1.35);damageEnemy(e,1,(e.x-P.x)*1.8,(e.z-P.z)*1.8)}
+  burst(P.x,1.2,P.z,0xb388ff,40,6);toast={kind:'star',t:1.3,label:'GHOST ECHO'};beep(740,.2,'triangle');
+ }
+ return true
+}
+function resonanceUpdate(dt){for(const id in resonanceState)resonanceState[id]=Math.max(0,resonanceState[id]-dt)}
 /* ONE clean cluster: core 2x2 bottom-right, sword only accent.
    Tools appear only once unlocked, one small rail above the core.
    Locked tools are not drawn at all - no grey clutter. */
 const CORE_BTNS=[{id:'shield',x:492,y:1046,r:47},{id:'slash',x:612,y:1046,r:61},
  {id:'jump',x:492,y:1174,r:47},{id:'dash',x:612,y:1174,r:47}];
 function visibleBtns(){const out=CORE_BTNS.map(b=>bigTouchButtons?{...b,x:b.x===492?470:625,y:b.y===1046?1020:1180,r:b.id==='slash'?69:60}:{...b});
+ out.push(...RESONANCE_BTNS);
  const tools=TOOL_ORDER.filter(k=>hasTool(k));
  tools.forEach((k,i)=>out.push({id:k,x:(bigTouchButtons?625:612)-(tools.length-1-i)*(bigTouchButtons?94:86),y:bigTouchButtons?870:936,r:bigTouchButtons?42:35}));
  return out}
@@ -1956,7 +1989,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
 function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;
- tutorialTime=SAVE.tutorialDone?0:8;
+ tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0};bellArmed=false;decoy=null;vampKills=0;
  smallKeys=0;
@@ -2229,7 +2262,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt;if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -3539,6 +3572,7 @@ function hud(){x.clearRect(0,0,W,H);
     ['DECEM DRUM','Step on the glowing gold pad to the beat.'],
     ['UPGRADES','Choose a permanent upgrade after each death.'],
     ['ROSES + RELICS','Collect roses for upgrades and find relics in rooms.'],
+    ['RESONANCE POWERS','Spend rose essence: Pulse 5, Aegis 7, Bloom 9, Echo 6. Tap a power or press 5-8.'],
     ['GOAL','Collect boss keys and defeat the Saint.']];
    lines.forEach((L,i)=>{const ly=262+i*62;
     x.fillStyle='#ffd166';x.font='900 30px system-ui,sans-serif';
@@ -3744,8 +3778,8 @@ function hud(){x.clearRect(0,0,W,H);
   x.fillStyle='#fff';x.fillText((BOSS_ARCHIVE.find(b=>b.id===boss.variant)||{name:'THE SAINT'}).name,232,123);
   for(let i=0;i<3;i++){x.fillStyle=i<(boss.phase||1)?'#ffd166':'rgba(255,255,255,.3)';
    x.beginPath();x.arc(374+i*26,118,8,0,6.29);x.fill()}}
- if(state==='play'&&!paused&&tutorialTime>0){const elapsed=8-tutorialTime,alpha=Math.min(1,(elapsed%2)*4,(2-elapsed%2)*4);
-  x.save();x.globalAlpha=alpha;pill(360,850,610,48);x.fillStyle='#fff';x.font='900 25px system-ui,sans-serif';x.textAlign='center';x.fillText(TUTORIAL_HINTS[Math.min(3,Math.floor(elapsed/2))],360,859);x.restore()}
+ if(state==='play'&&!paused&&tutorialTime>0){const elapsed=10-tutorialTime,alpha=Math.min(1,(elapsed%2)*4,(2-elapsed%2)*4);
+  x.save();x.globalAlpha=alpha;pill(360,850,610,48);x.fillStyle='#fff';x.font='900 25px system-ui,sans-serif';x.textAlign='center';x.fillText(TUTORIAL_HINTS[Math.min(4,Math.floor(elapsed/2))],360,859);x.restore()}
  if(state==='card'){x.fillStyle='rgba(16,6,30,.72)';x.fillRect(0,0,W,H);
   x.textAlign='center';
   if(cardPhase==='choose'){
@@ -3854,12 +3888,13 @@ function hud(){x.clearRect(0,0,W,H);
  x.arc(joy.ox+joy.dx*38,joy.oy+joy.dy*38,37,0,6.29);x.fill();
  x.strokeStyle='rgba(255,255,255,.75)';x.lineWidth=2;x.stroke();
  pawIcon(joy.ox+joy.dx*38,joy.oy+joy.dy*38,.88,'#fff');
- for(const b of visibleBtns()){const cd=b.id==='slash'?slashCd:b.id==='dash'?dashCd:
+ for(const b of visibleBtns()){const powerId=b.id.startsWith('power-')?b.id.slice(6):null;
+  const cd=powerId?resonanceState[powerId]:b.id==='slash'?slashCd:b.id==='dash'?dashCd:
     b.id==='hook'?hookCd:b.id==='bomb'?bombCd:b.id==='boom'?boomCd:
     b.id==='bow'?bowCd:0;
-  const empty=(b.id==='bomb'&&bombs<=0)||(b.id==='bow'&&arrows<=0);
+  const empty=(b.id==='bomb'&&bombs<=0)||(b.id==='bow'&&arrows<=0)||!!(powerId&&essence<RESONANCE_POWERS[powerId].cost);
   const dim=cd>0||empty;
-  x.fillStyle=b.id==='slash'?(dim?'rgba(255,93,143,.45)':'rgba(255,93,143,.95)'):
+  x.fillStyle=powerId?RESONANCE_POWERS[powerId].color:b.id==='slash'?(dim?'rgba(255,93,143,.45)':'rgba(255,93,143,.95)'):
    b.id==='shield'&&blocking?'rgba(77,184,255,.92)':
    dim?'rgba(24,12,44,.38)':'rgba(24,12,44,.68)';
   x.beginPath();x.arc(b.x,b.y,b.r,0,6.29);x.fill();
@@ -3867,7 +3902,8 @@ function hud(){x.clearRect(0,0,W,H);
    b.id==='shield'&&blocking?'#fff':'rgba(255,255,255,.42)';
   x.lineWidth=b.id==='slash'?3:2;x.stroke();
   if(cd>0){x.strokeStyle='rgba(255,209,102,.9)';x.lineWidth=4;x.lineCap='round';
-   x.beginPath();x.arc(b.x,b.y,b.r-4,-1.57,-1.57+(b.id==='slash'?slashProgress():b.id==='dash'?dashProgress():clamp(1-cd/.8,0,1))*6.283);x.stroke()}
+   const fill=powerId?clamp(1-cd/RESONANCE_POWERS[powerId].cooldown,0,1):b.id==='slash'?slashProgress():b.id==='dash'?dashProgress():clamp(1-cd/.8,0,1);
+   x.beginPath();x.arc(b.x,b.y,b.r-4,-1.57,-1.57+fill*6.283);x.stroke()}
   const is=b.r/58;
   x.save();if(dim)x.globalAlpha=.45;
   if(b.id==='slash'){if(activeWeapon==='sword')swordIcon(b.x,b.y,1.12);else{const wc=WEAPON_DATA[activeWeapon].color;x.strokeStyle='#'+wc.toString(16).padStart(6,'0');x.lineWidth=7;x.lineCap='round';x.beginPath();x.moveTo(b.x-15,b.y+15);x.lineTo(b.x+13,b.y-13);x.stroke();x.fillStyle='#fff';x.font='900 15px system-ui';x.textAlign='center';x.fillText(activeWeapon==='glaive'?'G':activeWeapon==='twin'?'II':'B',b.x,b.y+28);x.textAlign='left'}}
@@ -3878,6 +3914,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(b.id==='bomb')bombIcon(b.x,b.y,is);
   else if(b.id==='boom')boomIcon(b.x,b.y,is);
   else if(b.id==='bow')bowIcon(b.x,b.y,is);
+  else if(powerId){starIcon(b.x,b.y,.52,RESONANCE_POWERS[powerId].color);x.fillStyle='#fff';x.font='900 13px system-ui,sans-serif';x.textAlign='center';x.fillText(String(5+Object.keys(RESONANCE_POWERS).indexOf(powerId)),b.x,b.y+27);x.font='900 12px system-ui,sans-serif';x.fillText(RESONANCE_POWERS[powerId].cost,b.x,b.y-19)}
   x.restore();
   if(b.id==='bomb'||b.id==='bow'){const n=b.id==='bomb'?bombs:arrows;
    x.fillStyle='rgba(24,12,44,.92)';x.beginPath();
@@ -3972,6 +4009,7 @@ function press(p){
   buyShop(window.__shopBuy);return}
  for(const b of visibleBtns())if(Math.hypot(p.x-b.x,p.y-b.y)<b.r+(bigTouchButtons?0:14)){
   if(b.id==='slash')slash();else if(b.id==='dash')dash();
+  else if(b.id.startsWith('power-'))castResonance(b.id.slice(6));
   else if(b.id==='jump')jump();else if(b.id==='hook')hookshot();
   else if(b.id==='bomb')placeBomb();else if(b.id==='boom')throwBoom();
   else if(b.id==='bow')shootBow();return}}
@@ -3999,6 +4037,7 @@ addEventListener('keydown',e=>{unlockAudio();const k=e.key.toLowerCase();keysDow
  if(settingsOpen){if(k==='escape')closeSettings();return}
  if((k==='f'||k==='shift')&&state==='play')parryT=.24;
  if(k==='m')toggleMute();if((k==='p'||k==='escape')&&state==='play')paused=!paused;if(paused)return;if(k==='j')slash();if(k==='x')cycleWeapon(e.shiftKey?-1:1);if(k==='v')swapWeaponVariant();if(k==='k')dash();if(k==='l'||k===' ')jump();
+ if(k==='5')castResonance('pulse');if(k==='6')castResonance('aegis');if(k==='7')castResonance('bloom');if(k==='8')castResonance('echo');
  if(k==='q'||k==='1')hookshot();if(k==='e'||k==='2')placeBomb();
  if(k==='r'||k==='3')throwBoom();if(k==='t'||k==='4')shootBow();
  if(state==='title'&&k==='h'){state='how';return}
@@ -4141,16 +4180,35 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    ok('big-touch-pause-save',bigTouchButtons!==initialBig&&JSON.parse(localStorage.getItem('das3d-save-v2')).bigTouchButtons===bigTouchButtons);
    const oldTools=SAVE.tools;SAVE.tools={bomb:1,boom:1,bow:1,hook:1};
    bigTouchButtons=true;const large=visibleBtns();bigTouchButtons=false;const normal=visibleBtns();SAVE.tools=oldTools;
-   ok('big-touch-geometry',large.every((b,i)=>b.r>normal[i].r&&b.x-b.r>=252&&b.x+b.r<=W&&b.y-b.r>=0&&b.y+b.r<=H)&&large.every((b,i)=>large.slice(i+1).every(c=>Math.hypot(b.x-c.x,b.y-c.y)>=b.r+c.r)));
+   const largeCore=large.filter(b=>!b.id.startsWith('power-')),normalCore=normal.filter(b=>!b.id.startsWith('power-'));
+   ok('big-touch-geometry',largeCore.every((b,i)=>b.r>normalCore[i].r&&b.x-b.r>=252&&b.x+b.r<=W&&b.y-b.r>=0&&b.y+b.r<=H)&&largeCore.every((b,i)=>largeCore.slice(i+1).every(c=>Math.hypot(b.x-c.x,b.y-c.y)>=b.r+c.r)));
    bigTouchButtons=!initialBig;hud();button=window.__pause.find(b=>b.id==='bigTouch');press({x:button.cx,y:button.cy});
    ok('big-touch-toggle-back',bigTouchButtons===initialBig&&JSON.parse(localStorage.getItem('das3d-save-v2')).bigTouchButtons===initialBig)}
   paused=false;SAVE.tutorialDone=false;startRun('story',1,false);life=99;maxLife=99;muted=true;
-  ok('tutorial-start',tutorialTime===8&&!SAVE.tutorialDone&&TUTORIAL_HINTS.length===4);
+  ok('tutorial-start',tutorialTime===10&&!SAVE.tutorialDone&&TUTORIAL_HINTS.length===5);
   finishTutorial();const savedTutorial=JSON.parse(localStorage.getItem('das3d-save-v2'));
   ok('tutorial-persist',savedTutorial.tutorialDone===true);startRun('story',1,false);
-  ok('tutorial-once',tutorialTime===0);SAVE.tutorialDone=false;tutorialTime=8;
+  ok('tutorial-once',tutorialTime===0);SAVE.tutorialDone=false;tutorialTime=10;
   damageEnemy({x:0,z:0,hp:1,vx:0,vz:0},2,0,0);
   ok('tutorial-first-kill',SAVE.tutorialDone&&tutorialTime===0);
+  {const old={state,paused,essence,life,maxLife,hp:P.hp,maxhp:P.maxhp,shield,enemies,toast,invuln,shake,combo,comboT};
+   try{state='play';paused=false;essence=40;life=5;maxLife=10;P.hp=1;P.maxhp=3;shield=0;enemies=[];toast=null;invuln=0;
+    Object.keys(resonanceState).forEach(id=>resonanceState[id]=0);
+    ok('resonance-catalogue',Object.keys(RESONANCE_POWERS).join('|')==='pulse|aegis|bloom|echo'&&Object.values(RESONANCE_POWERS).every(p=>p.cost>0&&p.cooldown>0&&p.hint));
+    const rose=essence;ok('resonance-pulse-cast',castResonance('pulse')&&essence===rose-5&&resonanceState.pulse===4.5);
+    ok('resonance-cooldown-block',!castResonance('pulse')&&essence===rose-5);
+    const beforeShield=shield;ok('resonance-aegis-effect',castResonance('aegis')&&shield===beforeShield+1&&resonanceState.aegis===8);
+    ok('resonance-bloom-effect',castResonance('bloom')&&P.hp===2&&life===6.6&&resonanceState.bloom===12);
+    ok('resonance-echo-effect',castResonance('echo')&&resonanceState.echo===6.5);
+    const left=essence;essence=0;ok('resonance-insufficient',!castResonance('aegis')&&essence===0);
+    essence=left;resonanceUpdate(1);ok('resonance-cooldown-tick',Math.abs(resonanceState.pulse-3.5)<1e-9&&Math.abs(resonanceState.aegis-7)<1e-9);
+    ok('resonance-touch-buttons',RESONANCE_BTNS.length===4&&RESONANCE_BTNS.every(b=>visibleBtns().some(v=>v.id===b.id)));
+    ok('resonance-key-bindings',document.documentElement.innerHTML.includes("castResonance('pulse')")&&document.documentElement.innerHTML.includes("castResonance('echo')"));
+    ok('resonance-tutorial-hint',TUTORIAL_HINTS[4].includes('5-8')&&hud.toString().includes('Math.min(4,Math.floor(elapsed/2))'));
+    const labels=[],oldFill=x.fillText;try{x.fillText=function(v){labels.push(String(v))};hud()}finally{x.fillText=oldFill}
+    ok('resonance-hud-readout',labels.includes('5')&&labels.includes('9')&&labels.includes('6'));
+    essence=2;ok('resonance-hud-affordability',!resonanceReady('pulse'));
+   }finally{state=old.state;paused=old.paused;essence=old.essence;life=old.life;maxLife=old.maxLife;P.hp=old.hp;P.maxhp=old.maxhp;shield=old.shield;enemies=old.enemies;toast=old.toast;invuln=old.invuln;shake=old.shake;combo=old.combo;comboT=old.comboT;Object.keys(resonanceState).forEach(id=>resonanceState[id]=0)}}
   ok('death-line-pool',DEATH_LINES.length>=8&&new Set(DEATH_LINES).size===DEATH_LINES.length);
   ok('win-line-pool',WIN_LINES.length>=4&&new Set(WIN_LINES).size===WIN_LINES.length);
   const deathIndex=SAVE.deathsTotal;die();ok('death-line-rotation',deathLine===DEATH_LINES[deathIndex%DEATH_LINES.length]&&JSON.parse(localStorage.getItem('das3d-save-v2')).deathsTotal===deathIndex+1);
@@ -4484,10 +4542,10 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('rank-name',rankName()==='SAINT OF TEN SECONDS');
   state='ach';press({x:360,y:1180});ok('ach-back',state==='title'&&achCount()>=0&&ACHS.length===12);
   SAVE.tools={bomb:0,boom:0,bow:0,hook:0};
-  ok('buttons-clean-start',visibleBtns().length===4&&visibleBtns().every(b=>b.x>=445));
+  ok('buttons-clean-start',visibleBtns().filter(b=>!b.id.startsWith('power-')).length===4&&visibleBtns().filter(b=>!b.id.startsWith('power-')).every(b=>b.x>=445));
   for(const tk of TOOL_ORDER)SAVE.tools[tk]=1;
   const vb=visibleBtns();
-  ok('buttons-clean-tools',vb.length===8&&vb.filter(b=>TOOL_ORDER.includes(b.id)).every(b=>b.r===35&&b.y===936));
+  ok('buttons-clean-tools',vb.length===12&&vb.filter(b=>TOOL_ORDER.includes(b.id)).every(b=>b.r===35&&b.y===936));
   joy.on=true;joy.id=77;joy.dx=1;shieldPtr=77;blockHeld=true;endJoy({pointerId:77});
   ok('pointercapture-endjoy',!joy.on&&joy.dx===0&&!blockHeld&&shieldPtr===-1&&typeof hc.setPointerCapture==='function');
   keysDown.w=true;keysDown.f=true;joy.on=true;joy.dx=1;blockHeld=true;shieldPtr=88;resetInputs();
