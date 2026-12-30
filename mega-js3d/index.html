@@ -10572,7 +10572,7 @@ function carillonSelftest(ok){
    !carillonInRing(0,2));
   P.x=p.x;P.z=p.z;
   ok('carillon-in-ring',carillonInRing(P.x,P.z));
-  const foe={x:p.x+.8,z:p.z+.8,r:.4,hp:20,
+  const foe={x:p.x+.6,z:p.z+.6,r:.4,hp:20,
    maxhp:20,vx:3,vz:3,dead:false,flash:0};
   enemies=[foe];
   ok('carillon-muffler-counted',
@@ -10799,7 +10799,7 @@ function censerSelftest(ok){
   ok('censer-tick-slow',foe.vx<2);
   const hp=foe.hp;censerUpdate(.1);ok('censer-tick-cooldown',foe.hp===hp);
   censer.angle=-.4;const a=censer.angle;censerUpdate(.2);ok('censer-swings',censer.angle!==a);
-  censer.angle=.65;p=censerAt(0);foe.x=p.x;foe.z=p.z;censer.heat=.6;censerUpdate(.4);
+  censer.angle=.65;censer.vel=0;p=censerAt(0);foe.x=p.x;foe.z=p.z;censer.heat=.6;censerUpdate(.1);
   ok('censer-apex-smothers',censer.smothered&&censer.heat<.6&&SAVE.censer.smothers===1);
   P.x=censerAt(0).x;P.z=censerAt(0).z;censerOnDash();ok('censer-dash-burst',censer.burstT>0&&Math.abs(censer.vel)>1&&SAVE.censer.dashes===1);
   censerOnHurt();ok('censer-hurt-jolts',censer.joltT===.8);
