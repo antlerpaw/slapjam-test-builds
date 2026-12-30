@@ -3332,7 +3332,7 @@ function weatherSelftest(ok){
   ok('weather-lightning-volts',
    !!aetherMark(a,'volt')||a.dead);
   const c=foe(-3,-4,40);
-  enemies=[c];P.x=0;P.z=0;P.y=0;P.hp=3;invuln=0;
+  enemies=[c];P.x=0;P.z=0;P.y=0;P.hp=3;invuln=0;blocking=false;parryT=0;
   weatherQueueStrike(0,0,'bolt');
   weatherUpdate(1.1);
   ok('weather-lightning-wounds-saint',P.hp<3);
@@ -14550,17 +14550,17 @@ function greenhouseSelftest(ok){
   ok('greenhouse-marked-ring',greenhouseInRing( greenhouse.x,greenhouse.z)&&!greenhouseInRing(0,0));
   combo=8;ok('greenhouse-golden-threshold',greenhouseGolden());combo=0;
   greenhouse.plants[0].phase=.99;greenhouseUpdate(.1);ok('greenhouse-clock-growth-blooms',SAVE.greenhouse.blooms===1&&greenhouse.plants[0].bloom>0);
-  let foe={x:greenhouse.x+1,z:greenhouse.z,r:.3,hp:30,maxhp:30,vx:0,vz:0,dead:false,flash:0};enemies=[foe];
-  greenhouse.plants[1].phase=1;greenhouse.plants[1].cd=0;greenhouseUpdate(.1);
+  let foe={x:greenhouse.x+2.2,z:greenhouse.z,r:.3,hp:30,maxhp:30,vx:0,vz:0,dead:false,flash:0};enemies=[foe];
+  greenhouse.plants[0].phase=1;greenhouse.plants[0].cd=0;greenhouseUpdate(.1);
   ok('greenhouse-bloom-damages-foe',foe.hp<30);ok('greenhouse-bloom-slows-foe',foe.greenhouseSlowT>0&&foe.greenhouseSlow<1);
   greenhouse.plants.forEach(p=>{p.phase=.7;p.cd=0});P.x=greenhouse.x;P.z=greenhouse.z;greenhouseOnDash();
   ok('greenhouse-dash-burst',SAVE.greenhouse.dashes===1&&greenhouse.plants.some(p=>p.bloom>0));
-  comboT=2;greenhouseUpdate(2.1);ok('greenhouse-ring-tends-combo',comboT>2&&SAVE.greenhouse.water>0);
+  enemies=[];comboT=2;greenhouseUpdate(2.1);ok('greenhouse-ring-tends-combo',comboT>2&&SAVE.greenhouse.water>0);
   foe.x=greenhouse.x;foe.z=greenhouse.z;greenhouse.plants.forEach(p=>p.phase=.8);const phase=greenhouse.plants[0].phase;
   greenhouse.clock=0;greenhouseUpdate(.2);ok('greenhouse-crowd-wilts',greenhouse.plants[0].phase<phase&&SAVE.greenhouse.wilt>0);
   enemies=[];greenhouse.plants[0].phase=.8;greenhouseOnHurt();ok('greenhouse-hurt-wilts',greenhouse.plants[0].phase<.8&&SAVE.greenhouse.hurt===1);
   greenhouseOnKill({});ok('greenhouse-kill-counter',SAVE.greenhouse.kills===1);
-  greenhouse.plants.forEach(p=>p.phase=.9);greenhouseClearPaid=false;const e0=essence,l0=life,s0=score;
+  combo=8;greenhouse.plants.forEach(p=>p.phase=.9);greenhouseClearPaid=false;const e0=essence,l0=life,s0=score;
   greenhouseOnRoomClear();ok('greenhouse-clear-rewards',essence>e0&&life>l0&&score>s0);
   ok('greenhouse-clear-counts',SAVE.greenhouse.clears===1&&SAVE.greenhouse.golden===1&&SAVE.greenhouse.bestPlants===5);
   const e1=essence;greenhouseOnRoomClear();ok('greenhouse-clear-once',essence===e1);
