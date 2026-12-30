@@ -5544,6 +5544,597 @@ function orrerySelftest(ok){
   comboT=old.comboT;toast=old.toast;SAVE.orrery=old.save;
  }
 }
+/* CANDLE PROCESSION: the hero is a pilgrim carrying a lit taper.
+   Moving through a fight, key or boss room lays a candle every
+   short stride, so the path you actually walked becomes a ring
+   of small flames. Foes standing in candlelight take burn ticks
+   and move as if wading; foes who reach a candle snuff it out,
+   so a lazy circle defends nothing. Dashing lays tall candles
+   with wider light, a kill relights the oldest snuffed candle,
+   getting hurt stumbles and snuffs the nearest three, and a
+   hot combo makes every flame flare wider. Clearing the room
+   with a long procession still lit pays rose, time and score.
+   Everything is room-local and drawn in the room and HUD. */
+const PROCESSION_ROOMS=['fight','key','boss'];
+const PROCESSION_MAX=14;
+const PROCESSION_STRIDE=.85;
+const PROCESSION_LIFE=9;
+const PROCESSION_TALL_LIFE=14;
+const PROCESSION_RADIUS=.78;
+const PROCESSION_TALL_RADIUS=1.18;
+const PROCESSION_BURN_EVERY=.9;
+const PROCESSION_SNUFF_RANGE=.48;
+const PROCESSION_GRACE=1.1;
+const PROCESSION_HOLD_AT=8;
+SAVE.procession=Object.assign(
+ {laid:0,burns:0,snuffed:0,relit:0,held:0,perfect:0,best:0},
+ SAVE.procession||{});
+for(const k of ['laid','burns','snuffed','relit','held',
+ 'perfect','best']){
+ const v=+SAVE.procession[k];
+ SAVE.procession[k]=Number.isFinite(v)&&v>0?Math.floor(v):0;
+}
+let processionRoom=null;
+let processionCandles=[];
+let processionSnuffed=[];
+let processionFx=[];
+let processionBanner=null;
+let processionLastX=0,processionLastZ=0;
+let processionStrideLeft=0;
+let processionTallNext=0;
+let processionClearPaid=false;
+let processionRoomSnuffed=0;
+let processionRunBurns=0;
+let processionRunHeld=0;
+function processionEligible(r){
+ return !!r&&PROCESSION_ROOMS.includes(r.kind)&&!r.cleared;
+}
+function processionResetRun(){
+ processionRoom=null;
+ processionCandles=[];
+ processionSnuffed=[];
+ processionFx=[];
+ processionBanner=null;
+ processionStrideLeft=0;
+ processionTallNext=0;
+ processionClearPaid=false;
+ processionRoomSnuffed=0;
+ processionRunBurns=0;
+ processionRunHeld=0;
+}
+function processionRoomSetup(r){
+ processionCandles=[];
+ processionSnuffed=[];
+ processionFx=[];
+ processionBanner=null;
+ processionTallNext=0;
+ processionClearPaid=false;
+ processionRoomSnuffed=0;
+ processionStrideLeft=PROCESSION_STRIDE*.4;
+ processionLastX=P.x;
+ processionLastZ=P.z;
+ processionRoom=processionEligible(r)?r:null;
+ if(processionRoom){
+  processionBanner={
+   text:'CANDLE PROCESSION - WALK THE LIGHT',
+   t:1.6
+  };
+ }
+}
+function processionLitCount(){
+ return processionCandles.length;
+}
+function processionFlare(){
+ return combo>=8?1.4:1;
+}
+function processionCandleRadius(c){
+ const base=c.tall?PROCESSION_TALL_RADIUS:PROCESSION_RADIUS;
+ return base*processionFlare();
+}
+function processionLay(x,z){
+ const tall=processionTallNext>0;
+ if(tall)processionTallNext--;
+ const candle={
+  x:x,z:z,tall:tall,
+  life:tall?PROCESSION_TALL_LIFE:PROCESSION_LIFE,
+  age:0,
+  ph:Math.random()*6.283
+ };
+ processionCandles.push(candle);
+ SAVE.procession.laid++;
+ if(processionCandles.length>PROCESSION_MAX){
+  const faded=processionCandles.shift();
+  processionFx.push({
+   x:faded.x,z:faded.z,t:.5,hex:0x8a7a5c,kind:'fade'
+  });
+ }
+ if(processionCandles.length>SAVE.procession.best){
+  SAVE.procession.best=processionCandles.length;
+ }
+ burst(x,.35,z,tall?0xffd166:0xffb35c,tall?12:6,1.8);
+ return candle;
+}
+function processionSnuff(candle,byFoe){
+ const index=processionCandles.indexOf(candle);
+ if(index<0)return false;
+ processionCandles.splice(index,1);
+ processionSnuffed.push({
+  x:candle.x,z:candle.z,tall:candle.tall,wax:6
+ });
+ if(processionSnuffed.length>PROCESSION_MAX){
+  processionSnuffed.shift();
+ }
+ processionFx.push({
+  x:candle.x,z:candle.z,t:.7,hex:0x9a93a8,kind:'smoke'
+ });
+ if(byFoe){
+  processionRoomSnuffed++;
+  SAVE.procession.snuffed++;
+ }
+ burst(candle.x,.5,candle.z,0x9a93a8,8,1.6);
+ return true;
+}
+function processionRelightOldest(){
+ const dead=processionSnuffed.shift();
+ if(!dead)return false;
+ const candle={
+  x:dead.x,z:dead.z,tall:dead.tall,
+  life:dead.tall?PROCESSION_TALL_LIFE:PROCESSION_LIFE,
+  age:0,
+  ph:Math.random()*6.283
+ };
+ processionCandles.push(candle);
+ SAVE.procession.relit++;
+ processionFx.push({
+  x:dead.x,z:dead.z,t:.8,hex:0xffd166,kind:'relight'
+ });
+ burst(dead.x,.6,dead.z,0xffd166,16,2.6);
+ beep(1046,.12,'sine');
+ return true;
+}
+function processionOnDash(){
+ if(!processionRoom||room!==processionRoom)return;
+ processionTallNext=Math.max(processionTallNext,3);
+ processionBanner={text:'TALL CANDLES - DASH LIGHT',t:.9};
+}
+function processionOnHurt(){
+ if(!processionRoom||room!==processionRoom)return;
+ if(!processionCandles.length)return;
+ const nearest=processionCandles.slice().sort((a,b)=>{
+  const da=Math.hypot(a.x-P.x,a.z-P.z);
+  const db=Math.hypot(b.x-P.x,b.z-P.z);
+  return da-db;
+ }).slice(0,3);
+ for(const candle of nearest)processionSnuff(candle,false);
+ processionBanner={
+  text:'STUMBLE - '+nearest.length+' CANDLES SNUFFED',
+  t:1.1
+ };
+}
+function processionOnKill(e){
+ if(!processionRoom||room!==processionRoom)return;
+ for(const candle of processionCandles){
+  candle.life=Math.min(
+   candle.tall?PROCESSION_TALL_LIFE:PROCESSION_LIFE,
+   candle.life+1
+  );
+ }
+ if(processionRelightOldest()){
+  processionBanner={text:'KILL RELIGHTS A CANDLE',t:1};
+ }
+}
+function processionBurnFoe(e,candle){
+ e.candleT=PROCESSION_BURN_EVERY;
+ const dmg=candle.tall?2:1;
+ processionRunBurns++;
+ SAVE.procession.burns++;
+ burst(e.x,.8,e.z,0xffb35c,10,2.4);
+ beep(660,.06,'triangle');
+ damageEnemy(e,dmg,(e.x-candle.x)*1.4,(e.z-candle.z)*1.4);
+}
+function processionUpdate(dt){
+ if(processionBanner){
+  processionBanner.t-=dt;
+  if(processionBanner.t<=0)processionBanner=null;
+ }
+ for(const dead of processionSnuffed){
+  if(dead.wax>0)dead.wax-=dt;
+ }
+ for(const fx of processionFx)fx.t-=dt;
+ processionFx=processionFx.filter(fx=>fx.t>0);
+ if(!processionRoom||room!==processionRoom)return;
+ if(state!=='play')return;
+ /* lay candles by distance actually walked, not by time,
+    so standing still builds no defence */
+ const moved=Math.hypot(P.x-processionLastX,
+  P.z-processionLastZ);
+ processionLastX=P.x;
+ processionLastZ=P.z;
+ if(P.y<.5&&moved<2){
+  processionStrideLeft-=moved;
+  if(processionStrideLeft<=0){
+   processionStrideLeft=PROCESSION_STRIDE;
+   processionLay(P.x,P.z);
+  }
+ }
+ /* candle lifetimes */
+ for(const candle of processionCandles.slice()){
+  candle.age+=dt;
+  candle.life-=dt;
+  if(candle.life<=0){
+   processionCandles.splice(
+    processionCandles.indexOf(candle),1);
+   processionFx.push({
+    x:candle.x,z:candle.z,t:.5,hex:0x8a7a5c,kind:'fade'
+   });
+  }
+ }
+ /* foes in candlelight burn and wade; foes who reach a
+    candle after its grace period snuff it */
+ for(const e of enemies.slice()){
+  if(e.dead)continue;
+  e.candleT=Math.max(0,(e.candleT||0)-dt);
+  let litBy=null;
+  for(const candle of processionCandles){
+   const d=Math.hypot(e.x-candle.x,e.z-candle.z);
+   if(d<processionCandleRadius(candle)+e.r*.4){
+    litBy=candle;
+    break;
+   }
+  }
+  if(litBy){
+   e.vx*=.86;
+   e.vz*=.86;
+   if(e.candleT<=0&&!e.boss){
+    processionBurnFoe(e,litBy);
+   }else if(e.candleT<=0&&e.boss){
+    e.candleT=PROCESSION_BURN_EVERY*2;
+    processionBurnFoe(e,litBy);
+   }
+   if(e.dead)continue;
+  }
+  /* spilled wax from snuffed candles: foes wade and
+     slide on it, so even a snuffed candle defends */
+  for(const dead of processionSnuffed){
+   if(dead.wax>0&&
+    Math.hypot(e.x-dead.x,e.z-dead.z)<.62+e.r*.3){
+    e.vx*=.82;
+    e.vz*=.82;
+    e.waxT=.4;
+    break;
+   }
+  }
+  if(e.boss)continue;
+  for(const candle of processionCandles.slice()){
+   if(candle.age<PROCESSION_GRACE)continue;
+   const d=Math.hypot(e.x-candle.x,e.z-candle.z);
+   if(d<PROCESSION_SNUFF_RANGE+e.r*.3){
+    if(processionSnuff(candle,true)){
+     processionBanner={
+      text:'FOE SNUFFED A CANDLE',t:.9
+     };
+     beep(220,.1,'sine');
+    }
+    break;
+   }
+  }
+ }
+}
+function processionRingClosed(){
+ if(processionCandles.length<10)return false;
+ const first=processionCandles[0];
+ const last=processionCandles[processionCandles.length-1];
+ return Math.hypot(first.x-last.x,first.z-last.z)<1.7;
+}
+function processionOnRoomClear(){
+ if(!processionRoom||room!==processionRoom)return;
+ if(processionClearPaid)return;
+ processionClearPaid=true;
+ const lit=processionLitCount();
+ if(lit>=PROCESSION_HOLD_AT){
+  const perfect=processionRoomSnuffed===0;
+  const ring=processionRingClosed();
+  const rose=2+Math.floor(lit/4)+(ring?3:0);
+  const time=perfect?1.2:.7;
+  essence+=rose;
+  life=Math.min(maxLife,life+time);
+  addScore(perfect?420:260);
+  SAVE.procession.held++;
+  processionRunHeld++;
+  if(perfect)SAVE.procession.perfect++;
+  processionBanner={
+   text:(ring?'CLOSED RING OF CANDLES':
+    perfect?'PERFECT PROCESSION':'PROCESSION HELD')+
+    ' '+lit+' LIT +'+rose+' ROSE',
+   t:2
+  };
+  burst(P.x,1.4,P.z,0xffd166,36,4);
+  beep(1318,.22,'triangle');
+ }else if(lit>0){
+  addScore(lit*15);
+  processionBanner={
+   text:'PROCESSION ENDS - '+lit+' STILL LIT',
+   t:1.4
+  };
+ }
+}
+function processionDrawCandle(candle){
+ const flicker=.85+Math.sin(t*11+candle.ph)*.15;
+ const fade=clamp(candle.life/2,0,1);
+ const bodyH=candle.tall?.62:.4;
+ /* wax body and brass dish */
+ box(candle.x,.05,candle.z,.34,.1,.34,0xc9a24d,0,0,.95);
+ box(candle.x,bodyH/2+.08,candle.z,.2,bodyH,.2,
+  0xfff3d6,0,0,.97);
+ box(candle.x,bodyH+.12,candle.z,.24,.07,.24,
+  0xffd9a0,0,0,.97);
+ /* flame: bright core plus a smaller halo block */
+ const flameY=bodyH+.3*flicker;
+ box(candle.x,flameY,candle.z,.16,.3*flicker,.16,
+  candle.tall?0xffd166:0xffb35c,t*3+candle.ph,0,
+  .95*fade);
+ box(candle.x,flameY+.16,candle.z,.09,.18,.09,
+  0xfff6d8,0,0,.9*fade);
+ /* light pool on the floor, sized to the burn radius */
+ const r=processionCandleRadius(candle);
+ const n=14;
+ for(let i=0;i<n;i++){
+  const a=i/n*6.283;
+  box(candle.x+Math.cos(a)*r,.045,
+   candle.z+Math.sin(a)*r,.16,.05,.16,
+   0xffb35c,-a,0,.22*fade*flicker);
+ }
+}
+function processionDraw(){
+ if(room!==processionRoom)return;
+ for(const dead of processionSnuffed){
+  if(dead.wax>0){
+   box(dead.x,.03,dead.z,.85,.04,.85,0xd8c9a3,
+    dead.x*3,0,.5*clamp(dead.wax/3,0,1));
+  }
+  box(dead.x,.05,dead.z,.3,.1,.3,0x5c5468,0,0,.9);
+  box(dead.x,.24,dead.z,.18,.3,.18,0x8a8296,0,0,.85);
+ }
+ for(const candle of processionCandles){
+  processionDrawCandle(candle);
+ }
+ for(const fx of processionFx){
+  const rise=(0.8-fx.t)*.7;
+  box(fx.x,.5+rise,fx.z,.3,.3,.3,fx.hex,t*4,0,
+   clamp(fx.t,0,.7));
+ }
+ if(processionTallNext>0){
+  for(let i=0;i<processionTallNext;i++){
+   const a=t*3+i*2.09;
+   box(P.x+Math.cos(a)*.55,1.25+Math.sin(t*6+i)*.08,
+    P.z+Math.sin(a)*.55,.14,.24,.14,0xffd166,0,0,.95);
+  }
+ }
+}
+function processionHudIcon(cx,cy,lit,tall){
+ x.save();
+ x.fillStyle=lit?'#fff3d6':'rgba(255,255,255,.25)';
+ const h=tall?16:11;
+ x.fillRect(cx-3,cy-h+8,6,h);
+ x.fillStyle='#c9a24d';
+ x.fillRect(cx-6,cy+8,12,3);
+ if(lit){
+  x.fillStyle=tall?'#ffd166':'#ffb35c';
+  x.beginPath();
+  x.ellipse(cx,cy-h+2,3.4,6,0,0,6.29);
+  x.fill();
+  x.fillStyle='#fff6d8';
+  x.beginPath();
+  x.ellipse(cx,cy-h+4,1.6,3.2,0,0,6.29);
+  x.fill();
+ }
+ x.restore();
+}
+function processionHud(){
+ if(state!=='play'||paused)return;
+ if(processionRoom===room){
+  const lit=processionLitCount();
+  x.save();
+  x.fillStyle='rgba(22,10,42,.72)';
+  x.beginPath();
+  x.roundRect(196,254,328,46,14);
+  x.fill();
+  x.strokeStyle=lit>=PROCESSION_HOLD_AT?
+   '#ffd166':'rgba(255,179,92,.75)';
+  x.lineWidth=2;
+  x.stroke();
+  x.textAlign='left';
+  x.fillStyle='#ffffff';
+  x.font='900 13px system-ui,sans-serif';
+  x.fillText('PROCESSION '+lit+'/'+PROCESSION_MAX,212,274);
+  x.fillStyle=combo>=8?'#ffd166':'#ffd9a0';
+  x.font='800 11px system-ui,sans-serif';
+  const detail=processionTallNext>0?
+   'TALL CANDLES READY':
+   combo>=8?'FLAMES FLARED x8':
+   lit>=PROCESSION_HOLD_AT?'HELD - CLEAR FOR ROSE':
+   'WALK TO LAY CANDLES';
+  x.fillText(detail,212,290,150);
+  for(let i=0;i<PROCESSION_MAX;i++){
+   const candle=processionCandles[i];
+   processionHudIcon(382+i*10,276,!!candle,
+    !!(candle&&candle.tall));
+  }
+  x.restore();
+ }
+ if(processionBanner){
+  x.save();
+  x.textAlign='center';
+  x.globalAlpha=clamp(processionBanner.t/.3,0,1);
+  x.font='900 26px system-ui,sans-serif';
+  x.lineWidth=6;
+  x.strokeStyle='rgba(15,12,35,.9)';
+  x.strokeText(processionBanner.text,360,640);
+  x.fillStyle='#ffd9a0';
+  x.fillText(processionBanner.text,360,640);
+  x.restore();
+ }
+}
+function processionSelftest(ok){
+ const old={
+  room:room,state:state,paused:paused,
+  proom:processionRoom,candles:processionCandles,
+  snuffed:processionSnuffed,fx:processionFx,
+  banner:processionBanner,tallNext:processionTallNext,
+  paid:processionClearPaid,
+  roomSnuffed:processionRoomSnuffed,
+  runBurns:processionRunBurns,runHeld:processionRunHeld,
+  enemies:enemies,Px:P.x,Pz:P.z,Py:P.y,
+  essence:essence,life:life,combo:combo,comboT:comboT,
+  score:score,toast:toast,
+  save:JSON.parse(JSON.stringify(SAVE.procession))
+ };
+ try{
+  const fight={kind:'fight',gx:1,gy:3,layout:3,
+   cleared:false};
+  room=fight;state='play';paused=false;enemies=[];
+  combo=0;P.x=0;P.z=0;P.y=0;
+  processionResetRun();
+  processionRoomSetup(fight);
+  ok('procession-arms-in-fight-room',
+   processionRoom===fight&&processionLitCount()===0);
+  processionRoomSetup({kind:'shop',gx:0,gy:0,
+   cleared:false});
+  ok('procession-no-candles-in-shop',
+   processionRoom===null);
+  room=fight;
+  processionResetRun();
+  processionRoomSetup(fight);
+  P.x=0;P.z=0;
+  processionUpdate(.016);
+  P.x=1.2;
+  processionUpdate(.016);
+  ok('procession-walking-lays-candle',
+   processionLitCount()>=1);
+  const litAfterWalk=processionLitCount();
+  processionUpdate(.5);
+  ok('procession-standing-lays-nothing',
+   processionLitCount()===litAfterWalk);
+  processionOnDash();
+  ok('procession-dash-arms-tall',
+   processionTallNext===3);
+  P.x=2.4;
+  processionUpdate(.016);
+  const tallCandle=processionCandles[
+   processionCandles.length-1];
+  ok('procession-tall-candle-laid',
+   !!tallCandle&&tallCandle.tall&&
+   processionCandleRadius(tallCandle)>
+   PROCESSION_RADIUS);
+  const foe={x:tallCandle.x,z:tallCandle.z,r:.45,
+   hp:20,maxhp:20,vx:2,vz:0,ph:0,cd:9,flash:0,
+   tele:0,dead:false};
+  enemies=[foe];
+  processionUpdate(.016);
+  ok('procession-candlelight-burns-foe',
+   foe.hp<20&&processionRunBurns>=1);
+  ok('procession-candlelight-slows-foe',
+   Math.abs(foe.vx)<2);
+  const hpAfterBurn=foe.hp;
+  processionUpdate(.016);
+  ok('procession-burn-has-cooldown',
+   foe.hp===hpAfterBurn);
+  tallCandle.age=PROCESSION_GRACE+1;
+  foe.x=tallCandle.x;foe.z=tallCandle.z;
+  const litBeforeSnuff=processionLitCount();
+  processionUpdate(.016);
+  ok('procession-foe-snuffs-candle',
+   processionLitCount()===litBeforeSnuff-1&&
+   processionSnuffed.length>=1);
+  const waxFoe={x:processionSnuffed[0].x,
+   z:processionSnuffed[0].z,r:.45,hp:20,maxhp:20,
+   vx:3,vz:0,ph:0,cd:9,flash:0,tele:0,dead:false};
+  enemies=[waxFoe];
+  processionUpdate(.016);
+  ok('procession-wax-slick-slows-foe',
+   Math.abs(waxFoe.vx)<3&&waxFoe.waxT>0);
+  enemies=[];
+  processionOnKill(foe);
+  ok('procession-kill-relights-oldest',
+   processionLitCount()===litBeforeSnuff&&
+   SAVE.procession.relit>=1);
+  combo=8;
+  ok('procession-combo-flares-flames',
+   processionFlare()>1&&
+   processionCandleRadius(processionCandles[0])>
+   PROCESSION_RADIUS);
+  combo=0;
+  const litBeforeHurt=processionLitCount();
+  processionOnHurt();
+  ok('procession-hurt-snuffs-nearest',
+   processionLitCount()<
+   litBeforeHurt);
+  for(let i=0;i<PROCESSION_MAX+4;i++){
+   processionLay(-3+i*.4,3);
+  }
+  ok('procession-candle-cap',
+   processionLitCount()===PROCESSION_MAX);
+  for(const candle of processionCandles){
+   candle.life=.01;
+  }
+  processionUpdate(.05);
+  ok('procession-candles-burn-out',
+   processionLitCount()===0);
+  const oldV=V;V=[];
+  processionLay(0,0);
+  processionDraw();
+  const geo=V.length>10;
+  V=oldV;
+  ok('procession-builds-3d-geometry',geo);
+  const labels=[],oldFill=x.fillText;
+  try{
+   x.fillText=v=>labels.push(String(v));
+   processionBanner={
+    text:'PROCESSION HELD 9 LIT +4 ROSE',t:1
+   };
+   processionHud();
+  }finally{x.fillText=oldFill}
+  ok('procession-hud-banner',
+   labels.some(v=>v.includes('PROCESSION HELD')));
+  for(let i=0;i<PROCESSION_HOLD_AT;i++){
+   processionLay(-2+i*.5,-3);
+  }
+  const essenceBefore=essence;
+  processionOnRoomClear();
+  ok('procession-held-clear-pays',
+   essence>essenceBefore&&processionClearPaid&&
+   SAVE.procession.held>=1);
+  const essenceAfterPay=essence;
+  processionOnRoomClear();
+  ok('procession-clear-pays-once',
+   essence===essenceAfterPay);
+  ok('procession-ring-detection',
+   typeof processionRingClosed()==='boolean');
+  ok('procession-save-shape',
+   ['laid','burns','snuffed','relit','held',
+    'perfect','best'].every(k=>
+    Number.isFinite(SAVE.procession[k])&&
+    SAVE.procession[k]>=0));
+ }finally{
+  room=old.room;state=old.state;paused=old.paused;
+  processionRoom=old.proom;
+  processionCandles=old.candles;
+  processionSnuffed=old.snuffed;
+  processionFx=old.fx;
+  processionBanner=old.banner;
+  processionTallNext=old.tallNext;
+  processionClearPaid=old.paid;
+  processionRoomSnuffed=old.roomSnuffed;
+  processionRunBurns=old.runBurns;
+  processionRunHeld=old.runHeld;
+  enemies=old.enemies;
+  P.x=old.Px;P.z=old.Pz;P.y=old.Py;
+  essence=old.essence;life=old.life;
+  combo=old.combo;comboT=old.comboT;
+  score=old.score;toast=old.toast;
+  SAVE.procession=old.save;
+ }
+}
 /* GRAVE BLOOMS: foe deaths leave a short-lived, room-local harvest. */
 const BLOOM_ORDER=['rose','clock','thorn','shield','fever'];
 const BLOOM_DEFS={
@@ -8799,7 +9390,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
- bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);
+ bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -9024,7 +9615,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -9065,7 +9656,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -9090,7 +9681,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
- if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();
+ if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -9116,7 +9707,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);
+  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -9260,7 +9851,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -9288,7 +9879,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -9301,7 +9892,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -10237,7 +10828,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
- aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();
+ aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -10744,7 +11335,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();}bloomHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();}bloomHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -11694,6 +12285,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   relicCarrySelftest(ok);
   loomSelftest(ok);
   orrerySelftest(ok);
+  processionSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
