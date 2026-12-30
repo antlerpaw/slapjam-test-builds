@@ -1538,6 +1538,146 @@ function drawPendulums(){
  }
 }
 
+/* GEAR TURNTABLE (debil): a great brass gear set into the floor of
+   gears and chess fight rooms turns slowly, carrying whoever stands
+   on it around its hub. Slash the hub crank to spin it faster, or
+   slash from the other side to reverse it; friction settles it back
+   to a lazy turn. Guardians riding the gear get carried into walls
+   of the fight and, at full spin, flung off tangentially. Dash
+   across the teeth at speed to steal the spin as a slingshot.
+   The gear, its teeth and the painted direction chevrons are the
+   whole interface, zero HUD. */
+let gears=[];
+const GEAR_R=2.15,GEAR_MAX_SPIN=2.3,GEAR_LAZY=.35;
+function gearAt(x,z){
+ return gears.find(g=>Math.hypot(x-g.x,z-g.z)<GEAR_R);
+}
+function gearSlash(){
+ let hit=false;
+ for(const g of gears){
+  if(Math.hypot(P.x-g.x,P.z-g.z)>GEAR_R+.55)continue;
+  /* the side you slash from sets the direction, like a crank */
+  const dir=P.x<g.x?1:-1;
+  if(g.spin*dir<-1){
+   g.spin*=.3;addScore(25);beep(340,.12,'triangle');
+  }else{
+   g.spin=clamp(g.spin+dir*.85,-GEAR_MAX_SPIN,GEAR_MAX_SPIN);
+   beep(560+Math.abs(g.spin)*120,.12,'sine');
+   if(Math.abs(g.spin)>1.8&&combo>=8)addScore(40);
+  }
+  burst(g.x,.7,g.z,0xffd166,14,2.8);
+  hit=true;
+ }
+ return hit;
+}
+function gearDashPass(){
+ const g=gearAt(P.x,P.z);
+ if(!g||Math.abs(g.spin)<.9||P.y>1.2)return false;
+ const dx=P.x-g.x,dz=P.z-g.z,d=Math.hypot(dx,dz)||1;
+ const tx=-dz/d*Math.sign(g.spin),tz=dx/d*Math.sign(g.spin);
+ P.vx+=tx*4.6;P.vz+=tz*4.6;
+ g.spin*=.9;
+ life=Math.min(maxLife,life+.12);
+ addScore(20);
+ burst(P.x,.6,P.z,0xffd166,14,3);
+ beep(990,.11,'sine');
+ return true;
+}
+function gearCarry(g,o,dt,fling){
+ const dx=o.x-g.x,dz=o.z-g.z,d=Math.hypot(dx,dz);
+ if(d<.25||d>GEAR_R)return false;
+ /* rotate the rider around the hub by this frame's turn */
+ const a=g.spin*dt,ca=Math.cos(a),sa=Math.sin(a);
+ o.x=g.x+dx*ca-dz*sa;
+ o.z=g.z+dx*sa+dz*ca;
+ if(fling&&Math.abs(g.spin)>1.75&&d>GEAR_R*.55){
+  const tx=-dz/d*Math.sign(g.spin),tz=dx/d*Math.sign(g.spin);
+  o.vx+=tx*dt*9;o.vz+=tz*dt*9;
+ }
+ return true;
+}
+function gearUpdate(dt){
+ for(const e of enemies)if(e.gearCd>0)e.gearCd-=dt;
+ for(const g of gears){
+  g.ph+=dt*1.5;
+  g.ang+=g.spin*dt;
+  /* friction settles a wound gear back to its lazy turn */
+  const target=g.spin>=0?GEAR_LAZY:-GEAR_LAZY;
+  g.spin+=(target-g.spin)*Math.min(1,dt*.16);
+  if(P.y<.7)gearCarry(g,P,dt,false);
+  for(const e of enemies){
+   if(e.dead||e.boss||e.wisp)continue;
+   const rode=gearCarry(g,e,dt,true);
+   if(rode&&Math.abs(g.spin)>1.75&&(e.gearCd||0)<=0&&
+    Math.hypot(e.x-g.x,e.z-g.z)>GEAR_R*.8){
+    e.gearCd=1.4;
+    e.stun=Math.max(e.stun||0,.5);
+    damageEnemy(e,1,e.vx*.6,e.vz*.6);
+    burst(e.x,.7,e.z,0xffd166,10,2.6);
+    addScore(18);
+   }
+  }
+  if(Math.abs(g.spin)>1.4&&rnd()<dt*10){
+   const a=rnd()*6.283;
+   burst(g.x+Math.cos(a)*GEAR_R,.3,g.z+Math.sin(a)*GEAR_R,
+    0xffd166,1,1.6);
+  }
+ }
+}
+function drawGears(){
+ for(const g of gears){
+  const fast=Math.abs(g.spin)>1.4;
+  /* stone pit the gear sits in, brass rim studs around it */
+  cyl(g.x,.05,g.z,GEAR_R+.42,.1,0x3d3550,0,0,.97);
+  cyl(g.x,.1,g.z,GEAR_R+.24,.08,0x5b4a72,0,0,.95);
+  for(let i=0;i<12;i++){
+   const a=i/12*6.283;
+   sph(g.x+Math.cos(a)*(GEAR_R+.34),.16,
+    g.z+Math.sin(a)*(GEAR_R+.34),.09,
+    fast?0xffd166:0x8a76a8,.9);
+  }
+  /* the gear disc itself, turning with g.ang */
+  cyl(g.x,.17,g.z,GEAR_R,.16,fast?0xd9a441:0xa87c34,0,0,.97);
+  cyl(g.x,.24,g.z,GEAR_R*.78,.1,0xb98232,0,0,.95);
+  /* teeth around the rim */
+  for(let i=0;i<16;i++){
+   const a=g.ang+i/16*6.283;
+   box(g.x+Math.cos(a)*(GEAR_R+.12),.2,
+    g.z+Math.sin(a)*(GEAR_R+.12),.34,.22,.3,
+    i%2?0x8a5a2b:0xd9a441,-a,0,.97);
+  }
+  /* spokes and direction chevrons painted on the disc */
+  for(let i=0;i<6;i++){
+   const a=g.ang+i/6*6.283;
+   box(g.x+Math.cos(a)*GEAR_R*.48,.31,
+    g.z+Math.sin(a)*GEAR_R*.48,GEAR_R*.72,.06,.2,
+    0x8a5a2b,-a,0,.95);
+   const ca=a+Math.sign(g.spin||1)*.5;
+   box(g.x+Math.cos(ca)*GEAR_R*.82,.32,
+    g.z+Math.sin(ca)*GEAR_R*.82,.3,.06,.16,
+    fast?0xff5d8f:0xffd166,-ca+(g.spin>=0?.6:-.6),0,.92);
+  }
+  /* hub and crank handle: slash here to wind or reverse */
+  cyl(g.x,.48,g.z,.42,.5,0x6e5a8a,0,0,.97);
+  cyl(g.x,.78,g.z,.3,.14,0xb5a05d,0,0,.95);
+  sph(g.x,1.02,g.z,.2,fast?0xff5d8f:0xffd166,.92);
+  const crankA=g.ang*2.2;
+  box(g.x+Math.cos(crankA)*.52,.86,
+   g.z+Math.sin(crankA)*.52,.42,.09,.12,0x78513a,-crankA,0,.95);
+  sph(g.x+Math.cos(crankA)*.74,.86,
+   g.z+Math.sin(crankA)*.74,.11,0xff5d8f,.92);
+  /* speed streaks off the teeth while it spins hard */
+  if(fast)for(let i=0;i<8;i++){
+   const a=g.ang*1.0+i/8*6.283;
+   const tx=-Math.sin(a)*Math.sign(g.spin);
+   const tz=Math.cos(a)*Math.sign(g.spin);
+   box(g.x+Math.cos(a)*GEAR_R+tx*.3,.42,
+    g.z+Math.sin(a)*GEAR_R+tz*.3,.4,.06,.12,
+    0xffe14d,-a,0,.65);
+  }
+ }
+}
+
 /* Ash drifts and holy fonts are drawn in the arena scene, not as a
    side effect of querying smoke: smokeAt stays a pure lookup. */
 function drawAshFonts(){
@@ -3113,7 +3253,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];prisms=[];shrooms=[];pendulums=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];prisms=[];shrooms=[];pendulums=[];gears=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -3197,6 +3337,8 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
   orreries.push({x:0,z:-.6,ang:rnd()*6,spin:0,ph:rnd()*6,novaCd:0,novaT:0});
  if((r.kind==='fight'||r.kind==='key')&&[8,33].includes(r.layout||0))
   gargoyleSpawn(r.layout);
+ if((r.kind==='fight'||r.kind==='key')&&[24,31].includes(r.layout||0))
+  gears.push({x:0,z:-.8,ang:rnd()*6,spin:((r.gx+r.gy)%2?1:-1)*GEAR_LAZY,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[40,37].includes(r.layout||0))
   pendulums.push({x:0,z:-1.4,phase:rnd()*6,amp:.3,speed:1.15,ph:rnd()*6,dashCd:0,hurtCd:0});
  if((r.kind==='fight'||r.kind==='key')&&[33,6].includes(r.layout||0))
@@ -3579,7 +3721,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();pendSlash();shroomSlash();prismSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();gearSlash();pendSlash();shroomSlash();prismSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -3609,7 +3751,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();pendDashPass();shroomDashPass();prismDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -3662,7 +3804,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -4483,7 +4625,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawPendulums();drawShrooms();drawPrisms();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawGears();drawPendulums();drawShrooms();drawPrisms();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -6929,6 +7071,46 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    score=svPe.score;life=svPe.life;P.x=svPe.x;P.z=svPe.z;P.y=svPe.y;
    if(pes){per.spawned=pes.spawned;per.cleared=pes.cleared;per.seen=pes.seen;per.props=pes.props;
     per.savedPickups=pes.savedPickups;per.kind=pes.kind;per.layout=pes.layout}
+  }
+
+  {const svGe={room,enemies,gears,combo,score,life,x:P.x,z:P.z,y:P.y,vx:P.vx,vz:P.vz};
+   const ger=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const ges=ger&&{spawned:ger.spawned,cleared:ger.cleared,seen:ger.seen,props:ger.props,
+    savedPickups:ger.savedPickups,kind:ger.kind,layout:ger.layout};
+   if(ger){room=ger;ger.kind='fight';ger.layout=24;ger.spawned=false;ger.cleared=false;spawnRoom(ger)}
+   ok('gear-spawn-layout',gears.length===1&&Math.abs(gears[0].spin)<=GEAR_LAZY);
+   if(ger){ger.layout=20;ger.spawned=false;spawnRoom(ger)}
+   ok('gear-no-other-layout',gears.length===0);
+   gears=[{x:0,z:-.8,ang:0,spin:GEAR_LAZY,ph:0}];
+   P.x=-1.4;P.z=-.8;combo=0;enemies=[];
+   ok('gear-slash-winds',gearSlash()===true&&gears[0].spin>1);
+   const spin1=gears[0].spin;gearSlash();
+   ok('gear-slash-faster',gears[0].spin>spin1);
+   P.x=1.4;const spinFast=gears[0].spin;gearSlash();
+   ok('gear-brake-against-spin',gears[0].spin<spinFast*.5);
+   gears[0].spin=1.2;P.x=1.5;P.z=-.8;P.y=0;enemies=[];
+   const angBefore=Math.atan2(P.z+.8,P.x);
+   gearUpdate(.2);
+   ok('gear-carries-saint',Math.atan2(P.z+.8,P.x)!==angBefore);
+   gears[0].spin=2;
+   const rider={x:1.9,z:-.8,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   const far={x:-3.9,z:4.6,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   enemies=[rider,far];P.x=3.8;P.z=4.5;
+   gearUpdate(.05);
+   ok('gear-flings-guardian',rider.hp===5&&far.hp===6&&rider.gearCd>0);
+   const hpAfter=rider.hp;gearUpdate(.05);
+   ok('gear-fling-cooldown',rider.hp===hpAfter);
+   gears[0].spin=1.6;P.x=1.4;P.z=-.8;P.y=0;P.vx=0;P.vz=0;life=4;score=0;
+   ok('gear-dash-slingshot',gearDashPass()===true&&
+    Math.hypot(P.vx,P.vz)>4&&life>4&&score>0);
+   const spinBefore=gears[0].spin;
+   for(let i=0;i<10;i++)gearUpdate(1);
+   ok('gear-friction-settles',Math.abs(gears[0].spin)<Math.abs(spinBefore));
+   V=[];drawGears();ok('gear-drawn',V.length>500);V=[];
+   room=svGe.room;enemies=svGe.enemies;gears=svGe.gears;combo=svGe.combo;
+   score=svGe.score;life=svGe.life;P.x=svGe.x;P.z=svGe.z;P.y=svGe.y;P.vx=svGe.vx;P.vz=svGe.vz;
+   if(ges){ger.spawned=ges.spawned;ger.cleared=ges.cleared;ger.seen=ges.seen;ger.props=ges.props;
+    ger.savedPickups=ges.savedPickups;ger.kind=ges.kind;ger.layout=ges.layout}
   }
 
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
