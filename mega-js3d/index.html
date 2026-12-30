@@ -861,7 +861,7 @@ function drawSluices(){
    Dash through the orbit rings to steal a little spin as speed.
    The arms, rings and planet trails are the interface, zero HUD.
    pex i senis */
-let orreries=[];
+let orreries=[];gargoyles=[];
 const ORRERY_RADII=[.85,1.45,2.05];
 const ORRERY_COLORS=[0x7fd4ff,0xff8fab,0xffd166];
 const ORRERY_MAX_SPIN=3.4;
@@ -1019,6 +1019,61 @@ function drawOrreries(){
      o.z+Math.sin(a)*(.4+f*2.2),.34,.07,.12,
      j%2?0xff5d8f:0xffd166,-a,0,.9-f*.5);
    }
+  }
+ }
+}
+
+/* GARGOYLE SPOUTS: slash a wall gargoyle; its rosewater arc sweeps toward
+   the nearest guardian. Dash through the stream for a little healing. */
+let gargoyles=[];
+const GARG_T=2.5,GARG_CD=4.2;
+function gargoyleSpawn(layout){
+ gargoyles=(layout===8||layout===33)?[-1,1].map(side=>({x:side*4.15,z:0,side,flow:0,cd:0,ph:side*.7})):[];
+}
+function gargoyleSlash(){
+ let hit=false;
+ for(const g of gargoyles)if(g.cd<=0&&Math.hypot(P.x-g.x,P.z-g.z)<1.65){
+  const target=enemies.filter(e=>!e.dead&&!e.wisp).sort((a,b)=>Math.hypot(a.x-g.x,a.z-g.z)-Math.hypot(b.x-g.x,b.z-g.z))[0];
+  if(!target)continue;
+  g.aim={x:target.x,z:target.z};g.flow=GARG_T;g.cd=GARG_CD;
+  burst(g.x,.9,g.z,0x9fe8ff,18,3);beep(610,.16,'sine');hit=true;
+ }
+ return hit;
+}
+function gargoyleTip(g){const q=1-g.flow/GARG_T,a=g.aim||{x:0,z:0};
+ return{x:g.x+(a.x-g.x)*q,y:1.15+Math.sin(q*Math.PI)*1.8,z:g.z+(a.z-g.z)*q};
+}
+function gargoyleDashPass(){
+ let hit=false;
+ for(const g of gargoyles)if(g.flow>0){const p=gargoyleTip(g);
+  if(Math.hypot(P.x-p.x,P.z-p.z)<.8&&Math.abs(P.y-p.y)<1.8){
+   life=Math.min(maxLife,life+.18);addScore(20);burst(P.x,.7,P.z,0xff8fab,10,2.5);beep(880,.1,'triangle');hit=true;
+  }
+ }
+ return hit;
+}
+function gargoyleUpdate(dt){
+ for(const e of enemies)if(e.gargCd>0)e.gargCd=Math.max(0,e.gargCd-dt);
+ for(const g of gargoyles){g.cd=Math.max(0,g.cd-dt);g.flow=Math.max(0,g.flow-dt);if(g.flow<=0)continue;
+  const p=gargoyleTip(g);
+  for(const e of enemies)if(!e.dead&&!e.wisp&&Math.hypot(e.x-p.x,e.z-p.z)<.7&&Math.abs((e.y||0)-p.y)<1.5&&(e.gargCd||0)<=0){
+   e.gargCd=1.1;e.stun=Math.max(e.stun||0,.65);damageEnemy(e,1,(e.x-g.x)*1.2,(e.z-g.z)*1.2);
+   burst(p.x,p.y,p.z,0x9fe8ff,10,2.2);addScore(18);
+  }
+  if(Math.random()<dt*8)burst(p.x,p.y,p.z,0xff8fab,1,1.3);
+ }
+}
+function drawGargoyles(){
+ for(const g of gargoyles){const wet=g.flow>0;
+  box(g.x,.16,g.z,.9,.28,1.15,0x51485c);cyl(g.x,.72,g.z,.32,.95,0x62586a,0,0,.98);
+  ell(g.x,.75,g.z,.43,.6,.38,0x71677a,0,0,1,9,6);
+  for(const s of[-1,1]){box(g.x+s*.58,1.05,g.z,.85,.16,.48,0x5c5368,s*.35,s*.22,.98);ell(g.x+s*.85,1.24,g.z,.35,.11,.48,0x6b6175,s*.35,0,1,8,5)}
+  sph(g.x,1.46,g.z-.22,.3,0x81778a,.8);sph(g.x-.12,1.49,g.z-.43,.055,wet?0xff8fab:0x9fe8ff,1);
+  cyl(g.x,1.3,g.z-.52,.12,.38,wet?0x9fe8ff:0x3c3547,Math.PI/2,0,.95);
+  if(wet){const p=gargoyleTip(g),a=g.aim,q=1-g.flow/GARG_T;
+   for(let i=0;i<=8;i++){const u=i/8,x=g.x+(a.x-g.x)*q*u,z=g.z+(a.z-g.z)*q*u,y=1.15+Math.sin(q*u*Math.PI)*1.8;
+    ell(x,y,z,.12,.11,.14,i%2?0x70d9f5:0xb6f4ff,0,0,.78,7,5)}
+   for(let i=0;i<4;i++){const f=((t*.8+i/4)%1);ell(p.x+(i%2-.5)*.13,p.y-.2-f*.5,p.z+(i%3-1)*.12,.06,.1,.06,0xff8fab,0,0,.8,6,4)}
   }
  }
 }
@@ -2729,6 +2784,8 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
   const side=((r.gx+r.gy)%2)?1:-1,x=side*2.9,z=2.2;scarabs.push({x,z,homeX:x,homeZ:z,run:0,speed:1,cd:0,ph:rnd()*6});}
  if((r.kind==='fight'||r.kind==='key')&&[20,41].includes(r.layout||0))
   orreries.push({x:0,z:-.6,ang:rnd()*6,spin:0,ph:rnd()*6,novaCd:0,novaT:0});
+ if((r.kind==='fight'||r.kind==='key')&&[8,33].includes(r.layout||0))
+  gargoyleSpawn(r.layout);
  if((r.kind==='fight'||r.kind==='key')&&[3,8].includes(r.layout||0))
   for(const[sx,sz]of(r.layout===3?[[-3,-1.8],[3,1.8]]:[[-3,1.8],[3,-1.8]]))
    ash.push({x:sx,z:sz,r:1.05,ph:rnd()*6,burst:0});
@@ -3103,7 +3160,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -3133,7 +3190,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -3186,7 +3243,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -4007,7 +4064,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -6320,6 +6377,37 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    room=svSc.room;enemies=svSc.enemies;scarabs=svSc.scarabs;combo=svSc.combo;score=svSc.score;life=svSc.life;parts=svSc.parts;P.x=svSc.x;P.z=svSc.z;
    if(scs){scr.spawned=scs.spawned;scr.cleared=scs.cleared;scr.seen=scs.seen;scr.props=scs.props;
     scr.savedPickups=scs.savedPickups;scr.kind=scs.kind;scr.layout=scs.layout}
+  }
+  {const svG={room,enemies,gargoyles,combo,score,life,x:P.x,z:P.z,y:P.y};
+   const gr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const gs=gr&&{spawned:gr.spawned,cleared:gr.cleared,seen:gr.seen,props:gr.props,
+    savedPickups:gr.savedPickups,kind:gr.kind,layout:gr.layout};
+   if(gr){room=gr;gr.kind='fight';gr.layout=8;gr.spawned=false;gr.cleared=false;spawnRoom(gr)}
+   ok('garg-spawn-layout',gargoyles.length===2);
+   if(gr){gr.layout=20;gr.spawned=false;spawnRoom(gr)}
+   ok('garg-no-other-layout',gargoyles.length===0);
+   gargoyleSpawn(33);
+   const foe={x:0,z:0,y:0,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   const far={x:3.9,z:4.6,y:0,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   enemies=[foe,far];P.x=-3.4;P.z=0;combo=0;
+   ok('garg-slash-wakes',gargoyleSlash()===true&&gargoyles[0].flow===GARG_T);
+   ok('garg-cooldown-blocks',gargoyleSlash()===false);
+   gargoyleUpdate(.1);
+   ok('garg-stream-sweeps',gargoyles[0].flow<GARG_T);
+   gargoyles[0].flow=GARG_T*.08;gargoyleUpdate(.01);
+   ok('garg-stream-hits',foe.hp===5&&foe.stun>0&&far.hp===6);
+   const hpAfter=foe.hp;gargoyleUpdate(.01);
+   ok('garg-stream-cooldown',foe.hp===hpAfter);
+   const tip=gargoyleTip(gargoyles[0]);
+   P.x=tip.x;P.z=tip.z;P.y=tip.y;life=4;score=0;
+   ok('garg-dash-heals',gargoyleDashPass()===true&&life>4&&score>0);
+   gargoyles[0].flow=.01;gargoyleUpdate(.05);
+   ok('garg-flow-ends',gargoyles[0].flow===0);
+   V=[];drawGargoyles();ok('garg-drawn',V.length>400);V=[];
+   room=svG.room;enemies=svG.enemies;gargoyles=svG.gargoyles;combo=svG.combo;
+   score=svG.score;life=svG.life;P.x=svG.x;P.z=svG.z;P.y=svG.y;
+   if(gs){gr.spawned=gs.spawned;gr.cleared=gs.cleared;gr.seen=gs.seen;gr.props=gs.props;
+    gr.savedPickups=gs.savedPickups;gr.kind=gs.kind;gr.layout=gs.layout}
   }
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
