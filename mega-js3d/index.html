@@ -4828,11 +4828,11 @@ function bloomHud(){
 }
 function bloomSelftest(ok){
  const saved={room:room,state:state,paused:paused,blooms:bloomList,fx:bloomFx,banner:bloomBanner,
-  run:bloomRunHarvested,save:JSON.parse(JSON.stringify(SAVE.blooms)),enemies:enemies,
+  run:bloomRunHarvested,save:JSON.parse(JSON.stringify(SAVE.blooms)),enemies:enemies,maxLife:maxLife,
   px:P.x,pz:P.z,essence:essence,life:life,shield:shield,combo:combo,comboT:comboT,fever:feverT,
   parts:parts,toast:toast,up:up};
  try{
-  room={kind:'fight'};state='play';paused=false;bloomResetRun();enemies=[];up={essence:0};
+  room={kind:'fight'};state='play';paused=false;bloomResetRun();enemies=[];up={essence:0};maxLife=10;life=6;
   ok('bloom-five-definitions',BLOOM_ORDER.length===5&&BLOOM_ORDER.every(id=>BLOOM_DEFS[id].shape));
   const dead={x:1.25,z:-1.5};const planted=bloomSpawn(dead);
   ok('bloom-kill-spawn-position',planted&&planted.x===dead.x&&planted.z===dead.z&&planted.stage===0);
@@ -4841,13 +4841,13 @@ function bloomSelftest(ok){
   planted.id='rose';planted.hex=BLOOM_DEFS.rose.hex;P.x=planted.x;P.z=planted.z;const rose=essence;bloomHarvest(planted);
   ok('bloom-rose-real-harvest',essence===rose+4&&bloomRunHarvested===1&&SAVE.blooms.byType.rose===saved.save.byType.rose+1);
   const clock=bloomSpawn({x:0,z:0});clock.id='clock';clock.hex=BLOOM_DEFS.clock.hex;clock.stage=2;
-  const oldLife=life;bloomHarvest(clock);ok('bloom-clock-adds-time',life>oldLife);
+  life=maxLife-2.5;const oldLife=life;bloomHarvest(clock);ok('bloom-clock-adds-time',life===oldLife+2.5);
   const thorn=bloomSpawn({x:0,z:0});thorn.id='thorn';thorn.hex=BLOOM_DEFS.thorn.hex;thorn.stage=2;
   const target={x:.3,z:0,r:.4,hp:10,maxhp:10,vx:0,vz:0,flash:0};enemies=[target];bloomHarvest(thorn);
   ok('bloom-thorn-hurts-foes',target.hp<10);
   const aegis=bloomSpawn({x:0,z:0});aegis.id='shield';aegis.hex=BLOOM_DEFS.shield.hex;aegis.stage=2;shield=0;bloomHarvest(aegis);
   ok('bloom-shield-charge',shield===1);
-  const orchid=bloomSpawn({x:0,z:0});orchid.id='fever';orchid.hex=BLOOM_DEFS.fever.hex;orchid.stage=2;combo=1;bloomHarvest(orchid);
+  const orchid=bloomSpawn({x:0,z:0});orchid.id='fever';orchid.hex=BLOOM_DEFS.fever.hex;orchid.stage=2;combo=1;comboT=0;feverT=0;bloomHarvest(orchid);
   ok('bloom-fever-keeps-combo',combo>=5&&comboT>0&&feverT>=4);
   bloomResetRun();const bud=bloomSpawn({x:0,z:0});enemies=[{x:.1,z:0,dead:false}];bloomUpdate(.1);
   ok('bloom-foe-crush-counterplay',!bloomList.includes(bud)&&bloomFx.some(fx=>fx.kind==='crush'));
@@ -4862,7 +4862,7 @@ function bloomSelftest(ok){
  }finally{
   room=saved.room;state=saved.state;paused=saved.paused;bloomList=saved.blooms;bloomFx=saved.fx;bloomBanner=saved.banner;
   bloomRunHarvested=saved.run;SAVE.blooms=saved.save;enemies=saved.enemies;P.x=saved.px;P.z=saved.pz;
-  essence=saved.essence;life=saved.life;shield=saved.shield;combo=saved.combo;comboT=saved.comboT;feverT=saved.fever;
+  essence=saved.essence;life=saved.life;maxLife=saved.maxLife;shield=saved.shield;combo=saved.combo;comboT=saved.comboT;feverT=saved.fever;
   parts=saved.parts;toast=saved.toast;up=saved.up;
  }
 }
@@ -5706,10 +5706,10 @@ function vowSelftest(ok){
   vowOnKill({x:0,z:0});
   ok('vow-blood-heals-fourth',P.hp===3&&
    vowBloodKills===0);
-  vowActive='thorns';comboT=2;
+  vowActive='thorns';comboT=2;vowThornT=.69;
+  vowAltars=[];
   enemies=[{x:P.x+.8,z:P.z,r:.5,hp:5,maxhp:5,
    vx:0,vz:0,ph:0,cd:9,flash:0,tele:0}];
-  vowThornT=.69;
   vowUpdate(.02);
   ok('vow-thorns-aura',enemies[0].hp<5&&comboT<2);
   vowActive='stone';shield=0;vowStoneT=8.99;
@@ -10577,7 +10577,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     feverT=2.2;labels.length=0;bars.length=0;hud();
     ok('fever-hud-remaining',labels.some(a=>a[0]==='FEVER 3s')&&bars.some(a=>a[0]===210&&a[1]===94&&Math.abs(a[2]-110)<1e-9));
     applyReward('star',false);ok('fever-star-refresh',feverT===6);
-    life=99;invuln=99;feverT=.01;update(.02);labels.length=0;hud();
+    life=99;maxLife=99;invuln=99;feverT=.01;update(.02);labels.length=0;hud();
     ok('fever-hud-expired',feverT===0&&!labels.some(a=>String(a[0]).startsWith('FEVER ')));
    }finally{x.fillText=oldFillText;x.roundRect=oldRoundRect}}
   {const oldFillRect=x.fillRect,oldCombo=combo,oldComboT=comboT,oldUpCombo=up.combo,oldState=state,oldBoss=boss,oldEnemies=enemies,oldFever=feverT,bars=[];
@@ -11078,7 +11078,10 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
       (def.id!=='lancer'&&def.id!=='hound'&&def.id!=='veil'||e.vz>0&&e.vx===0));
      V=[];drawNewFoe(e);ok('foe-'+def.id+'-mesh',V.length>100);
     }
-    {const sp0=spikes.length;ok('sapper-trap-planted',spikes.length===sp0+1&&spikes[spikes.length-1].sapper===true&&spikes[spikes.length-1].life>0);spikes.pop()}
+    {const oldP={x:P.x,z:P.z},oldSpikes=spikes;spikes=[];P.x=0;P.z=0;
+     try{const sap=makeFoe('sapper',0,0,1);sap.wind=.01;sap.aimX=0;sap.aimZ=1;
+      foeAct(sap,.02,0,1,2);ok('sapper-trap-planted',spikes.length===1&&spikes[0].sapper===true&&spikes[0].life===6&&spikes[0].z>0)}
+     finally{P.x=oldP.x;P.z=oldP.z;spikes=oldSpikes}}
     {const v=makeFoe('veil',0,0,1);v.action=.5;v.vx=0;v.vz=7.4;v.side=1;foeAct(v,.1,0,1,1);
      ok('veil-charge-curves',v.vx!==0&&Math.hypot(v.vx,v.vz)>7)}
     state='title';hud();const b=window.__menu.find(a=>a.id==='bestiary');
