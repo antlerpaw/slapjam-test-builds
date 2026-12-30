@@ -1104,6 +1104,82 @@ function drawMoonPools(){
   }
  }
 }
+
+/* CURSED CANDLES (debil): black candles in maze layouts burn with
+   a violet flame that hastens guardians near them. Dash past a
+   candle and the slipstream snuffs it; snuff every candle in the
+   room for rose and a breath of time. Flames creep back after a
+   while, and a guardian standing by a snuffed candle relights it
+   sooner. No HUD: the violet flames are the whole interface. */
+let candles=[];
+const CANDLE_R=2.1,CANDLE_RELIGHT=9;
+function candleSnuff(c){
+ if(!c||c.lit<=0)return false;
+ c.lit=0;c.relight=CANDLE_RELIGHT;
+ burst(c.x,1,c.z,0x8f86b8,18,2.6);
+ beep(523,.16,'sine');addScore(40);
+ if(candles.length&&candles.every(o=>o.lit<=0)){
+  essence+=3;life=Math.min(maxLife,life+1);addScore(150);
+  toast={kind:'rose',t:2,label:'ALL CANDLES SNUFFED +rose +time'};
+  burst(P.x,1.6,P.z,0xcfc4ff,32,4);
+ }
+ return true;
+}
+function candleDash(){
+ let snuffed=0;
+ for(const c of candles)
+  if(c.lit>0&&Math.hypot(P.x-c.x,P.z-c.z)<1.7&&candleSnuff(c))
+   snuffed++;
+ return snuffed>0;
+}
+function candleUpdate(dt){
+ for(const c of candles){
+  c.ph+=dt*3.1;
+  if(c.lit>0){
+   for(const e of enemies){
+    if(e.dead||e.boss||e.wisp)continue;
+    if(Math.hypot(e.x-c.x,e.z-c.z)<CANDLE_R){
+     const dx=P.x-e.x,dz=P.z-e.z,d=Math.hypot(dx,dz)||1;
+     e.x=clamp(e.x+dx/d*dt*.85,-RX+.6,RX-.6);
+     e.z=clamp(e.z+dz/d*dt*.85,-RZ+.6,RZ-.6);
+     if(rnd()<dt*8)burst(e.x,.8,e.z,0x9b4dff,2,1.8);
+    }
+   }
+  }else{
+   const tended=enemies.some(e=>!e.dead&&
+    Math.hypot(e.x-c.x,e.z-c.z)<1.3);
+   c.relight-=dt*(tended?2.2:1);
+   if(c.relight<=0){
+    c.lit=1;
+    burst(c.x,1,c.z,0x9b4dff,16,2.8);beep(740,.14,'sine');
+   }
+  }
+ }
+}
+function drawCandles(){
+ for(const c of candles){
+  const on=c.lit>0;
+  cyl(c.x,.07,c.z,.5,.14,0x2c1c42);
+  const sticks=[[-.22,-.1,.72],[.16,.14,.95],[.02,-.3,.55],[-.05,.32,.62]];
+  sticks.forEach(([ox,oz,h],i)=>{
+   cyl(c.x+ox,h/2+.1,c.z+oz,.11,h,0x1c1428);
+   cyl(c.x+ox,h+.13,c.z+oz,.12,.07,0x3a2c4e);
+   if(on){
+    const fl=.85+.25*Math.sin(t*13+c.ph+i*2.1);
+    ell(c.x+ox,h+.34*fl,c.z+oz,.075,.17*fl,.075,0x9b4dff,0,0,.95,8,7);
+    ell(c.x+ox,h+.3*fl,c.z+oz,.04,.1*fl,.04,0xffffff,0,0,.95,7,6);
+   }else{
+    const f=((t*.6+i/4)%1);
+    ell(c.x+ox+Math.sin(t*2+i)*.1*f,h+.3+f*.7,c.z+oz,
+     .05+f*.08,.06+f*.07,.05+f*.08,0x8f86b8,0,0,.4*(1-f),7,5);
+   }
+  });
+  if(on){
+   cyl(c.x,.04,c.z,CANDLE_R,.05,0x7c2dff,0,0,.12+.04*Math.sin(t*7+c.ph));
+   ell(c.x,.95,c.z,.55,.55,.55,0x9b4dff,0,0,.16,12,8);
+  }
+ }
+}
 /* pex i senis */
 function censerDown(e){
  /* killing the acolyte starves its clouds: they thin out fast */
@@ -1427,7 +1503,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -1522,6 +1598,11 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
  if((r.kind==='fight'||r.kind==='key')&&[12,22].includes(r.layout||0))
   for(const[sx,sz]of(r.layout===12?[[0,-1.1]]:[[-2.5,1.9],[2.5,1.9]]))
    moonPools.push({x:sx,z:sz,ph:rnd()*6,soak:0});
+
+ if((r.kind==='fight'||r.kind==='key')&&[13,27].includes(r.layout||0))
+  for(const[sx,sz]of(r.layout===13?[[-3,-2.6],[3,-2.6],[0,3]]:
+   [[-3,2.6],[3,2.6],[0,-3.4]]))
+   candles.push({x:sx,z:sz,lit:1,relight:0,ph:rnd()*6});
  let n=['start','shrine','gift','shop','secret'].includes(r.kind)?0:
   2+((rnd()*3)|0)+Math.min(3,((level-1)/3)|0)+(ng?1:0);
  if(r.kind==='gift'&&level>=3&&rnd()<.55)enemies.push({x:2.4,z:-3.2,r:.55,hp:6,
@@ -1865,7 +1946,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();iceDash();windDash();wellDash();beep(420,.1,'sine');
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -1918,7 +1999,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -2676,6 +2757,7 @@ function scene(){V=[];
  drawRods();
  drawPortals();
  drawMoonPools();
+ drawCandles();
  drawAshFonts();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
@@ -4548,6 +4630,32 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    room=sv.room;enemies=sv.enemies;moonPools=sv.moonPools;orbs=sv.orbs;
    life=sv.life;shield=sv.shield;P.x=sv.x;P.z=sv.z;P.y=sv.y;P.face=sv.face;
    if(ms){mr.kind=ms.kind;mr.layout=ms.layout;mr.spawned=ms.spawned;mr.cleared=ms.cleared;mr.seen=ms.seen;mr.props=ms.props;mr.savedPickups=ms.savedPickups}
+  }
+
+  {const sv={room,enemies,candles,life,essence,x:P.x,z:P.z};
+   const cr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const cs=cr&&{kind:cr.kind,layout:cr.layout,spawned:cr.spawned,cleared:cr.cleared,seen:cr.seen,props:cr.props,savedPickups:cr.savedPickups};
+   if(cr){room=cr;cr.kind='fight';cr.layout=13;cr.spawned=false;cr.cleared=false;spawnRoom(cr)}
+   ok('candle-spawn-layout',!!cr&&candles.length===3&&candles.every(c=>c.lit===1));
+   candles=[{x:0,z:0,lit:1,relight:0,ph:0},{x:3,z:3,lit:1,relight:0,ph:0}];
+   const foe={x:1,z:0,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   enemies=[foe];P.x=3.5;P.z=0;
+   candleUpdate(.5);
+   ok('candle-hastens-foe',foe.x>1.25);
+   P.x=.6;P.z=0;
+   ok('candle-dash-snuffs',candleDash()&&candles[0].lit===0&&candles[1].lit===1);
+   life=5;essence=0;P.x=2.5;P.z=3;
+   ok('candle-all-snuffed-pays',candleDash()&&essence===3&&life===6);
+   enemies=[];candleUpdate(CANDLE_RELIGHT+.1);
+   ok('candle-relights',candles[0].lit===1&&candles[1].lit===1);
+   candles[0].lit=0;candles[0].relight=CANDLE_RELIGHT;
+   enemies=[{x:.5,z:0,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0}];
+   candleUpdate(CANDLE_RELIGHT/2);
+   ok('candle-foe-tends-flame',candles[0].lit===1);
+   V=[];drawCandles();ok('candle-drawn',V.length>800);V=[];
+   room=sv.room;enemies=sv.enemies;candles=sv.candles;
+   life=sv.life;essence=sv.essence;P.x=sv.x;P.z=sv.z;
+   if(cs){cr.kind=cs.kind;cr.layout=cs.layout;cr.spawned=cs.spawned;cr.cleared=cs.cleared;cr.seen=cs.seen;cr.props=cs.props;cr.savedPickups=cs.savedPickups}
   }
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
