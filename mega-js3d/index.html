@@ -3609,6 +3609,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilFoesInit',typeof debilFoesInit==='function');
   ok('debil-debilChallengeInit',typeof debilChallengeInit==='function');
   ok('debil-debilCabinetInit',typeof debilCabinetInit==='function');
   ok('debil-debilSlotsInit',typeof debilSlotsInit==='function');
@@ -6633,6 +6634,106 @@ function debilChallengePanel(store,start){
  document.body.appendChild(panel);
 }
 debilChallengeInit();
+
+
+/* ===== debil: foe field notes (Shift+B) =====
+   Encounter tracker over the game's BESTIARY: seen/killed counts
+   per foe kind observed live, counterplay notes, floor bands.
+   The game's own bestiary stays canonical for stats. */
+const DEBIL_FOE_NOTES={
+ lancer:'Sidestep the spear line; weave through the charge for a perfect, then punish the recovery.',
+ bell:'Stay mid-range. The shot circle is slow — walk between bolts, never dash blindly into it.',
+ moth:'It circles before the fan. Close distance during the circle, slash before it fires.',
+ mason:'Bait the hammer, step out of the ring, hit twice during the long recovery.',
+ oracle:'Break line of sight with obstacles; its bolt is fast but single. Rush between shots.',
+ hound:'It marks then leaps. Dodge sideways at the leap, not during the stalk.',
+};
+function debilFoesLoad(){
+ try{
+  const raw=localStorage.getItem('mega-debil-foes');
+  if(raw)return JSON.parse(raw);
+ }catch(e){}
+ return{seen:{},killed:{}};
+}
+function debilFoesInit(){
+ const store=debilFoesLoad();
+ const save=()=>{
+  try{localStorage.setItem('mega-debil-foes',JSON.stringify(store))}
+  catch(e){}
+ };
+ const counted=new WeakSet();
+ const deadCounted=new WeakSet();
+ setInterval(()=>{
+  if(state!=='play')return;
+  let dirty=false;
+  for(const e of enemies){
+   if(!counted.has(e)){
+    counted.add(e);
+    store.seen[e.kind]=(store.seen[e.kind]||0)+1;dirty=true;
+   }
+   if((e.dead||e.hp<=0)&&!deadCounted.has(e)){
+    deadCounted.add(e);
+    store.killed[e.kind]=(store.killed[e.kind]||0)+1;dirty=true;
+   }
+  }
+  if(dirty)save();
+ },350);
+ addEventListener('keydown',e=>{
+  if(e.shiftKey&&e.key.toLowerCase()==='b'){
+   e.preventDefault();
+   debilFoesPanel(store);
+  }
+ });
+ window.__DEBIL_FOES__={
+  get seen(){return Object.assign({},store.seen)},
+  get killed(){return Object.assign({},store.killed)},
+ };
+}
+function debilFoesPanel(store){
+ let panel=document.getElementById('debilFoes');
+ if(panel){panel.remove();return}
+ panel=document.createElement('div');
+ panel.id='debilFoes';
+ panel.style.cssText=[
+  'position:fixed','inset:7% 6%','z-index:124','overflow:auto',
+  'background:rgba(10,9,8,.97)','border:2px solid #ece3d0',
+  'color:#ece3d0','font-family:monospace','padding:18px 20px',
+ ].join(';');
+ const title=document.createElement('div');
+ title.textContent='FOE FIELD NOTES · SHIFT+B closes';
+ title.style.cssText='font-size:15px;letter-spacing:.14em;color:#c9a227;margin-bottom:12px';
+ panel.appendChild(title);
+ const bands=document.createElement('div');
+ bands.textContent='floor bands: 1-2 lancer+bell · 3-5 +moth+mason'+
+  ' · 6-8 moth/mason/oracle/hound · 9+ full cast';
+ bands.style.cssText='font-size:12px;opacity:.85;margin-bottom:12px;line-height:1.7';
+ panel.appendChild(bands);
+ for(const foe of BESTIARY){
+  const seen=store.seen[foe.id]||0;
+  const killed=store.killed[foe.id]||0;
+  const row=document.createElement('div');
+  row.style.cssText=[
+   'padding:11px 13px','margin:7px 0','line-height:1.65',
+   'font-size:13px','background:rgba(236,227,208,.05)',
+   'border-left:4px solid #'+foe.color.toString(16).padStart(6,'0'),
+  ].join(';');
+  const head=document.createElement('div');
+  head.textContent=foe.name+' · hp '+foe.hp+' · windup '+foe.wind+
+   's · range '+foe.range+' · seen '+seen+' · killed '+killed;
+  head.style.cssText='color:#ffd23d;letter-spacing:.06em';
+  row.appendChild(head);
+  const desc=document.createElement('div');
+  desc.textContent=foe.desc;
+  row.appendChild(desc);
+  const note=document.createElement('div');
+  note.textContent='COUNTER: '+(DEBIL_FOE_NOTES[foe.id]||'Weave late, punish after.');
+  note.style.cssText='opacity:.9';
+  row.appendChild(note);
+  panel.appendChild(row);
+ }
+ document.body.appendChild(panel);
+}
+debilFoesInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
