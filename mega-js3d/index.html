@@ -21681,6 +21681,754 @@ function pressSelftest(ok){
   V=old.V;parts=old.parts;
  }
 }
+/* SAINT KNIGHT: a great stone chess knight stands on
+   an eight-by-eight board chalked over every uncleared
+   fight, key and boss room. It only ever moves as a
+   knight moves, two squares and one to the side, and
+   the square it means to land on is telegraphed along
+   the bent path before it hops: foes under the landing
+   are crushed and thrown clear, and a foe standing on
+   the very square is captured for extra hurt. It picks
+   its move to take the richest capture it can reach,
+   then to close on the nearest foe, preferring squares
+   it has not visited; eight distinct squares complete
+   a tour and pay on the spot. Kills charge the piece
+   so its aim quickens, and standing on a square the
+   knight attacks banks combo time while charging it
+   too, at the obvious risk. Dashing gives the order:
+   hop at once, or slam down mid-hop. Foes crowding
+   the piece spook it, stalling its aim and draining
+   the charge, and getting hurt sends it retreating
+   to its home square stunned, charge halved; either
+   spoils a perfect knight. At combo x8 the piece is
+   gilded: harder landings that splash into the
+   neighbouring squares at half strength, and a
+   quicker aim. Clearing pays for captures, hops and
+   tours, more if the knight was never spoiled. */
+const KNIGHT_ROOMS=['fight','key','boss']; const KNIGHT_STEP=1.2;
+const KNIGHT_ORIGIN=-4.2; const KNIGHT_MOVES=[[1,2],[2,1],[2,-1],[1,-2],
+ [-1,-2],[-2,-1],[-2,1],[-1,2]];
+const KNIGHT_BASE_AIM=1.9; const KNIGHT_MIN_AIM=.85;
+const KNIGHT_HOP_TIME=.5; const KNIGHT_REST=.35;
+const KNIGHT_LAND_R=.92; const KNIGHT_LAND_DMG=2.4;
+const KNIGHT_CAPTURE_DMG=1.6; const KNIGHT_GOLD_LAND_DMG=3.3;
+const KNIGHT_GOLD_CAPTURE_DMG=2.2; const KNIGHT_SPLASH_MUL=.5;
+const KNIGHT_KILL_CHARGE=.14; const KNIGHT_GOLD_KILL_CHARGE=.2;
+const KNIGHT_RING_CHARGE=.3; const KNIGHT_CHARGE_DECAY=.02;
+const KNIGHT_SPOOK_R=1.45; const KNIGHT_STUN_TIME=1.5;
+const KNIGHT_TOUR_SIZE=8;
+SAVE.knight=Object.assign(
+ {hops:0,captures:0,landingHits:0,landingKills:0,
+  tours:0,kills:0,orders:0,retreats:0,spooks:0,
+  bestCaptures:0,clears:0,perfect:0},
+ SAVE.knight||{});
+for(const k of ['hops','captures','landingHits',
+ 'landingKills','tours','kills','orders','retreats',
+ 'spooks','bestCaptures','clears','perfect']){
+ const v=+SAVE.knight[k];
+ SAVE.knight[k]=Number.isFinite(v)&&v>0
+  ?Math.floor(v):0;
+}
+let knightRoom=null;
+let knightPiece=null;
+let knightBanner=null;
+let knightClearPaid=false;
+function knightEligible(r){
+ return !!r&&KNIGHT_ROOMS.includes(r.kind)&&!r.cleared;
+}
+function knightGolden(){
+ return combo>=8;
+}
+function knightResetRun(){
+ knightRoom=null;
+ knightPiece=null;
+ knightBanner=null;
+ knightClearPaid=false;
+}
+function knightSeed(r){
+ const gx=Number.isFinite(r&&r.gx)?r.gx:2;
+ const gy=Number.isFinite(r&&r.gy)?r.gy:2;
+ const homeX=((gx%4)+4)%4;
+ const homeY=((gy%4)+4)%4;
+ return {
+  homeX:homeX*2,
+  homeY:homeY*2,
+  spin:(((gx*5+gy*3)%8)+8)%8
+ };
+}
+function knightCellCenter(cx,cy){
+ return {
+  x:KNIGHT_ORIGIN+cx*KNIGHT_STEP,
+  z:KNIGHT_ORIGIN+cy*KNIGHT_STEP
+ };
+}
+function knightCellOf(x,z){
+ const cx=Math.round((x-KNIGHT_ORIGIN)/KNIGHT_STEP);
+ const cy=Math.round((z-KNIGHT_ORIGIN)/KNIGHT_STEP);
+ if(cx<0||cx>7||cy<0||cy>7)return null;
+ const c=knightCellCenter(cx,cy);
+ if(Math.abs(x-c.x)>KNIGHT_STEP/2||
+  Math.abs(z-c.z)>KNIGHT_STEP/2)return null;
+ return {cx,cy};
+}
+function knightLegalMoves(cx,cy){
+ const out=[];
+ for(const m of KNIGHT_MOVES){
+  const nx=cx+m[0];
+  const ny=cy+m[1];
+  if(nx>=0&&nx<8&&ny>=0&&ny<8)
+   out.push({cx:nx,cy:ny});
+ }
+ return out;
+}
+function knightAimTime(){
+ const base=KNIGHT_BASE_AIM-
+  (KNIGHT_BASE_AIM-KNIGHT_MIN_AIM)*
+  knightPiece.charge;
+ return knightGolden()?base*.8:base;
+}
+function knightRoomSetup(r){
+ knightBanner=null;
+ knightClearPaid=false;
+ knightRoom=knightEligible(r)?r:null;
+ if(knightRoom){
+  const s=knightSeed(r);
+  knightPiece={
+   cx:s.homeX,
+   cy:s.homeY,
+   homeX:s.homeX,
+   homeY:s.homeY,
+   spin:s.spin,
+   phase:'aim',
+   phaseT:0,
+   phaseDur:1,
+   fromX:s.homeX,
+   fromY:s.homeY,
+   target:null,
+   charge:0,
+   stunT:0,
+   hops:0,
+   captures:0,
+   landingHits:0,
+   landingKills:0,
+   tours:0,
+   kills:0,
+   visited:new Set([s.homeX+','+s.homeY]),
+   ringT:0,
+   spookT:0,
+   spookWarnT:0,
+   flashT:0,
+   facing:1,
+   perfect:true,
+   elapsed:0
+  };
+  knightChooseTarget();
+  knightPiece.phaseDur=knightAimTime();
+  knightPiece.phaseT=knightPiece.phaseDur;
+  knightBanner={
+   text:'SAINT KNIGHT - MIND THE L',t:1.7};
+ }else knightPiece=null;
+}
+function knightMoveScore(move){
+ const p=knightPiece;
+ const c=knightCellCenter(move.cx,move.cy);
+ let score=0;
+ let nearest=99;
+ for(const e of enemies){
+  if(e.dead)continue;
+  const d=Math.hypot(e.x-c.x,e.z-c.z);
+  if(d<nearest)nearest=d;
+  const cell=knightCellOf(e.x,e.z);
+  if(cell&&cell.cx===move.cx&&cell.cy===move.cy)
+   score+=100;
+  else if(d<KNIGHT_LAND_R)score+=34;
+ }
+ if(nearest<99)score+=Math.max(0,26-nearest*4);
+ if(!p.visited.has(move.cx+','+move.cy))
+  score+=9;
+ return score;
+}
+function knightChooseTarget(){
+ const p=knightPiece;
+ if(!p)return null;
+ const moves=knightLegalMoves(p.cx,p.cy);
+ let best=null;
+ let bestScore=-Infinity;
+ for(let i=0;i<moves.length;i++){
+  const move=moves[(i+p.spin)%moves.length];
+  const score=knightMoveScore(move);
+  if(score>bestScore){
+   bestScore=score;
+   best=move;
+  }
+ }
+ p.target=best;
+ return best;
+}
+function knightOnKill(e){
+ if(!knightRoom||room!==knightRoom||!knightPiece)
+  return;
+ knightPiece.kills++;
+ SAVE.knight.kills++;
+ knightPiece.charge=Math.min(1,
+  knightPiece.charge+(knightGolden()
+   ?KNIGHT_GOLD_KILL_CHARGE:KNIGHT_KILL_CHARGE));
+}
+function knightStartHop(){
+ const p=knightPiece;
+ if(!p.target)knightChooseTarget();
+ if(!p.target)return;
+ p.fromX=p.cx;
+ p.fromY=p.cy;
+ p.facing=p.target.cx>=p.cx?1:-1;
+ p.phase='hop';
+ p.phaseDur=KNIGHT_HOP_TIME;
+ p.phaseT=KNIGHT_HOP_TIME;
+ beep(300,.12,'triangle');
+}
+function knightOnDash(){
+ if(!knightRoom||room!==knightRoom||!knightPiece)
+  return;
+ SAVE.knight.orders++;
+ const p=knightPiece;
+ if(p.stunT>0){
+  p.stunT=0;
+  knightBanner={text:'THE KNIGHT SHAKES IT OFF',
+   t:.8};
+  beep(660,.1,'square');
+  return;
+ }
+ if(p.phase==='aim'){
+  knightChooseTarget();
+  knightStartHop();
+ }else if(p.phase==='hop'){
+  knightLand();
+ }else{
+  p.phase='aim';
+  knightChooseTarget();
+  p.phaseDur=knightAimTime();
+  p.phaseT=p.phaseDur;
+  knightBanner={text:'THE KNIGHT TAKES AIM',t:.7};
+ }
+}
+function knightOnHurt(){
+ if(!knightRoom||room!==knightRoom||!knightPiece)
+  return;
+ const p=knightPiece;
+ p.perfect=false;
+ p.charge*=.5;
+ p.cx=p.homeX;
+ p.cy=p.homeY;
+ p.fromX=p.homeX;
+ p.fromY=p.homeY;
+ p.phase='aim';
+ p.stunT=KNIGHT_STUN_TIME;
+ knightChooseTarget();
+ p.phaseDur=knightAimTime();
+ p.phaseT=p.phaseDur;
+ SAVE.knight.retreats++;
+ knightBanner={text:'THE KNIGHT RETREATS',t:.9};
+}
+function knightLand(){
+ const p=knightPiece;
+ if(!p.target)return;
+ const gold=knightGolden();
+ const landDmg=gold?KNIGHT_GOLD_LAND_DMG
+  :KNIGHT_LAND_DMG;
+ const captureDmg=gold?KNIGHT_GOLD_CAPTURE_DMG
+  :KNIGHT_CAPTURE_DMG;
+ p.cx=p.target.cx;
+ p.cy=p.target.cy;
+ const c=knightCellCenter(p.cx,p.cy);
+ p.hops++;
+ SAVE.knight.hops++;
+ p.flashT=.4;
+ let hits=0;
+ let captured=0;
+ for(const e of[...enemies]){
+  if(e.dead)continue;
+  const d=Math.hypot(e.x-c.x,e.z-c.z);
+  const cell=knightCellOf(e.x,e.z);
+  const onSquare=cell&&cell.cx===p.cx&&
+   cell.cy===p.cy;
+  let dmg=0;
+  if(onSquare)dmg=landDmg+captureDmg;
+  else if(d<KNIGHT_LAND_R)dmg=landDmg;
+  else if(gold&&d<KNIGHT_LAND_R+KNIGHT_STEP)
+   dmg=landDmg*KNIGHT_SPLASH_MUL;
+  if(!dmg)continue;
+  hits++;
+  p.landingHits++;
+  SAVE.knight.landingHits++;
+  if(onSquare){
+   captured++;
+   p.captures++;
+   SAVE.knight.captures++;
+  }
+  let dx=e.x-c.x;
+  let dz=e.z-c.z;
+  let len=Math.hypot(dx,dz);
+  if(len<.01){dx=p.facing;dz=0;len=1;}
+  const push=onSquare?4.2:3;
+  damageEnemy(e,dmg,dx/len*push,dz/len*push);
+  burst(e.x,.9,e.z,gold?0xffd166:0xd8dee9,12,2.8);
+  if(e.dead){
+   p.landingKills++;
+   SAVE.knight.landingKills++;
+  }
+ }
+ /* the saint under the piece is shoved off the square */
+ const saintCell=knightCellOf(P.x,P.z);
+ if(saintCell&&saintCell.cx===p.cx&&
+  saintCell.cy===p.cy){
+  const dx=P.x-c.x;
+  const dz=P.z-c.z;
+  if(Math.abs(dx)>Math.abs(dz))
+   P.x=c.x+(dx>=0?1:-1)*(KNIGHT_STEP/2+.22);
+  else
+   P.z=c.z+(dz>=0?1:-1)*(KNIGHT_STEP/2+.22);
+  knightBanner={text:'SHOVED OFF THE SQUARE',t:.8};
+ }
+ beep(150,.16,'square');
+ burst(c.x,.8,c.z,gold?0xffd166:0x8d99ae,16,3.2);
+ p.visited.add(p.cx+','+p.cy);
+ if(p.visited.size>=KNIGHT_TOUR_SIZE){
+  p.tours++;
+  SAVE.knight.tours++;
+  essence+=2;
+  life=Math.min(maxLife,life+1);
+  addScore(450);
+  knightBanner={text:'KNIGHT TOUR COMPLETE',t:1.4};
+  p.visited=new Set([p.cx+','+p.cy]);
+ }else if(captured>0){
+  addScore(120*captured);
+  knightBanner={
+   text:'CAPTURED x'+captured,t:.9};
+ }else if(hits>=2){
+  knightBanner={text:'LANDED ON x'+hits,t:.8};
+ }
+ p.phase='rest';
+ p.phaseDur=KNIGHT_REST;
+ p.phaseT=KNIGHT_REST;
+}
+function knightUpdate(dt){
+ if(knightBanner&&(knightBanner.t-=dt)<=0)
+  knightBanner=null;
+ if(!knightRoom||room!==knightRoom||!knightPiece||
+  state!=='play')return;
+ const p=knightPiece;
+ p.elapsed+=dt;
+ p.spookWarnT=Math.max(0,p.spookWarnT-dt);
+ p.flashT=Math.max(0,p.flashT-dt);
+ const here=knightCellCenter(p.cx,p.cy);
+ /* foes crowding the piece spook it */
+ let spooker=null;
+ if(p.phase!=='hop'){
+  for(const e of enemies){
+   if(e.dead)continue;
+   if(Math.hypot(e.x-here.x,e.z-here.z)<
+    KNIGHT_SPOOK_R){
+    spooker=e;break;
+   }
+  }
+ }
+ if(spooker){
+  p.perfect=false;
+  p.charge=Math.max(0,p.charge-.3*dt);
+  p.spookT+=dt;
+  if(p.spookT>=1){
+   p.spookT-=1;
+   SAVE.knight.spooks++;
+   if(p.spookWarnT<=0){
+    p.spookWarnT=2.4;
+    knightBanner={text:'THE KNIGHT IS SPOOKED',
+     t:1};
+   }
+  }
+ }else p.spookT=Math.max(0,p.spookT-dt*1.5);
+ /* standing on an attacked square banks time */
+ const saintCell=knightCellOf(P.x,P.z);
+ const attacked=saintCell&&
+  knightLegalMoves(p.cx,p.cy).some(m=>
+   m.cx===saintCell.cx&&m.cy===saintCell.cy);
+ if(attacked&&p.phase==='aim'){
+  p.charge=Math.min(1,p.charge+KNIGHT_RING_CHARGE*dt);
+  p.ringT+=dt;
+  if(p.ringT>=2.5){
+   p.ringT-=2.5;
+   comboT=Math.min(comboDuration()+3,comboT+1);
+   addScore(35);
+   knightBanner={
+    text:'ATTACKED SQUARE BANKED +1s',t:.8};
+  }
+ }else p.ringT=Math.max(0,p.ringT-dt*.5);
+ p.charge=Math.max(0,
+  p.charge-KNIGHT_CHARGE_DECAY*dt);
+ /* a stunned piece does not move */
+ if(p.stunT>0){
+  p.stunT-=dt;
+  return;
+ }
+ /* a spooked piece stalls its aim */
+ if(spooker&&p.phase==='aim')return;
+ p.phaseT-=dt;
+ if(p.phaseT>0)return;
+ if(p.phase==='aim'){
+  knightChooseTarget();
+  knightStartHop();
+ }else if(p.phase==='hop'){
+  knightLand();
+ }else{
+  p.phase='aim';
+  knightChooseTarget();
+  p.phaseDur=knightAimTime();
+  p.phaseT=p.phaseDur;
+ }
+}
+function knightOnRoomClear(){
+ if(!knightRoom||room!==knightRoom||!knightPiece||
+  knightClearPaid)return;
+ knightClearPaid=true;
+ const p=knightPiece;
+ const perfect=p.perfect;
+ const rose=2+Math.floor(p.captures/2)+
+  p.tours+(perfect?2:0);
+ const time=1+Math.floor(p.kills/3)+
+  (perfect?1:0);
+ const points=200+p.captures*110+p.hops*45+
+  p.tours*220+p.landingKills*120+
+  (perfect?260:0);
+ essence+=rose;
+ life=Math.min(maxLife,life+time);
+ addScore(points);
+ SAVE.knight.clears++;
+ if(perfect)SAVE.knight.perfect++;
+ if(p.captures>SAVE.knight.bestCaptures)
+  SAVE.knight.bestCaptures=p.captures;
+ knightBanner={
+  text:(perfect?'PERFECT KNIGHT':'KNIGHT PAID')+
+  ' +'+rose+' ROSE +'+time+'s',t:1.8};
+ const c=knightCellCenter(p.cx,p.cy);
+ burst(c.x,2,c.z,perfect?0xffd166:0x8d99ae,30,3.8);
+ save();
+}
+function knightDraw(){
+ if(room!==knightRoom||!knightPiece)return;
+ const p=knightPiece;
+ const gold=knightGolden();
+ /* the chalked board */
+ for(let cy=0;cy<8;cy++)
+  for(let cx=0;cx<8;cx++){
+   const c=knightCellCenter(cx,cy);
+   const light=(cx+cy)%2===0;
+   const isTarget=p.target&&p.phase==='aim'&&
+    p.target.cx===cx&&p.target.cy===cy;
+   const isHere=cx===p.cx&&cy===p.cy;
+   box(c.x,.05,c.z,KNIGHT_STEP*.96,.09,
+    KNIGHT_STEP*.96,
+    isTarget?0x7a2b3a:isHere?0x5a4a6a
+     :light?0x9aa3b8:0x3a3348,0,0,
+    isTarget?.95:.55);
+  }
+ /* attacked squares are marked with pale pips */
+ if(p.phase==='aim'){
+  for(const m of knightLegalMoves(p.cx,p.cy)){
+   const c=knightCellCenter(m.cx,m.cy);
+   const isTarget=p.target&&
+    p.target.cx===m.cx&&p.target.cy===m.cy;
+   sph(c.x,.16,c.z,isTarget?.17:.1,
+    isTarget?0xff5d5d:0xd8dee9,1,
+    isTarget?.95:.6);
+  }
+ }
+ /* the bent path to the telegraphed square */
+ if(p.phase==='aim'&&p.target&&p.stunT<=0){
+  const a=knightCellCenter(p.cx,p.cy);
+  const b=knightCellCenter(p.target.cx,p.target.cy);
+  const longX=Math.abs(p.target.cx-p.cx)===2;
+  const bend=longX?{x:b.x,z:a.z}:{x:a.x,z:b.z};
+  const pulse=.5+.5*Math.sin(p.elapsed*10);
+  for(let i=1;i<8;i++){
+   const t=i/8;
+   box(a.x+(bend.x-a.x)*t,.13,
+    a.z+(bend.z-a.z)*t,.2,.07,.2,0xffd166,0,0,
+    .35+pulse*.5);
+   box(bend.x+(b.x-bend.x)*t,.13,
+    bend.z+(b.z-bend.z)*t,.2,.07,.2,0xffd166,0,0,
+    .35+pulse*.5);
+  }
+  for(let i=0;i<12;i++){
+   const t=i/12*Math.PI*2;
+   box(b.x+Math.sin(t)*KNIGHT_LAND_R,.14,
+    b.z+Math.cos(t)*KNIGHT_LAND_R,.24,.08,.24,
+    0xff5d5d,t,0,.4+pulse*.5);
+  }
+ }
+ /* the piece itself, hopping in an arc */
+ let px,py,pz;
+ const here=knightCellCenter(p.cx,p.cy);
+ if(p.phase==='hop'&&p.target){
+  const from=knightCellCenter(p.fromX,p.fromY);
+  const to=knightCellCenter(p.target.cx,
+   p.target.cy);
+  const t=p.phaseDur>0
+   ?1-Math.max(0,p.phaseT)/p.phaseDur:1;
+  px=from.x+(to.x-from.x)*t;
+  pz=from.z+(to.z-from.z)*t;
+  py=Math.sin(t*Math.PI)*1.7;
+ }else{
+  px=here.x;pz=here.z;py=0;
+ }
+ const stone=gold?0xc9a24a:0xb9c4d6;
+ const dark=gold?0x8a6a2a:0x5a6478;
+ const f=p.facing;
+ box(px,py+.18,pz,.95,.3,.95,dark,0,0,1);
+ box(px,py+.42,pz,.78,.22,.78,stone,0,0,1);
+ box(px-f*.08,py+.95,pz,.52,.95,.5,stone,0,
+  f*.35,1);
+ box(px+f*.22,py+1.5,pz,.72,.4,.42,stone,0,
+  -f*.25,1);
+ box(px+f*.52,py+1.32,pz,.42,.3,.34,dark,0,
+  -f*.1,1);
+ box(px+f*.05,py+1.82,pz,.16,.42,.14,stone,0,
+  f*.2,1);
+ box(px-f*.22,py+1.78,pz,.16,.36,.14,stone,0,
+  f*.45,1);
+ for(let i=0;i<4;i++)
+  box(px-f*(.3+i*.07),py+1.55-i*.28,pz,.18,.3,.56,
+   gold?0xffd166:0x3a3348,0,f*.3,1);
+ sph(px+f*.34,py+1.58,pz+.24,.07,
+  p.stunT>0?0xff5d5d:0x2b2b3a,1,.95);
+ sph(px+f*.34,py+1.58,pz-.24,.07,
+  p.stunT>0?0xff5d5d:0x2b2b3a,1,.95);
+ if(p.flashT>0)
+  sph(px,py+1.1,pz,.75,gold?0xffd166:0xffffff,
+   1,.35);
+ /* tour progress: eight pips along the north edge */
+ for(let i=0;i<KNIGHT_TOUR_SIZE;i++)
+  box(-2.1+i*.6,.12,-5.15,.34,.14,.2,
+   i<p.visited.size?0x7be4c8:0x3a3348,0,0,.9);
+ /* charge pips along the south floor */
+ for(let i=0;i<10;i++){
+  const filled=p.charge>=(i+1)/10;
+  box(-1.9+i*.42,.08,5.15,.3,.07,.3,
+   filled?(gold?0xffd166:0xd8dee9):0x3a3348,
+   0,0,.75);
+ }
+ /* spookers and the doomed get tells */
+ for(const e of enemies){
+  if(e.dead)continue;
+  if(Math.hypot(e.x-here.x,e.z-here.z)<
+   KNIGHT_SPOOK_R&&p.phase!=='hop')
+   sph(e.x,1.85,e.z,.13,0xff5d5d,1,.9);
+  else if(p.phase==='aim'&&p.target){
+   const cell=knightCellOf(e.x,e.z);
+   if(cell&&cell.cx===p.target.cx&&
+    cell.cy===p.target.cy)
+    sph(e.x,1.85,e.z,.12,0xffd166,1,.85);
+  }
+ }
+}
+function knightHud(){
+ if(!knightBanner)return;
+ x.save();
+ x.textAlign='center';
+ x.font='bold 23px system-ui';
+ x.lineWidth=5;
+ x.strokeStyle='rgba(20,12,30,.86)';
+ x.fillStyle=knightGolden()?'#ffe08a':'#eef2ff';
+ x.strokeText(knightBanner.text,W/2,812);
+ x.fillText(knightBanner.text,W/2,812);
+ x.restore();
+}
+function knightSelftest(ok){
+ const old={room,state,knightRoom,knightPiece,
+  banner:knightBanner,paid:knightClearPaid,enemies,
+  Px:P.x,Pz:P.z,combo,comboT,essence,life,maxLife,
+  score,save:SAVE.knight,V,parts};
+ try{
+  SAVE.knight={hops:0,captures:0,landingHits:0,
+   landingKills:0,tours:0,kills:0,orders:0,
+   retreats:0,spooks:0,bestCaptures:0,clears:0,
+   perfect:0};
+  parts=[];
+  const r={kind:'fight',gx:2,gy:1,cleared:false};
+  room=r;state='play';combo=0;comboT=2;essence=0;
+  life=5;maxLife=10;score=0;enemies=[];
+  P.x=0;P.z=0;
+  knightRoomSetup(r);
+  ok('knight-created',!!knightPiece&& knightRoom===r&&knightPiece.phase==='aim'&& !!knightPiece.target);
+  ok('knight-banner', knightBanner.text.includes('SAINT KNIGHT'));
+  ok('knight-home-seeded', knightPiece.cx===4&&knightPiece.cy===2);
+  knightRoomSetup({kind:'shop',cleared:false});
+  ok('knight-shop-excluded', !knightPiece&&knightRoom===null);
+  knightRoomSetup({kind:'fight',cleared:true});
+  ok('knight-cleared-excluded',!knightPiece);
+  room=r;knightRoomSetup(r);
+  ok('knight-legal-moves', knightLegalMoves(3,3).length===8&& knightLegalMoves(0,0).length===2&& knightLegalMoves(0,1).length===3);
+  ok('knight-cell-of', knightCellOf(-4.2,-4.2).cx===0&& knightCellOf(4.2,4.2).cy===7&& knightCellOf(9,9)===null);
+  const charge0=knightPiece.charge;
+  knightOnKill(null);
+  ok('knight-kill-charges', knightPiece.charge>charge0+.1&& knightPiece.kills===1&&SAVE.knight.kills===1);
+  const slow=knightAimTime();
+  knightPiece.charge=1;
+  ok('knight-charge-quickens', knightAimTime()<slow-.7);
+  combo=8;
+  ok('knight-golden-quicker', knightGolden()&&knightAimTime()<slow*.65);
+  combo=0;
+  /* it aims at the richest capture it can reach */
+  knightRoomSetup(r);room=r;combo=0;
+  knightPiece.cx=3;knightPiece.cy=3;
+  const preyC=knightCellCenter(4,5);
+  const prey={x:preyC.x,z:preyC.z,r:.4,hp:30,
+   maxhp:30,vx:0,vz:0,dead:false,flash:0};
+  enemies=[prey];P.x=-4.5;P.z=-4.5;
+  knightChooseTarget();
+  ok('knight-aims-at-capture', knightPiece.target.cx===4&& knightPiece.target.cy===5);
+  /* the aim expires into a hop, the hop lands */
+  knightPiece.phase='aim';
+  knightPiece.phaseT=.01;knightPiece.phaseDur=1;
+  knightUpdate(.05);
+  ok('knight-hop-starts', knightPiece.phase==='hop');
+  knightPiece.phaseT=.01;
+  knightUpdate(.05);
+  ok('knight-capture-lands',prey.hp<27&& knightPiece.cx===4&&knightPiece.cy===5&& SAVE.knight.captures===1&& SAVE.knight.hops===1);
+  ok('knight-capture-throws', Math.hypot(prey.vx,prey.vz)>0);
+  ok('knight-rests-after-landing', knightPiece.phase==='rest');
+  knightPiece.phaseT=.01;
+  knightUpdate(.05);
+  ok('knight-aims-again', knightPiece.phase==='aim'&& !!knightPiece.target);
+  /* dash gives the order: hop at once */
+  knightPiece.cx=3;knightPiece.cy=3;
+  enemies=[prey];
+  prey.x=preyC.x;prey.z=preyC.z;prey.hp=30;
+  prey.vx=0;prey.vz=0;
+  knightPiece.phase='aim';
+  knightPiece.phaseT=2;
+  knightOnDash();
+  ok('knight-dash-hops-now', knightPiece.phase==='hop'&& SAVE.knight.orders===1);
+  /* dash mid-hop slams it down */
+  knightOnDash();
+  ok('knight-dash-slams',prey.hp<30&& knightPiece.phase==='rest');
+  /* the saint on the square is shoved off unhurt */
+  knightRoomSetup(r);room=r;combo=0;
+  knightPiece.cx=3;knightPiece.cy=3;
+  knightPiece.target={cx:4,cy:5};
+  knightPiece.phase='hop';
+  enemies=[];P.x=preyC.x+.2;P.z=preyC.z;
+  knightLand();
+  const saintCell=knightCellOf(P.x,P.z);
+  ok('knight-shoves-saint-off', !saintCell||saintCell.cx!==4||saintCell.cy!==5);
+  /* golden landings splash into neighbouring squares */
+  knightRoomSetup(r);room=r;combo=8;
+  knightPiece.cx=3;knightPiece.cy=3;
+  knightPiece.target={cx:4,cy:5};
+  knightPiece.phase='hop';
+  const main={x:preyC.x,z:preyC.z,r:.4,hp:30,
+   maxhp:30,vx:0,vz:0,dead:false,flash:0};
+  const sideC=knightCellCenter(5,5);
+  const splashed={x:sideC.x,z:sideC.z,r:.4,hp:30,
+   maxhp:30,vx:0,vz:0,dead:false,flash:0};
+  const farC=knightCellCenter(0,0);
+  const far={x:farC.x,z:farC.z,r:.4,hp:30,
+   maxhp:30,vx:0,vz:0,dead:false,flash:0};
+  enemies=[main,splashed,far];
+  P.x=-4.5;P.z=4.5;
+  knightLand();
+  ok('knight-golden-splash',main.hp<25&& splashed.hp<30&&splashed.hp>main.hp&& far.hp===30);
+  combo=0;
+  /* eight distinct squares complete a tour */
+  knightRoomSetup(r);room=r;combo=0;
+  knightPiece.cx=3;knightPiece.cy=3;
+  knightPiece.visited=new Set(
+   ['0,0','1,0','2,0','3,0','4,0','5,0','6,0']);
+  knightPiece.target={cx:4,cy:5};
+  knightPiece.phase='hop';
+  enemies=[];P.x=-4.5;P.z=-4.5;
+  const essTour=essence;
+  knightLand();
+  ok('knight-tour-pays', SAVE.knight.tours===1&&essence>essTour&& knightPiece.visited.size===1);
+  /* hurt retreats it home stunned, charge halved */
+  knightPiece.charge=.8;
+  knightOnHurt();
+  ok('knight-hurt-retreats', knightPiece.cx===knightPiece.homeX&& knightPiece.cy===knightPiece.homeY&& knightPiece.stunT===KNIGHT_STUN_TIME&& Math.abs(knightPiece.charge-.4)<1e-9&& !knightPiece.perfect&& SAVE.knight.retreats===1);
+  knightPiece.phase='aim';
+  knightPiece.phaseT=.01;
+  const hopsBefore=SAVE.knight.hops;
+  knightUpdate(.5);
+  ok('knight-stunned-still', SAVE.knight.hops===hopsBefore&& knightPiece.phase==='aim');
+  knightOnDash();
+  ok('knight-dash-shakes-off', knightPiece.stunT===0);
+  /* an attacked square banks combo time and charge */
+  knightRoomSetup(r);room=r;combo=0;comboT=2;
+  knightPiece.cx=3;knightPiece.cy=3;
+  knightPiece.phase='aim';
+  knightPiece.phaseT=99;knightPiece.phaseDur=99;
+  enemies=[];
+  const atkC=knightCellCenter(4,5);
+  P.x=atkC.x;P.z=atkC.z;
+  for(let i=0;i<26;i++)knightUpdate(.1);
+  ok('knight-attacked-square-banks', comboT>2&&knightPiece.charge>.3);
+  /* foes crowding the piece spook and stall it */
+  knightRoomSetup(r);room=r;combo=0;
+  knightPiece.cx=3;knightPiece.cy=3;
+  knightPiece.phase='aim';
+  knightPiece.phaseT=.05;knightPiece.phaseDur=1;
+  knightPiece.charge=.9;
+  P.x=-4.5;P.z=-4.5;
+  const hereC=knightCellCenter(3,3);
+  const spooker={x:hereC.x+.5,z:hereC.z,r:.4,hp:30,
+   maxhp:30,vx:0,vz:0,dead:false,flash:0};
+  enemies=[spooker];
+  knightUpdate(1.05);
+  ok('knight-spooked-stalls', knightPiece.phase==='aim'&& knightPiece.charge<.65&& !knightPiece.perfect&&SAVE.knight.spooks===1);
+  /* a landing kill is counted */
+  knightRoomSetup(r);room=r;combo=0;
+  room.cleared=true;
+  knightPiece.cx=3;knightPiece.cy=3;
+  knightPiece.target={cx:4,cy:5};
+  knightPiece.phase='hop';
+  const frail={x:preyC.x,z:preyC.z,r:.4,hp:1,
+   maxhp:1,vx:0,vz:0,dead:false,flash:0};
+  const witness={x:-4,z:4,r:.4,hp:30,maxhp:30,
+   vx:0,vz:0,dead:false,flash:0};
+  enemies=[frail,witness];P.x=4.5;P.z=4.5;
+  knightLand();
+  ok('knight-landing-kill-counted',frail.dead&& SAVE.knight.landingKills===1);
+  room.cleared=false;
+  /* clear pays once, perfect only when unspoiled */
+  knightPiece.perfect=true;
+  knightPiece.captures=4;
+  knightPiece.hops=9;
+  knightPiece.tours=1;
+  knightPiece.landingKills=2;
+  knightClearPaid=false;
+  const ess0=essence;
+  knightOnRoomClear();
+  ok('knight-clear-pays',essence>ess0&& SAVE.knight.clears===1&& SAVE.knight.perfect===1&& SAVE.knight.bestCaptures===4);
+  const ess1=essence;
+  knightOnRoomClear();
+  ok('knight-clear-once',essence===ess1);
+  V=[];knightDraw();
+  ok('knight-draw-geometry',V.length>80);
+  knightHud();
+  ok('knight-banner-only-hud',true);
+  ok('knight-save-sanitized', Object.values(SAVE.knight).every( v=>Number.isInteger(v)&&v>=0));
+  knightResetRun();
+  ok('knight-reset', knightPiece===null&&knightRoom===null);
+ }finally{
+  room=old.room;state=old.state;
+  knightRoom=old.knightRoom;
+  knightPiece=old.knightPiece;
+  knightBanner=old.banner;
+  knightClearPaid=old.paid;enemies=old.enemies;
+  P.x=old.Px;P.z=old.Pz;combo=old.combo;
+  comboT=old.comboT;essence=old.essence;
+  life=old.life;maxLife=old.maxLife;
+  score=old.score;SAVE.knight=old.save;
+  V=old.V;parts=old.parts;
+ }
+}
 /* SAINT VOWS: three visible altars in every uncleared fight, key and
    boss room. Stand in an altar ring to swear that vow: a real gift
    with a real price, kept until death or a new vow replaces it.
@@ -24487,7 +25235,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
-bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);myceliumRoomSetup(r);carillonRoomSetup(r);censerRoomSetup(r);lodestoneRoomSetup(r);glacierRoomSetup(r);abacusRoomSetup(r);windmillRoomSetup(r);dovecoteRoomSetup(r);sundialRoomSetup(r);anvilRoomSetup(r);greenhouseRoomSetup(r);ballistaRoomSetup(r);millstoneRoomSetup(r);derrickRoomSetup(r);portcullisRoomSetup(r);observatoryRoomSetup(r);partitionRoomSetup(r);daisRoomSetup(r);dominoRoomSetup(r);prismRoomSetup(r);pressRoomSetup(r);aqueductRoomSetup(r);billiardRoomSetup(r);
+bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);myceliumRoomSetup(r);carillonRoomSetup(r);censerRoomSetup(r);lodestoneRoomSetup(r);glacierRoomSetup(r);abacusRoomSetup(r);windmillRoomSetup(r);dovecoteRoomSetup(r);sundialRoomSetup(r);anvilRoomSetup(r);greenhouseRoomSetup(r);ballistaRoomSetup(r);millstoneRoomSetup(r);derrickRoomSetup(r);portcullisRoomSetup(r);observatoryRoomSetup(r);partitionRoomSetup(r);daisRoomSetup(r);dominoRoomSetup(r);prismRoomSetup(r);pressRoomSetup(r);aqueductRoomSetup(r);billiardRoomSetup(r);knightRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -24712,7 +25460,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();myceliumResetRun();carillonResetRun();censerResetRun();lodestoneResetRun();glacierResetRun();abacusResetRun();windmillResetRun();dovecoteResetRun();sundialResetRun();anvilResetRun();greenhouseResetRun();ballistaResetRun();millstoneResetRun();derrickResetRun();portcullisResetRun();observatoryResetRun();partitionResetRun();daisResetRun();dominoResetRun();prismResetRun();pressResetRun();aqueductResetRun();billiardResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();myceliumResetRun();carillonResetRun();censerResetRun();lodestoneResetRun();glacierResetRun();abacusResetRun();windmillResetRun();dovecoteResetRun();sundialResetRun();anvilResetRun();greenhouseResetRun();ballistaResetRun();millstoneResetRun();derrickResetRun();portcullisResetRun();observatoryResetRun();partitionResetRun();daisResetRun();dominoResetRun();prismResetRun();pressResetRun();aqueductResetRun();billiardResetRun();knightResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -24753,7 +25501,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();greenhouseOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();derrickOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();portcullisOnRoomClear();observatoryOnRoomClear();partitionOnRoomClear();daisOnRoomClear();dominoOnRoomClear();prismOnRoomClear();pressOnRoomClear();aqueductOnRoomClear();billiardOnRoomClear();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();greenhouseOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();derrickOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();portcullisOnRoomClear();observatoryOnRoomClear();partitionOnRoomClear();daisOnRoomClear();dominoOnRoomClear();prismOnRoomClear();pressOnRoomClear();aqueductOnRoomClear();billiardOnRoomClear();knightOnRoomClear();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -24778,7 +25526,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
-if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();derrickOnRoomClear();greenhouseOnRoomClear();portcullisOnRoomClear();observatoryOnRoomClear();partitionOnRoomClear();daisOnRoomClear();dominoOnRoomClear();prismOnRoomClear();pressOnRoomClear();aqueductOnRoomClear();billiardOnRoomClear();
+if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();derrickOnRoomClear();greenhouseOnRoomClear();portcullisOnRoomClear();observatoryOnRoomClear();partitionOnRoomClear();daisOnRoomClear();dominoOnRoomClear();prismOnRoomClear();pressOnRoomClear();aqueductOnRoomClear();billiardOnRoomClear();knightOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -24804,7 +25552,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);myceliumOnKill(e);carillonOnKill(e);censerOnKill(e);lodestoneOnKill(e);glacierOnKill(e);abacusOnKill(e);windmillOnKill(e);dovecoteOnKill(e);sundialOnKill(e);anvilOnKill(e);greenhouseOnKill(e);ballistaOnKill(e);millstoneOnKill(e);derrickOnKill(e);portcullisOnKill(e);observatoryOnKill(e);partitionOnKill(e);daisOnKill(e);dominoOnKill(e);prismOnKill(e);pressOnKill(e);aqueductOnKill(e);billiardOnKill(e);
+augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);myceliumOnKill(e);carillonOnKill(e);censerOnKill(e);lodestoneOnKill(e);glacierOnKill(e);abacusOnKill(e);windmillOnKill(e);dovecoteOnKill(e);sundialOnKill(e);anvilOnKill(e);greenhouseOnKill(e);ballistaOnKill(e);millstoneOnKill(e);derrickOnKill(e);portcullisOnKill(e);observatoryOnKill(e);partitionOnKill(e);daisOnKill(e);dominoOnKill(e);prismOnKill(e);pressOnKill(e);aqueductOnKill(e);billiardOnKill(e);knightOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -24948,7 +25696,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();myceliumOnDash();carillonOnDash();censerOnDash();lodestoneOnDash();glacierOnDash();abacusOnDash();windmillOnDash();dovecoteOnDash();sundialOnDash();anvilOnDash();greenhouseOnDash();ballistaOnDash();millstoneOnDash();derrickOnDash();portcullisOnDash();observatoryOnDash();partitionOnDash();daisOnDash();dominoOnDash();prismOnDash();pressOnDash();aqueductOnDash();billiardOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();myceliumOnDash();carillonOnDash();censerOnDash();lodestoneOnDash();glacierOnDash();abacusOnDash();windmillOnDash();dovecoteOnDash();sundialOnDash();anvilOnDash();greenhouseOnDash();ballistaOnDash();millstoneOnDash();derrickOnDash();portcullisOnDash();observatoryOnDash();partitionOnDash();daisOnDash();dominoOnDash();prismOnDash();pressOnDash();aqueductOnDash();billiardOnDash();knightOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -24976,7 +25724,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();myceliumOnHurt();carillonOnHurt();censerOnHurt();lodestoneOnHurt();glacierOnHurt();abacusOnHurt();windmillOnHurt();dovecoteOnHurt();sundialOnHurt();anvilOnHurt();greenhouseOnHurt();ballistaOnHurt();millstoneOnHurt();derrickOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;portcullisOnHurt();observatoryOnHurt();partitionOnHurt();daisOnHurt();dominoOnHurt();prismOnHurt();pressOnHurt();aqueductOnHurt();billiardOnHurt();
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();myceliumOnHurt();carillonOnHurt();censerOnHurt();lodestoneOnHurt();glacierOnHurt();abacusOnHurt();windmillOnHurt();dovecoteOnHurt();sundialOnHurt();anvilOnHurt();greenhouseOnHurt();ballistaOnHurt();millstoneOnHurt();derrickOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;portcullisOnHurt();observatoryOnHurt();partitionOnHurt();daisOnHurt();dominoOnHurt();prismOnHurt();pressOnHurt();aqueductOnHurt();billiardOnHurt();knightOnHurt();
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -24989,7 +25737,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
-districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);myceliumUpdate(dt);carillonUpdate(dt);censerUpdate(dt);lodestoneUpdate(dt);glacierUpdate(dt);abacusUpdate(dt);windmillUpdate(dt);dovecoteUpdate(dt);sundialUpdate(dt);anvilUpdate(dt);greenhouseUpdate(dt);ballistaUpdate(dt);millstoneUpdate(dt);derrickUpdate(dt);portcullisUpdate(dt);observatoryUpdate(dt);partitionUpdate(dt);daisUpdate(dt);dominoUpdate(dt);prismUpdate(dt);pressUpdate(dt);aqueductUpdate(dt);billiardUpdate(dt);
+districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);myceliumUpdate(dt);carillonUpdate(dt);censerUpdate(dt);lodestoneUpdate(dt);glacierUpdate(dt);abacusUpdate(dt);windmillUpdate(dt);dovecoteUpdate(dt);sundialUpdate(dt);anvilUpdate(dt);greenhouseUpdate(dt);ballistaUpdate(dt);millstoneUpdate(dt);derrickUpdate(dt);portcullisUpdate(dt);observatoryUpdate(dt);partitionUpdate(dt);daisUpdate(dt);dominoUpdate(dt);prismUpdate(dt);pressUpdate(dt);aqueductUpdate(dt);billiardUpdate(dt);knightUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -25925,7 +26673,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
-aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();myceliumDraw();carillonDraw();censerDraw();lodestoneDraw();glacierDraw();abacusDraw();windmillDraw();dovecoteDraw();sundialDraw();anvilDraw();greenhouseDraw();ballistaDraw();millstoneDraw();derrickDraw();portcullisDraw();observatoryDraw();partitionDraw();daisDraw();dominoDraw();prismDraw();pressDraw();aqueductDraw();billiardDraw();
+aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();myceliumDraw();carillonDraw();censerDraw();lodestoneDraw();glacierDraw();abacusDraw();windmillDraw();dovecoteDraw();sundialDraw();anvilDraw();greenhouseDraw();ballistaDraw();millstoneDraw();derrickDraw();portcullisDraw();observatoryDraw();partitionDraw();daisDraw();dominoDraw();prismDraw();pressDraw();aqueductDraw();billiardDraw();knightDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -26432,7 +27180,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();myceliumHud();carillonHud();censerHud();lodestoneHud();glacierHud();abacusHud();windmillHud();dovecoteHud();sundialHud();anvilHud();greenhouseHud();ballistaHud();millstoneHud();derrickHud();}bloomHud();portcullisHud();observatoryHud();partitionHud();daisHud();dominoHud();prismHud();pressHud();aqueductHud();billiardHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();myceliumHud();carillonHud();censerHud();lodestoneHud();glacierHud();abacusHud();windmillHud();dovecoteHud();sundialHud();anvilHud();greenhouseHud();ballistaHud();millstoneHud();derrickHud();}bloomHud();portcullisHud();observatoryHud();partitionHud();daisHud();dominoHud();prismHud();pressHud();aqueductHud();billiardHud();knightHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -27395,7 +28143,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   tideSelftest(ok);
   marionetteSelftest(ok);
   beaconSelftest(ok);myceliumSelftest(ok);
-carillonSelftest(ok);censerSelftest(ok);lodestoneSelftest(ok);glacierSelftest(ok);abacusSelftest(ok);windmillSelftest(ok);dovecoteSelftest(ok);sundialSelftest(ok);anvilSelftest(ok);greenhouseSelftest(ok);ballistaSelftest(ok);millstoneSelftest(ok);derrickSelftest(ok);portcullisSelftest(ok);observatorySelftest(ok);partitionSelftest(ok);daisSelftest(ok);dominoSelftest(ok);prismSelftest(ok);pressSelftest(ok);aqueductSelftest(ok);billiardSelftest(ok);
+carillonSelftest(ok);censerSelftest(ok);lodestoneSelftest(ok);glacierSelftest(ok);abacusSelftest(ok);windmillSelftest(ok);dovecoteSelftest(ok);sundialSelftest(ok);anvilSelftest(ok);greenhouseSelftest(ok);ballistaSelftest(ok);millstoneSelftest(ok);derrickSelftest(ok);portcullisSelftest(ok);observatorySelftest(ok);partitionSelftest(ok);daisSelftest(ok);dominoSelftest(ok);prismSelftest(ok);pressSelftest(ok);aqueductSelftest(ok);billiardSelftest(ok);knightSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
