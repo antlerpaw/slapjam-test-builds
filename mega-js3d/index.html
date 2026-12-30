@@ -533,6 +533,68 @@ function drawVents(){
   }
  }
 }
+
+/* ICE SHEETS (debil): frozen sheets in ice layouts kill friction.
+   The saint slides and turns late, guardians overshoot their chase,
+   a dash on ice carries much further, and a slash on ice becomes a
+   full spin that catches foes behind her too. Wisps float above it.
+   No HUD: the glossy sheet and its cracks are the whole interface. */
+let iceSheets=[];
+function iceAt(x,z){
+ return iceSheets.find(s=>{
+  const dx=(x-s.x)/s.rx,dz=(z-s.z)/s.rz;
+  return dx*dx+dz*dz<1})||null;
+}
+function iceGrip(x,z){return iceAt(x,z)?.22:1}
+function iceUpdate(dt){
+ for(const s of iceSheets)s.ph+=dt*1.3;
+ for(const e of enemies){
+  if(e.dead||e.wisp||e.boss)continue;
+  if(iceAt(e.x,e.z)){
+   /* guardians slide past where they meant to stop */
+   e.x=clamp(e.x+e.vx*dt*.85,-RX+.6,RX-.6);
+   e.z=clamp(e.z+e.vz*dt*.85,-RZ+.6,RZ-.6);
+   if(rnd()<dt*7)burst(e.x,.18,e.z,0xbfeaff,2,1.5);
+  }
+ }
+ if(P.y<.9&&iceAt(P.x,P.z)&&Math.hypot(P.vx,P.vz)>3.2&&rnd()<dt*18)
+  burst(P.x,.14,P.z,0xdff4ff,2,1.7);
+}
+function iceDash(){
+ if(P.y>=.9||!iceAt(P.x,P.z))return false;
+ P.vx+=Math.sin(P.face)*5.5;P.vz+=Math.cos(P.face)*5.5;
+ burst(P.x,.3,P.z,0xbfeaff,20,3.4);beep(1568,.12,'sine');
+ return true;
+}
+function iceSlash(){
+ if(P.y>=.9||!iceAt(P.x,P.z))return false;
+ let hit=0;
+ for(const e of[...enemies]){
+  const dx=e.x-P.x,dz=e.z-P.z,d=Math.hypot(dx,dz);
+  /* the spin catches the half the blade arc cannot reach */
+  const behind=(dx*Math.sin(P.face)+dz*Math.cos(P.face))/(d||1)<=.15;
+  if(behind&&d<2.15+e.r){hit++;damageEnemy(e,1,(dx/(d||1))*4,(dz/(d||1))*4)}
+ }
+ if(hit)burst(P.x,1,P.z,0xbfeaff,22,3.8);
+ return hit>0;
+}
+function drawIce(){
+ for(const s of iceSheets){
+  ell(s.x,.045,s.z,s.rx,.07,s.rz,0x7fc7e8,0,0,.62,18,6);
+  ell(s.x,.075,s.z,s.rx*.82,.05,s.rz*.82,0xbfeaff,0,0,.55,16,6);
+  ell(s.x-.3,.1,s.z-.2,s.rx*.45,.035,s.rz*.4,0xffffff,0,0,.4,12,5);
+  for(let i=0;i<6;i++){const a=s.ph*.12+i*1.047;
+   box(s.x+Math.cos(a)*s.rx*.55,.11,s.z+Math.sin(a)*s.rz*.55,
+    s.rx*.62,.025,.05,0xe8f6ff,a,0,.75)}
+  for(let i=0;i<8;i++){const a=i/8*6.283+s.ph*.05;
+   cone(s.x+Math.cos(a)*s.rx*.96,.22,s.z+Math.sin(a)*s.rz*.96,
+    .11,.42,0xdff4ff,a,.24,1,5)}
+  for(let i=0;i<5;i++){
+   const a=t*.7+i*1.257+s.ph;
+   ell(s.x+Math.cos(a)*s.rx*.6,.16+Math.sin(t*2.4+i)*.05,
+    s.z+Math.sin(a)*s.rz*.6,.06,.03,.06,0xffffff,0,0,.85,7,5)}
+ }
+}
 /* pex i senis */
 function censerDown(e){
  /* killing the acolyte starves its clouds: they thin out fast */
@@ -856,7 +918,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -924,6 +986,10 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
   for(const[sx,sz]of(r.layout===15?[[-2.4,-2.6],[2.4,-2.6],[0,2.2]]:
    r.layout===20?[[-2.8,.4],[2.8,.4]]:[[-2.6,-1.6],[2.6,1.6]]))
    vents.push({x:sx,z:sz,ph:rnd()*VENT_PERIOD,wasErupt:false});
+
+ if((r.kind==='fight'||r.kind==='key')&&[18,28].includes(r.layout||0))
+  for(const[sx,sz]of(r.layout===18?[[0,-1.6],[0,2.4]]:[[-1.9,.2],[1.9,.2]]))
+   iceSheets.push({x:sx,z:sz,rx:1.85,rz:1.45,ph:rnd()*6});
  let n=['start','shrine','gift','shop','secret'].includes(r.kind)?0:
   2+((rnd()*3)|0)+Math.min(3,((level-1)/3)|0)+(ng?1:0);
  if(r.kind==='gift'&&level>=3&&rnd()<.55)enemies.push({x:2.4,z:-3.2,r:.55,hp:6,
@@ -1237,7 +1303,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();
+ fontSlash();iceSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -1267,7 +1333,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();beep(420,.1,'sine');
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();iceDash();beep(420,.1,'sine');
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -1320,7 +1386,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);ventUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);iceUpdate(dt);ventUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -1335,7 +1401,9 @@ function update(dt){t+=dt;
  if(keysDown.a||keysDown.arrowleft)mx-=1;if(keysDown.d||keysDown.arrowright)mx+=1;if(keysDown.w||keysDown.arrowup)my-=1;if(keysDown.s||keysDown.arrowdown)my+=1;
  const ml=Math.hypot(mx,my);if(ml>1){mx/=ml;my/=ml}
  const sp=(4.7+up.speed*.55+(relics.includes('paw')?.7:0)+(fxT.boots>0?1.5:0))*biome.pspd*(feverT>0?1.22:1)*(blocking?.42:1)*(hook&&hook.phase==='pull'?0:1);
- P.vx=lerp(P.vx,mx*sp,1-Math.pow(.0001,dt));P.vz=lerp(P.vz,my*sp,1-Math.pow(.0001,dt));
+ const grip=P.y<.9?iceGrip(P.x,P.z):1;
+ P.vx=lerp(P.vx,mx*sp,1-Math.pow(grip<1?.3:.0001,dt));
+ P.vz=lerp(P.vz,my*sp,1-Math.pow(grip<1?.3:.0001,dt));
  if(P.y<.9&&ashAt(P.x,P.z)){P.vx*=Math.pow(.7,dt);P.vz*=Math.pow(.7,dt)}
  P.moving=clamp(Math.hypot(P.vx,P.vz)/sp,0,1.4);
  if(ml>.18&&!blocking&&!(hook&&hook.phase==='pull'))P.face=Math.atan2(mx,my);
@@ -2069,6 +2137,7 @@ function scene(){V=[];
   }
  }
  drawVents();
+ drawIce();
  drawAshFonts();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
@@ -3764,6 +3833,32 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    room=sv.room;enemies=sv.enemies;vents=sv.vents;t=sv.t;
    P.x=sv.x;P.z=sv.z;P.y=sv.y;P.hp=sv.hp;invuln=sv.invuln;
    if(vs){vr.kind=vs.kind;vr.layout=vs.layout;vr.spawned=vs.spawned;vr.cleared=vs.cleared;vr.seen=vs.seen;vr.props=vs.props;vr.savedPickups=vs.savedPickups}
+  }
+
+  {const sv={room,enemies,iceSheets,x:P.x,z:P.z,y:P.y,vx:P.vx,vz:P.vz,face:P.face};
+   const ir=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const is=ir&&{kind:ir.kind,layout:ir.layout,spawned:ir.spawned,cleared:ir.cleared,seen:ir.seen,props:ir.props,savedPickups:ir.savedPickups};
+   if(ir){room=ir;ir.kind='fight';ir.layout=18;ir.spawned=false;ir.cleared=false;spawnRoom(ir)}
+   ok('ice-spawn-layout',!!ir&&iceSheets.length===2&&!!iceAt(0,-1.6));
+   ok('ice-grip-low',iceGrip(0,-1.6)<.3&&iceGrip(3.9,4.9)===1);
+   iceSheets=[{x:0,z:0,rx:1.85,rz:1.45,ph:0}];
+   const foe={x:.5,z:0,r:.5,hp:6,vx:2,vz:0,ph:0,cd:1,flash:0,tele:0};
+   const wisp={x:.5,z:.6,r:.36,hp:6,vx:2,vz:0,ph:0,cd:1,flash:0,tele:0,wisp:true};
+   enemies=[foe,wisp];P.x=3.5;P.z=4;P.y=0;P.vx=0;P.vz=0;
+   iceUpdate(.2);
+   ok('ice-foe-slides',foe.x>.5&&wisp.x===.5);
+   P.x=0;P.z=0;P.vx=0;P.vz=0;P.face=Math.PI/2;
+   const dashed=iceDash();
+   ok('ice-dash-carries',dashed&&P.vx>5);
+   const behind={x:-1.2,z:0,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   const front={x:1.2,z:0,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   enemies=[behind,front];P.x=0;P.z=0;P.face=Math.PI/2;
+   const spun=iceSlash();
+   ok('ice-spin-hits-behind',spun&&behind.hp===5&&front.hp===6);
+   V=[];drawIce();ok('ice-drawn',V.length>800);V=[];
+   room=sv.room;enemies=sv.enemies;iceSheets=sv.iceSheets;
+   P.x=sv.x;P.z=sv.z;P.y=sv.y;P.vx=sv.vx;P.vz=sv.vz;P.face=sv.face;
+   if(is){ir.kind=is.kind;ir.layout=is.layout;ir.spawned=is.spawned;ir.cleared=is.cleared;ir.seen=is.seen;ir.props=is.props;ir.savedPickups=is.savedPickups}
   }
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
