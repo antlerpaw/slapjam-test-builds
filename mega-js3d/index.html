@@ -17243,6 +17243,605 @@ function derrickSelftest(ok){
   V=old.V;parts=old.parts;
  }
 }
+/* SAINT PARTITION: a spiked iron gate hung across a seeded
+   line of every uncleared fight, key and boss room, splitting
+   the floor in two. Kills wind its winch; standing in the
+   ring at the winch post winds it too and banks combo time.
+   When the winch is full the gate drops with a telegraphed
+   band: foes caught in the band are spiked and thrown to
+   their own side, and while the gate is down no foe may
+   cross the line - the saint slips through the bars freely,
+   so the room becomes two smaller fights of your choosing.
+   Foes that hurl themselves at the bars are repelled with a
+   bite. Dashing drops a ready gate early, raises a fallen
+   one before its time, or winds a slack winch by hand. Foes
+   crowding the winch post drain the charge, and getting hurt
+   hauls the gate up and spills half the winch; either spoils
+   a perfect gate. At combo x8 the spikes are gilded: wider
+   band, harder bite, longer down. Clearing pays for spikes
+   and repels, more if the gate was never spoiled. */
+const PARTITION_ROOMS=['fight','key','boss'];
+const PARTITION_DROP_AT=35;
+const PARTITION_KILL_WIND=18;
+const PARTITION_GOLD_KILL_WIND=24;
+const PARTITION_RING_WIND=9;
+const PARTITION_DASH_WIND=12;
+const PARTITION_PASSIVE_WIND=1.6;
+const PARTITION_BAND=.55;
+const PARTITION_GOLD_BAND=.75;
+const PARTITION_SPIKE_DMG=2.6;
+const PARTITION_GOLD_SPIKE_DMG=3.8;
+const PARTITION_REPEL_DMG=1.2;
+const PARTITION_REPEL_CD=1;
+const PARTITION_DROP_TIME=.7;
+const PARTITION_DOWN_TIME=4.5;
+const PARTITION_GOLD_DOWN_TIME=6;
+const PARTITION_RAISE_TIME=.6;
+const PARTITION_RING_R=1.25;
+const PARTITION_JAM_R=1.3;
+const PARTITION_JAM_DRAIN=6;
+SAVE.partition=Object.assign(
+ {drops:0,spiked:0,spikeKills:0,repels:0,kills:0,
+  dashes:0,jams:0,clears:0,perfect:0,bestSpiked:0},
+ SAVE.partition||{});
+for(const k of ['drops','spiked','spikeKills','repels',
+ 'kills','dashes','jams','clears','perfect','bestSpiked']){
+ const v=+SAVE.partition[k];
+ SAVE.partition[k]=Number.isFinite(v)&&v>0?Math.floor(v):0;
+}
+let partitionRoom=null;
+let partition=null;
+let partitionBanner=null;
+let partitionClearPaid=false;
+function partitionEligible(r){
+ return !!r&&PARTITION_ROOMS.includes(r.kind)&&!r.cleared;
+}
+function partitionGolden(){
+ return combo>=8;
+}
+function partitionResetRun(){
+ partitionRoom=null;
+ partition=null;
+ partitionBanner=null;
+ partitionClearPaid=false;
+}
+function partitionSeed(r){
+ const gx=Number.isFinite(r&&r.gx)?r.gx:2;
+ const gy=Number.isFinite(r&&r.gy)?r.gy:2;
+ const n=(((gx*13+gy*7)%12)+12)%12;
+ return {
+  vertical:n%2===0,
+  offset:((n%3)-1)*1.2
+ };
+}
+function partitionRoomSetup(r){
+ partitionBanner=null;
+ partitionClearPaid=false;
+ partitionRoom=partitionEligible(r)?r:null;
+ if(partitionRoom){
+  const s=partitionSeed(r);
+  partition={
+   vertical:s.vertical,
+   offset:s.offset,
+   phase:'raised',
+   phaseT:0,
+   gate:0,
+   charge:0,
+   drops:0,
+   spiked:0,
+   spikeKills:0,
+   repels:0,
+   kills:0,
+   jams:0,
+   jamT:0,
+   jamWarnT:0,
+   ringT:0,
+   perfect:true,
+   elapsed:0
+  };
+  partitionBanner={
+   text:'SAINT PARTITION - SPLIT THE ROOM',t:1.7};
+ }else partition=null;
+}
+function partitionCoord(e){
+ return partition.vertical?e.x:e.z;
+}
+function partitionSide(e){
+ return partitionCoord(e)>=partition.offset?1:-1;
+}
+function partitionPost(){
+ /* the winch post stands at one end of the gate line */
+ return partition.vertical
+  ?{x:partition.offset,z:-4.6}
+  :{x:-4.6,z:partition.offset};
+}
+function partitionBand(){
+ return partitionGolden()
+  ?PARTITION_GOLD_BAND:PARTITION_BAND;
+}
+function partitionWind(n){
+ if(!partition)return 0;
+ const before=partition.charge;
+ partition.charge=Math.min(100,partition.charge+n);
+ return partition.charge-before;
+}
+function partitionOnKill(e){
+ if(!partitionRoom||room!==partitionRoom||!partition)
+  return;
+ partition.kills++;
+ SAVE.partition.kills++;
+ partitionWind(partitionGolden()
+  ?PARTITION_GOLD_KILL_WIND:PARTITION_KILL_WIND);
+}
+function partitionStartDrop(){
+ partition.phase='dropping';
+ partition.phaseT=0;
+ partition.charge=0;
+ beep(240,.16,'triangle');
+ partitionBanner={text:'THE GATE IS FALLING',t:.8};
+}
+function partitionResolveDrop(){
+ const p=partition;
+ const gold=partitionGolden();
+ const band=partitionBand();
+ p.phase='down';
+ p.phaseT=0;
+ p.gate=1;
+ p.drops++;
+ SAVE.partition.drops++;
+ burst(p.vertical?p.offset:0,1.2,p.vertical?0:p.offset,
+  gold?0xffd166:0xb9c4d6,24,3.4);
+ beep(110,.22,'square');
+ for(const e of[...enemies]){
+  if(e.dead)continue;
+  const dist=partitionCoord(e)-p.offset;
+  if(Math.abs(dist)<band+(e.r||.4)*.5){
+   /* spiked and thrown clear of the band to its own side;
+      a foe dead centre is thrown away from the saint */
+   let side=dist>0.01?1:dist<-0.01?-1:
+    (partitionCoord(P)>=p.offset?-1:1);
+   const clear=p.offset+side*(band+(e.r||.4)*.5+.1);
+   if(p.vertical)e.x=clear;else e.z=clear;
+   damageEnemy(e,
+    gold?PARTITION_GOLD_SPIKE_DMG:PARTITION_SPIKE_DMG,
+    p.vertical?side*2.4:0,
+    p.vertical?0:side*2.4);
+   p.spiked++;
+   SAVE.partition.spiked++;
+   if(e.dead){
+    p.spikeKills++;
+    SAVE.partition.spikeKills++;
+   }
+  }
+  e.partitionSide=partitionSide(e);
+ }
+ partitionBanner={text:'THE ROOM IS SPLIT',t:1};
+}
+function partitionStartRaise(early){
+ partition.phase='raising';
+ partition.phaseT=0;
+ if(early)partitionWind(20);
+ beep(320,.14,'triangle');
+ partitionBanner={text:'THE GATE RISES',t:.8};
+}
+function partitionOnDash(){
+ if(!partitionRoom||room!==partitionRoom||!partition)
+  return;
+ const p=partition;
+ SAVE.partition.dashes++;
+ if(p.phase==='down'){
+  partitionStartRaise(true);
+  return;
+ }
+ if(p.phase!=='raised')return;
+ if(p.charge>=PARTITION_DROP_AT){
+  partitionStartDrop();
+  return;
+ }
+ partitionWind(PARTITION_DASH_WIND);
+ if(p.charge>=PARTITION_DROP_AT)
+  partitionBanner={
+   text:'WINCH READY - DASH TO DROP',t:.9};
+}
+function partitionOnHurt(){
+ if(!partitionRoom||room!==partitionRoom||!partition)
+  return;
+ const p=partition;
+ p.perfect=false;
+ p.charge=Math.floor(p.charge/2);
+ if(p.phase==='down'||p.phase==='dropping'){
+  p.phase='raising';
+  p.phaseT=0;
+  partitionBanner={text:'THE GATE IS HAULED UP',t:.9};
+ }else partitionBanner={text:'THE WINCH SPILLS',t:.9};
+}
+function partitionBarrier(dt){
+ const p=partition;
+ const band=partitionBand();
+ for(const e of[...enemies]){
+  if(e.dead)continue;
+  e.partitionCd=Math.max(0,(e.partitionCd||0)-dt);
+  const coord=partitionCoord(e);
+  const side=partitionSide(e);
+  if(e.partitionSide&&side!==e.partitionSide&&
+   Math.abs(coord-p.offset)<1.4){
+   /* it crossed the bars: thrown back to its own side */
+   const back=e.partitionSide;
+   const clear=p.offset+back*(band+(e.r||.4)*.5+.15);
+   if(p.vertical)e.x=clear;else e.z=clear;
+   if(e.partitionCd<=0){
+    e.partitionCd=PARTITION_REPEL_CD;
+    damageEnemy(e,PARTITION_REPEL_DMG,
+     p.vertical?back*2:0,p.vertical?0:back*2);
+    p.repels++;
+    SAVE.partition.repels++;
+    burst(e.x,1,e.z,0xb9c4d6,8,2);
+   }
+  }else if(Math.abs(coord-p.offset)<band*.8){
+   /* standing in the bars: eased out to the nearer side */
+   const clear=p.offset+side*(band+(e.r||.4)*.5+.1);
+   if(p.vertical)e.x=clear;else e.z=clear;
+  }
+  e.partitionSide=partitionSide(e);
+ }
+}
+function partitionUpdate(dt){
+ if(partitionBanner&&(partitionBanner.t-=dt)<=0)
+  partitionBanner=null;
+ if(!partitionRoom||room!==partitionRoom||!partition||
+  state!=='play')return;
+ const p=partition;
+ p.elapsed+=dt;
+ p.jamWarnT=Math.max(0,p.jamWarnT-dt);
+ /* foes at the winch post drain the charge */
+ const post=partitionPost();
+ let jammer=null;
+ for(const e of enemies){
+  if(e.dead)continue;
+  if(Math.hypot(e.x-post.x,e.z-post.z)<PARTITION_JAM_R){
+   jammer=e;break;
+  }
+ }
+ if(jammer&&p.phase==='raised'){
+  p.charge=Math.max(0,p.charge-PARTITION_JAM_DRAIN*dt);
+  p.perfect=false;
+  p.jamT+=dt;
+  if(p.jamT>=1){
+   p.jamT-=1;
+   p.jams++;
+   SAVE.partition.jams++;
+   if(p.jamWarnT<=0){
+    p.jamWarnT=2.4;
+    partitionBanner={
+     text:'THE WINCH POST IS CROWDED',t:1};
+   }
+  }
+ }else p.jamT=Math.max(0,p.jamT-dt*1.5);
+ /* the ring at the winch post winds and banks combo time */
+ if(Math.hypot(P.x-post.x,P.z-post.z)<PARTITION_RING_R&&
+  p.phase==='raised'){
+  partitionWind(PARTITION_RING_WIND*dt);
+  p.ringT+=dt;
+  if(p.ringT>=2.5){
+   p.ringT-=2.5;
+   comboT=Math.min(comboDuration()+3,comboT+1);
+   addScore(35);
+   partitionBanner={text:'WINCH RING BANKED +1s',t:.8};
+  }
+ }else p.ringT=Math.max(0,p.ringT-dt*.5);
+ if(p.phase==='raised'){
+  partitionWind(PARTITION_PASSIVE_WIND*dt);
+  p.gate=Math.max(0,p.gate-dt*2);
+  if(p.charge>=100)partitionStartDrop();
+ }else if(p.phase==='dropping'){
+  p.phaseT+=dt;
+  p.gate=Math.min(1,p.phaseT/PARTITION_DROP_TIME);
+  if(p.phaseT>=PARTITION_DROP_TIME)
+   partitionResolveDrop();
+ }else if(p.phase==='down'){
+  p.phaseT+=dt;
+  p.gate=1;
+  partitionBarrier(dt);
+  const downTime=partitionGolden()
+   ?PARTITION_GOLD_DOWN_TIME:PARTITION_DOWN_TIME;
+  if(p.phaseT>=downTime)partitionStartRaise(false);
+ }else if(p.phase==='raising'){
+  p.phaseT+=dt;
+  p.gate=Math.max(0,1-p.phaseT/PARTITION_RAISE_TIME);
+  if(p.phaseT>=PARTITION_RAISE_TIME){
+   p.phase='raised';
+   p.phaseT=0;
+   p.gate=0;
+  }
+ }
+}
+function partitionOnRoomClear(){
+ if(!partitionRoom||room!==partitionRoom||!partition||
+  partitionClearPaid)return;
+ partitionClearPaid=true;
+ const p=partition;
+ const perfect=p.perfect;
+ const rose=2+Math.floor(p.spiked/2)+
+  Math.floor(p.spikeKills/2)+(perfect?2:0);
+ const time=1+Math.floor(p.drops/2)+(perfect?1:0);
+ const points=200+p.spiked*80+p.spikeKills*130+
+  p.repels*45+(perfect?260:0);
+ essence+=rose;
+ life=Math.min(maxLife,life+time);
+ addScore(points);
+ SAVE.partition.clears++;
+ if(perfect)SAVE.partition.perfect++;
+ if(p.spiked>SAVE.partition.bestSpiked)
+  SAVE.partition.bestSpiked=p.spiked;
+ partitionBanner={text:(perfect?'PERFECT GATE':'GATE PAID')+
+  ' +'+rose+' ROSE +'+time+'s',t:1.8};
+ const post=partitionPost();
+ burst(post.x,2.2,post.z,perfect?0xffd166:0xb9c4d6,30,3.8);
+ save();
+}
+function partitionDraw(){
+ if(room!==partitionRoom||!partition)return;
+ const p=partition;
+ const gold=partitionGolden();
+ const iron=gold?0xc9a24a:0x8d99ae;
+ const dark=0x4a4458;
+ const band=partitionBand();
+ const at=(along,across)=>p.vertical
+  ?{x:p.offset+across,z:along}
+  :{x:along,z:p.offset+across};
+ /* floor band: amber when ready, red while falling */
+ const bandHex=p.phase==='dropping'?0xff5d5d:
+  p.phase==='down'?0xb9c4d6:
+  p.charge>=PARTITION_DROP_AT?0xffd166:0x6e6353;
+ for(let i=-6;i<=6;i++){
+  const q=at(i*.78,0);
+  box(q.x,.05,q.z,
+   p.vertical?band*2:.6,.05,p.vertical?.6:band*2,
+   bandHex,0,0,p.phase==='dropping'?.55:.3);
+ }
+ /* stone posts at both ends of the line */
+ for(const end of[-4.85,4.85]){
+  const q=at(end,0);
+  box(q.x,1.5,q.z,.55,3,.55,0x6e6353,0,0,1);
+  box(q.x,3.15,q.z,.75,.3,.75,dark,0,0,1);
+  sph(q.x,3.45,q.z,.18,gold?0xffd166:0xb9c4d6,1,.95);
+ }
+ /* top beam the gate hangs from */
+ for(let i=-8;i<=8;i++){
+  const q=at(i*.58,0);
+  box(q.x,3.05,q.z,.5,.34,.5,i%2?dark:0x5d5548,0,0,1);
+ }
+ /* the bars themselves, lowered by the gate fraction;
+    raised, they still hang as a warning fringe */
+ const barTop=3.0;
+ const barLen=.55+p.gate*2.35;
+ for(let i=-8;i<=8;i++){
+  const q=at(i*.58,0);
+  box(q.x,barTop-barLen/2,q.z,.13,barLen,.13,iron,0,0,1);
+  if(p.gate>.15)
+   box(q.x,barTop-barLen-.14,q.z,.2,.28,.2,
+    gold?0xffd166:0xff5d5d,0,0,.95);
+ }
+ /* cross rails joining the bars */
+ for(const frac of[.35,.7]){
+  const y=barTop-barLen*frac;
+  for(let i=-8;i<=8;i++){
+   const q=at(i*.58,0);
+   box(q.x,y,q.z,.34,.12,.34,dark,0,0,1);
+  }
+ }
+ /* winch post, wheel and ring */
+ const post=partitionPost();
+ box(post.x,.8,post.z,.4,1.6,.4,0x7d5836,0,0,1);
+ for(let i=0;i<8;i++){
+  const a=p.elapsed*1.4+i/8*Math.PI*2;
+  box(post.x+Math.cos(a)*.4,1.75+Math.sin(a)*.4,post.z,
+   .12,.12,.12,gold?0xffd166:0xa8763e,0,0,1);
+ }
+ sph(post.x,1.75,post.z,.16,0x6b4a2f,1,1);
+ const ringHex=gold?0xffd166:0xb9c4d6;
+ for(let i=0;i<12;i++){
+  const t=i/12*Math.PI*2;
+  box(post.x+Math.sin(t)*PARTITION_RING_R,.07,
+   post.z+Math.cos(t)*PARTITION_RING_R,
+   .26,.06,.26,ringHex,t,0,.5);
+ }
+ if(Math.hypot(P.x-post.x,P.z-post.z)<PARTITION_RING_R)
+  sph(post.x,.32,post.z,.2,ringHex,1,.45);
+ /* charge pips along the floor from the winch post */
+ for(let i=0;i<10;i++){
+  const filled=p.charge>=(i+1)*10;
+  const readyMark=(i+1)*10===40;
+  const q=p.vertical
+   ?{x:p.offset+1.05,z:-4.6+i*.42}
+   :{x:-4.6+i*.42,z:p.offset+1.05};
+  box(q.x,.08,q.z,.3,.07,.3,
+   filled?(gold?0xffd166:0x7be4c8):0x3a3348,
+   0,0,readyMark?.95:.7);
+ }
+ /* jammers get a red tell */
+ for(const e of enemies){
+  if(e.dead)continue;
+  if(Math.hypot(e.x-post.x,e.z-post.z)<PARTITION_JAM_R)
+   sph(e.x,1.85,e.z,.13,0xff5d5d,1,.9);
+ }
+}
+function partitionHud(){
+ if(!partitionBanner)return;
+ x.save();
+ x.textAlign='center';
+ x.font='bold 23px system-ui';
+ x.lineWidth=5;
+ x.strokeStyle='rgba(20,12,30,.86)';
+ x.fillStyle=partitionGolden()?'#ffe08a':'#dfe8f5';
+ x.strokeText(partitionBanner.text,W/2,920);
+ x.fillText(partitionBanner.text,W/2,920);
+ x.restore();
+}
+function partitionSelftest(ok){
+ const old={room,state,partitionRoom,partition,
+  banner:partitionBanner,paid:partitionClearPaid,enemies,
+  Px:P.x,Pz:P.z,combo,comboT,essence,life,maxLife,score,
+  save:SAVE.partition,V,parts};
+ try{
+  SAVE.partition={drops:0,spiked:0,spikeKills:0,repels:0,
+   kills:0,dashes:0,jams:0,clears:0,perfect:0,bestSpiked:0};
+  parts=[];
+  const r={kind:'fight',gx:2,gy:1,cleared:false};
+  room=r;state='play';combo=0;comboT=2;essence=0;life=5;
+  maxLife=10;score=0;enemies=[];P.x=0;P.z=0;
+  partitionRoomSetup(r);
+  ok('partition-created',!!partition&&
+   partitionRoom===r&&partition.phase==='raised'&&
+   partition.charge===0);
+  ok('partition-banner',
+   partitionBanner.text.includes('SAINT PARTITION'));
+  const seed=partitionSeed(r);
+  ok('partition-seeded-line',
+   partition.vertical===seed.vertical&&
+   Math.abs(partition.offset)<=1.2);
+  partitionRoomSetup({kind:'shop',cleared:false});
+  ok('partition-shop-excluded',
+   !partition&&partitionRoom===null);
+  partitionRoomSetup({kind:'fight',cleared:true});
+  ok('partition-cleared-excluded',!partition);
+  room=r;partitionRoomSetup(r);
+  partitionOnKill(null);
+  ok('partition-kill-winds',
+   partition.charge===PARTITION_KILL_WIND&&
+   partition.kills===1&&SAVE.partition.kills===1);
+  combo=8;partitionOnKill(null);
+  ok('partition-golden-kill-winds-more',
+   partition.charge===PARTITION_KILL_WIND+
+   PARTITION_GOLD_KILL_WIND&&partitionGolden());
+  ok('partition-golden-wider-band',
+   partitionBand()===PARTITION_GOLD_BAND);
+  combo=0;
+  /* dashing with a slack winch winds it by hand */
+  partition.charge=0;
+  partitionOnDash();
+  ok('partition-dash-winds',
+   partition.charge===PARTITION_DASH_WIND&&
+   partition.phase==='raised'&&
+   SAVE.partition.dashes===1);
+  /* dashing with a ready winch drops the gate early */
+  partition.charge=PARTITION_DROP_AT;
+  partitionOnDash();
+  ok('partition-dash-drops',
+   partition.phase==='dropping'&&
+   partition.charge===0);
+  /* the falling gate spikes the band and throws foes clear */
+  partition.vertical=true;partition.offset=0;
+  const inBand={x:.2,z:1,r:.4,hp:30,maxhp:30,
+   vx:0,vz:0,dead:false,flash:0};
+  const outside={x:2.5,z:1,r:.4,hp:30,maxhp:30,
+   vx:0,vz:0,dead:false,flash:0};
+  enemies=[inBand,outside];P.x=-3;P.z=0;combo=0;
+  partitionUpdate(PARTITION_DROP_TIME+.01);
+  ok('partition-drop-resolves',
+   partition.phase==='down'&&partition.gate===1&&
+   SAVE.partition.drops===1);
+  ok('partition-spikes-band',
+   inBand.hp===30-PARTITION_SPIKE_DMG&&
+   SAVE.partition.spiked===1);
+  ok('partition-throws-clear-of-band',
+   inBand.x>PARTITION_BAND&&inBand.partitionSide===1);
+  ok('partition-outside-untouched',outside.hp===30);
+  /* while down, a foe crossing the bars is repelled */
+  inBand.x=-.3;
+  partitionUpdate(.05);
+  ok('partition-repels-crosser',inBand.x>0&&
+   inBand.hp===30-PARTITION_SPIKE_DMG-
+   PARTITION_REPEL_DMG&&SAVE.partition.repels===1);
+  const hpAfterRepel=inBand.hp;
+  inBand.x=-.3;
+  partitionUpdate(.05);
+  ok('partition-repel-cooldown',
+   inBand.hp===hpAfterRepel&&inBand.x>0);
+  /* dashing raises a fallen gate early, refunding charge */
+  partition.charge=0;
+  partitionOnDash();
+  ok('partition-dash-raises',
+   partition.phase==='raising'&&partition.charge===20);
+  partitionUpdate(PARTITION_RAISE_TIME+.01);
+  ok('partition-raise-completes',
+   partition.phase==='raised'&&partition.gate===0);
+  /* a full winch drops on its own */
+  enemies=[];partition.charge=99;
+  partitionUpdate(.7);
+  ok('partition-full-winch-drops',
+   partition.phase==='dropping');
+  /* hurt hauls the falling gate up and spills the winch */
+  partition.charge=40;
+  partitionOnHurt();
+  ok('partition-hurt-hauls-up',
+   partition.phase==='raising'&&
+   partition.charge===20&&!partition.perfect);
+  partitionUpdate(PARTITION_RAISE_TIME+.01);
+  /* the winch ring winds and banks combo time */
+  partition.charge=0;partition.ringT=0;comboT=2;
+  const post=partitionPost();
+  P.x=post.x;P.z=post.z;
+  for(let i=0;i<26;i++)partitionUpdate(.1);
+  ok('partition-ring-winds',partition.charge>20);
+  ok('partition-ring-banks-combo',comboT>2);
+  P.x=0;P.z=0;
+  /* foes at the winch post drain the charge */
+  partitionRoomSetup(r);room=r;combo=0;
+  partition.charge=50;
+  const post2=partitionPost();
+  const jammer={x:post2.x+.5,z:post2.z,r:.4,hp:30,
+   maxhp:30,vx:0,vz:0,dead:false,flash:0};
+  enemies=[jammer];P.x=0;P.z=0;
+  partitionUpdate(1.05);
+  ok('partition-jammer-drains',
+   partition.charge<50&&!partition.perfect&&
+   SAVE.partition.jams===1);
+  /* a spike kill is counted */
+  enemies=[];
+  partition.vertical=true;partition.offset=0;
+  const frail={x:0,z:0,r:.4,hp:1,maxhp:1,
+   vx:0,vz:0,dead:false,flash:0};
+  enemies=[frail];room.cleared=true;P.x=-3;P.z=0;
+  partition.phase='dropping';partition.phaseT=0;
+  combo=0;
+  partitionUpdate(PARTITION_DROP_TIME+.01);
+  ok('partition-spike-kill-counted',frail.dead&&
+   SAVE.partition.spikeKills===1);
+  room.cleared=false;
+  /* clear pays once, perfect only when unspoiled */
+  partition.perfect=true;partition.spiked=4;
+  partition.spikeKills=2;partitionClearPaid=false;
+  const ess0=essence;
+  partitionOnRoomClear();
+  ok('partition-clear-pays',essence>ess0&&
+   SAVE.partition.clears===1&&
+   SAVE.partition.perfect===1&&
+   SAVE.partition.bestSpiked===4);
+  const ess1=essence;
+  partitionOnRoomClear();
+  ok('partition-clear-once',essence===ess1);
+  V=[];partitionDraw();
+  ok('partition-draw-geometry',V.length>300);
+  partitionHud();
+  ok('partition-banner-only-hud',true);
+  ok('partition-save-sanitized',
+   Object.values(SAVE.partition).every(
+    v=>Number.isInteger(v)&&v>=0));
+  partitionResetRun();
+  ok('partition-reset',
+   partition===null&&partitionRoom===null);
+ }finally{
+  room=old.room;state=old.state;
+  partitionRoom=old.partitionRoom;partition=old.partition;
+  partitionBanner=old.banner;
+  partitionClearPaid=old.paid;enemies=old.enemies;
+  P.x=old.Px;P.z=old.Pz;combo=old.combo;comboT=old.comboT;
+  essence=old.essence;life=old.life;maxLife=old.maxLife;
+  score=old.score;SAVE.partition=old.save;
+  V=old.V;parts=old.parts;
+ }
+}
 /* SAINT VOWS: three visible altars in every uncleared fight, key and
    boss room. Stand in an altar ring to swear that vow: a real gift
    with a real price, kept until death or a new vow replaces it.
@@ -20049,7 +20648,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
-bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);myceliumRoomSetup(r);carillonRoomSetup(r);censerRoomSetup(r);lodestoneRoomSetup(r);glacierRoomSetup(r);abacusRoomSetup(r);windmillRoomSetup(r);dovecoteRoomSetup(r);sundialRoomSetup(r);anvilRoomSetup(r);greenhouseRoomSetup(r);ballistaRoomSetup(r);millstoneRoomSetup(r);derrickRoomSetup(r);portcullisRoomSetup(r);observatoryRoomSetup(r);
+bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);scalesRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);marionetteRoomSetup(r);beaconRoomSetup(r);myceliumRoomSetup(r);carillonRoomSetup(r);censerRoomSetup(r);lodestoneRoomSetup(r);glacierRoomSetup(r);abacusRoomSetup(r);windmillRoomSetup(r);dovecoteRoomSetup(r);sundialRoomSetup(r);anvilRoomSetup(r);greenhouseRoomSetup(r);ballistaRoomSetup(r);millstoneRoomSetup(r);derrickRoomSetup(r);portcullisRoomSetup(r);observatoryRoomSetup(r);partitionRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -20274,7 +20873,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();myceliumResetRun();carillonResetRun();censerResetRun();lodestoneResetRun();glacierResetRun();abacusResetRun();windmillResetRun();dovecoteResetRun();sundialResetRun();anvilResetRun();greenhouseResetRun();ballistaResetRun();millstoneResetRun();derrickResetRun();portcullisResetRun();observatoryResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();scalesResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();marionetteResetRun();beaconResetRun();myceliumResetRun();carillonResetRun();censerResetRun();lodestoneResetRun();glacierResetRun();abacusResetRun();windmillResetRun();dovecoteResetRun();sundialResetRun();anvilResetRun();greenhouseResetRun();ballistaResetRun();millstoneResetRun();derrickResetRun();portcullisResetRun();observatoryResetRun();partitionResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -20315,7 +20914,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();greenhouseOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();derrickOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();portcullisOnRoomClear();observatoryOnRoomClear();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();greenhouseOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();derrickOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();portcullisOnRoomClear();observatoryOnRoomClear();partitionOnRoomClear();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -20340,7 +20939,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
-if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();derrickOnRoomClear();greenhouseOnRoomClear();portcullisOnRoomClear();observatoryOnRoomClear();
+if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();scalesOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();marionetteOnRoomClear();beaconOnRoomClear();myceliumOnRoomClear();carillonOnRoomClear();censerOnRoomClear();lodestoneOnRoomClear();glacierOnRoomClear();abacusOnRoomClear();windmillOnRoomClear();dovecoteOnRoomClear();sundialOnRoomClear();anvilOnRoomClear();ballistaOnRoomClear();millstoneOnRoomClear();derrickOnRoomClear();greenhouseOnRoomClear();portcullisOnRoomClear();observatoryOnRoomClear();partitionOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -20366,7 +20965,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);myceliumOnKill(e);carillonOnKill(e);censerOnKill(e);lodestoneOnKill(e);glacierOnKill(e);abacusOnKill(e);windmillOnKill(e);dovecoteOnKill(e);sundialOnKill(e);anvilOnKill(e);greenhouseOnKill(e);ballistaOnKill(e);millstoneOnKill(e);derrickOnKill(e);portcullisOnKill(e);observatoryOnKill(e);
+augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);scalesOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);marionetteOnKill(e);beaconOnKill(e);myceliumOnKill(e);carillonOnKill(e);censerOnKill(e);lodestoneOnKill(e);glacierOnKill(e);abacusOnKill(e);windmillOnKill(e);dovecoteOnKill(e);sundialOnKill(e);anvilOnKill(e);greenhouseOnKill(e);ballistaOnKill(e);millstoneOnKill(e);derrickOnKill(e);portcullisOnKill(e);observatoryOnKill(e);partitionOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -20510,7 +21109,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();myceliumOnDash();carillonOnDash();censerOnDash();lodestoneOnDash();glacierOnDash();abacusOnDash();windmillOnDash();dovecoteOnDash();sundialOnDash();anvilOnDash();greenhouseOnDash();ballistaOnDash();millstoneOnDash();derrickOnDash();portcullisOnDash();observatoryOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();scalesOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();marionetteOnDash();beaconOnDash();myceliumOnDash();carillonOnDash();censerOnDash();lodestoneOnDash();glacierOnDash();abacusOnDash();windmillOnDash();dovecoteOnDash();sundialOnDash();anvilOnDash();greenhouseOnDash();ballistaOnDash();millstoneOnDash();derrickOnDash();portcullisOnDash();observatoryOnDash();partitionOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -20538,7 +21137,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();myceliumOnHurt();carillonOnHurt();censerOnHurt();lodestoneOnHurt();glacierOnHurt();abacusOnHurt();windmillOnHurt();dovecoteOnHurt();sundialOnHurt();anvilOnHurt();greenhouseOnHurt();ballistaOnHurt();millstoneOnHurt();derrickOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;portcullisOnHurt();observatoryOnHurt();
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();scalesOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();marionetteOnHurt();beaconOnHurt();myceliumOnHurt();carillonOnHurt();censerOnHurt();lodestoneOnHurt();glacierOnHurt();abacusOnHurt();windmillOnHurt();dovecoteOnHurt();sundialOnHurt();anvilOnHurt();greenhouseOnHurt();ballistaOnHurt();millstoneOnHurt();derrickOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;portcullisOnHurt();observatoryOnHurt();partitionOnHurt();
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -20551,7 +21150,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
-districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);myceliumUpdate(dt);carillonUpdate(dt);censerUpdate(dt);lodestoneUpdate(dt);glacierUpdate(dt);abacusUpdate(dt);windmillUpdate(dt);dovecoteUpdate(dt);sundialUpdate(dt);anvilUpdate(dt);greenhouseUpdate(dt);ballistaUpdate(dt);millstoneUpdate(dt);derrickUpdate(dt);portcullisUpdate(dt);observatoryUpdate(dt);
+districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);scalesUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);marionetteUpdate(dt);beaconUpdate(dt);myceliumUpdate(dt);carillonUpdate(dt);censerUpdate(dt);lodestoneUpdate(dt);glacierUpdate(dt);abacusUpdate(dt);windmillUpdate(dt);dovecoteUpdate(dt);sundialUpdate(dt);anvilUpdate(dt);greenhouseUpdate(dt);ballistaUpdate(dt);millstoneUpdate(dt);derrickUpdate(dt);portcullisUpdate(dt);observatoryUpdate(dt);partitionUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -21487,7 +22086,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
-aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();myceliumDraw();carillonDraw();censerDraw();lodestoneDraw();glacierDraw();abacusDraw();windmillDraw();dovecoteDraw();sundialDraw();anvilDraw();greenhouseDraw();ballistaDraw();millstoneDraw();derrickDraw();portcullisDraw();observatoryDraw();
+aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();scalesDraw();apiaryDraw();pendulumDraw();tideDraw();marionetteDraw();beaconDraw();myceliumDraw();carillonDraw();censerDraw();lodestoneDraw();glacierDraw();abacusDraw();windmillDraw();dovecoteDraw();sundialDraw();anvilDraw();greenhouseDraw();ballistaDraw();millstoneDraw();derrickDraw();portcullisDraw();observatoryDraw();partitionDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -21994,7 +22593,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();myceliumHud();carillonHud();censerHud();lodestoneHud();glacierHud();abacusHud();windmillHud();dovecoteHud();sundialHud();anvilHud();greenhouseHud();ballistaHud();millstoneHud();derrickHud();}bloomHud();portcullisHud();observatoryHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();scalesHud();apiaryHud();pendulumHud();tideHud();marionetteHud();beaconHud();myceliumHud();carillonHud();censerHud();lodestoneHud();glacierHud();abacusHud();windmillHud();dovecoteHud();sundialHud();anvilHud();greenhouseHud();ballistaHud();millstoneHud();derrickHud();}bloomHud();portcullisHud();observatoryHud();partitionHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -22957,7 +23556,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   tideSelftest(ok);
   marionetteSelftest(ok);
   beaconSelftest(ok);myceliumSelftest(ok);
-carillonSelftest(ok);censerSelftest(ok);lodestoneSelftest(ok);glacierSelftest(ok);abacusSelftest(ok);windmillSelftest(ok);dovecoteSelftest(ok);sundialSelftest(ok);anvilSelftest(ok);greenhouseSelftest(ok);ballistaSelftest(ok);millstoneSelftest(ok);derrickSelftest(ok);portcullisSelftest(ok);observatorySelftest(ok);
+carillonSelftest(ok);censerSelftest(ok);lodestoneSelftest(ok);glacierSelftest(ok);abacusSelftest(ok);windmillSelftest(ok);dovecoteSelftest(ok);sundialSelftest(ok);anvilSelftest(ok);greenhouseSelftest(ok);ballistaSelftest(ok);millstoneSelftest(ok);derrickSelftest(ok);portcullisSelftest(ok);observatorySelftest(ok);partitionSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
