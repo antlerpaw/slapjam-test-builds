@@ -4074,6 +4074,609 @@ function contractSelftest(ok){
   save();
  }
 }
+/* SAINT VOWS: three visible altars in every uncleared fight, key and
+   boss room. Stand in an altar ring to swear that vow: a real gift
+   with a real price, kept until death or a new vow replaces it.
+   Clearing rooms under a vow pays rose and time. */
+const VOW_DEFS={
+ glass:{name:'VOW OF GLASS',short:'GLASS',hex:0x9be7ff,
+  css:'#9be7ff',pitch:1568,shape:'shard',
+  gift:'slash +2 damage',price:'every hit hurts +1'},
+ thorns:{name:'VOW OF THORNS',short:'THORNS',hex:0x7dff6a,
+  css:'#7dff6a',pitch:740,shape:'thorn',
+  gift:'thorn aura wounds nearby foes',
+  price:'combo timer drains twice as fast'},
+ hunger:{name:'VOW OF HUNGER',short:'HUNGER',hex:0xff8833,
+  css:'#ff8833',pitch:520,shape:'fang',
+  gift:'kills feed +0.35s and +2 rose',
+  price:'the 10s clock drains 35% faster'},
+ stone:{name:'VOW OF STONE',short:'STONE',hex:0xb8c4d8,
+  css:'#b8c4d8',pitch:392,shape:'block',
+  gift:'shield bubble regrows to 2',
+  price:'you move 15% slower'},
+ tempest:{name:'VOW OF TEMPEST',short:'TEMPEST',hex:0xffe14d,
+  css:'#ffe14d',pitch:1320,shape:'bolt',
+  gift:'dash recharges 45% faster, dash bursts foes',
+  price:'slash recovers 20% slower'},
+ moth:{name:'VOW OF THE MOTH',short:'MOTH',hex:0xffb7d5,
+  css:'#ffb7d5',pitch:1174,shape:'wing',
+  gift:'rose magnet always on, kills +1 rose',
+  price:'foes drift toward you, hungry'},
+ blood:{name:'VOW OF BLOOD',short:'BLOOD',hex:0xff3344,
+  css:'#ff3344',pitch:330,shape:'drop',
+  gift:'every 4th kill heals 1 heart',
+  price:'swearing costs 1 heart now'},
+ silence:{name:'VOW OF SILENCE',short:'SILENCE',hex:0xb388ff,
+  css:'#b388ff',pitch:1046,shape:'bell',
+  gift:'saint heavy +3 damage',
+  price:'dash recharges 40% slower'}
+};
+const VOW_ORDER=Object.keys(VOW_DEFS);
+const VOW_SPOTS=[[-3.15,-3.55],[3.15,-3.55],[0,4.05]];
+const VOW_CHANNEL_TIME=1.1;
+SAVE.vow=SAVE.vow&&typeof SAVE.vow==='object'?SAVE.vow:{};
+SAVE.vow.sworn=Math.max(0,+SAVE.vow.sworn||0);
+SAVE.vow.kept=Math.max(0,+SAVE.vow.kept||0);
+SAVE.vow.byType=SAVE.vow.byType&&
+ typeof SAVE.vow.byType==='object'?SAVE.vow.byType:{};
+let vowAltars=[];
+let vowActive=null;
+let vowChannel=null;
+let vowBanner=null;
+let vowFx=[];
+let vowThornT=0;
+let vowStoneT=0;
+let vowBloodKills=0;
+let vowRunKept=0;
+let vowHintShown=!!SAVE.vow.seenHint;
+
+function vowDef(id){
+ return VOW_DEFS[id||vowActive]||VOW_DEFS.glass;
+}
+function vowFeasible(r){
+ return VOW_ORDER.filter(id=>{
+  if(id==='blood'&&P.hp<=1)return false;
+  if(id==='stone'&&shield>=2&&up.armor>=3)return false;
+  return true;
+ });
+}
+function vowRoomSetup(r){
+ vowChannel=null;
+ if(!r||r.cleared||
+  !['fight','key','boss'].includes(r.kind)){
+  vowAltars=[];
+  return;
+ }
+ const pool=vowFeasible(r);
+ const hash=Math.abs((r.gx*17+r.gy*23+level*11+
+  (r.layout||0)*7+floorN*3)|0);
+ const picked=[];
+ for(let i=0;i<3;i++){
+  const id=pool[(hash+i*3)%pool.length];
+  if(!picked.includes(id))picked.push(id);
+ }
+ let guard=0;
+ while(picked.length<3&&guard++<16){
+  const id=pool[(hash+guard)%pool.length];
+  if(!picked.includes(id))picked.push(id);
+ }
+ vowAltars=picked.map((id,i)=>({
+  id:id,x:VOW_SPOTS[i][0],z:VOW_SPOTS[i][1],
+  charge:0,sworn:id===vowActive
+ }));
+ if(state==='play'&&!vowHintShown){
+  vowHintShown=true;
+  SAVE.vow.seenHint=true;
+  save();
+  toast={kind:'star',t:3.2,
+   label:'VOW ALTARS - stand in a ring to swear, '+
+    'gift and price both real'};
+ }
+}
+function vowShowBanner(text,css){
+ vowBanner={text:text,css:css||'#ffffff',t:1.8};
+}
+function vowRingFx(x,z,hex,maxR){
+ vowFx.push({x:x,z:z,hex:hex,r:.3,maxR:maxR||2.4,t:.55});
+ if(vowFx.length>10)vowFx.shift();
+}
+function vowSwear(altar){
+ const def=vowDef(altar.id);
+ const replacing=vowActive&&vowActive!==altar.id;
+ vowActive=altar.id;
+ vowChannel=null;
+ vowThornT=0;
+ vowStoneT=0;
+ vowBloodKills=0;
+ for(const a of vowAltars)a.sworn=a.id===altar.id;
+ SAVE.vow.sworn++;
+ SAVE.vow.byType[altar.id]=
+  (SAVE.vow.byType[altar.id]||0)+1;
+ save();
+ if(altar.id==='blood'&&P.hp>1){
+  P.hp-=1;
+  burst(P.x,1.2,P.z,def.hex,24,3.6);
+ }
+ if(altar.id==='stone'&&shield<1)shield=1;
+ if(altar.id==='moth')magnetT=Math.max(magnetT,8);
+ vowRingFx(altar.x,altar.z,def.hex,3.2);
+ vowRingFx(P.x,P.z,def.hex,2.2);
+ burst(P.x,1.4,P.z,def.hex,42,5.2);
+ burst(altar.x,1.6,altar.z,def.hex,30,4.4);
+ shake=Math.max(shake,.22);
+ hitstop=Math.max(hitstop,.05);
+ beep(def.pitch,.28,'triangle');
+ beep(def.pitch*1.5,.2,'sine');
+ vowShowBanner(def.name,def.css);
+ toast={kind:'star',t:3,
+  label:def.name+' - '+def.gift+'; '+def.price+
+   (replacing?' (old vow broken)':'')};
+ addScore(60);
+}
+function vowBreak(why){
+ if(!vowActive)return;
+ const def=vowDef();
+ vowActive=null;
+ vowChannel=null;
+ vowBloodKills=0;
+ for(const a of vowAltars)a.sworn=false;
+ if(why==='death')vowShowBanner('VOW BROKEN BY DEATH',def.css);
+}
+function vowSlashBonus(heavy){
+ if(vowActive==='glass')return 2;
+ if(vowActive==='silence'&&heavy)return 3;
+ return 0;
+}
+function vowSlashCdMul(){
+ return vowActive==='tempest'?1.2:1;
+}
+function vowDashCdMul(){
+ if(vowActive==='tempest')return .55;
+ if(vowActive==='silence')return 1.4;
+ return 1;
+}
+function vowSpeedMul(){
+ return vowActive==='stone'?.85:1;
+}
+function vowClockMul(){
+ return vowActive==='hunger'?1.35:1;
+}
+function vowDamageTaken(n){
+ return vowActive==='glass'?n+1:n;
+}
+function vowOnDash(){
+ if(vowActive!=='tempest')return;
+ const def=vowDef();
+ vowRingFx(P.x,P.z,def.hex,2.3);
+ burst(P.x,.9,P.z,def.hex,20,4.2);
+ for(const e of[...enemies]){
+  const dx=e.x-P.x,dz=e.z-P.z;
+  const d=Math.hypot(dx,dz);
+  if(d<2.15&&!e.dead){
+   const n=d||1;
+   damageEnemy(e,1,dx/n*6,dz/n*6);
+  }
+ }
+}
+function vowOnKill(e){
+ if(!vowActive||!e)return;
+ const def=vowDef();
+ if(vowActive==='hunger'){
+  life=Math.min(maxLife,life+.35);
+  essence+=2;
+  burst(e.x,1.3,e.z,def.hex,12,3);
+ }else if(vowActive==='moth'){
+  essence+=1;
+  magnetT=Math.max(magnetT,4);
+ }else if(vowActive==='blood'){
+  vowBloodKills++;
+  if(vowBloodKills>=4){
+   vowBloodKills=0;
+   if(P.hp<P.maxhp){
+    P.hp=Math.min(P.maxhp,P.hp+1);
+    toast={kind:'heart',t:1.6,
+     label:'VOW OF BLOOD - heart returned'};
+   }else{
+    essence+=5;
+   }
+   burst(P.x,1.4,P.z,def.hex,28,4);
+   beep(def.pitch*2,.18,'triangle');
+  }
+ }
+}
+function vowOnRoomClear(){
+ if(!vowActive)return;
+ const def=vowDef();
+ const rose=3+Math.min(5,vowRunKept);
+ const time=.6+Math.min(1,vowRunKept*.15);
+ essence+=rose;
+ life=Math.min(maxLife,life+time);
+ vowRunKept++;
+ SAVE.vow.kept++;
+ save();
+ vowRingFx(P.x,P.z,def.hex,3);
+ burst(P.x,1.5,P.z,def.hex,34,5);
+ beep(def.pitch,.22,'triangle');
+ toast={kind:'star',t:2.4,
+  label:def.name+' KEPT +'+rose+' rose +'+
+   time.toFixed(1)+'s'};
+}
+function vowUpdate(dt){
+ if(vowBanner&&(vowBanner.t-=dt)<=0)vowBanner=null;
+ for(const fx of vowFx){
+  fx.t-=dt;
+  fx.r+=(fx.maxR-fx.r)*Math.min(1,dt*7);
+ }
+ vowFx=vowFx.filter(fx=>fx.t>0);
+ if(state!=='play'||paused)return;
+ let channeling=null;
+ for(const altar of vowAltars){
+  const d=Math.hypot(altar.x-P.x,altar.z-P.z);
+  if(d<1.05&&P.y<.6&&altar.id!==vowActive){
+   channeling=altar;
+   altar.charge+=dt/VOW_CHANNEL_TIME;
+   if(rnd()<dt*14){
+    burst(altar.x,.5,altar.z,vowDef(altar.id).hex,2,1.8);
+   }
+   if(altar.charge>=1){
+    altar.charge=0;
+    vowSwear(altar);
+    channeling=null;
+   }
+  }else{
+   altar.charge=Math.max(0,altar.charge-dt*.7);
+  }
+ }
+ vowChannel=channeling;
+ if(!vowActive)return;
+ if(vowActive==='thorns'){
+  comboT=Math.max(0,comboT-dt*.6);
+  vowThornT+=dt;
+  if(vowThornT>=.7){
+   vowThornT=0;
+   for(const e of[...enemies]){
+    const dx=e.x-P.x,dz=e.z-P.z;
+    const d=Math.hypot(dx,dz);
+    if(d<1.65&&!e.dead){
+     const n=d||1;
+     damageEnemy(e,1,dx/n*3.5,dz/n*3.5);
+    }
+   }
+  }
+ }else if(vowActive==='stone'){
+  vowStoneT+=dt;
+  if(shield<2&&vowStoneT>=9){
+   vowStoneT=0;
+   shield++;
+   burst(P.x,1.2,P.z,vowDef().hex,20,3.2);
+   beep(vowDef().pitch*2,.16,'triangle');
+   toast={kind:'shield',t:1.5,
+    label:'VOW OF STONE - shield regrown'};
+  }
+ }else if(vowActive==='moth'){
+  magnetT=Math.max(magnetT,2);
+  for(const e of enemies){
+   if(e.dead||e.boss||e.elite)continue;
+   const dx=P.x-e.x,dz=P.z-e.z;
+   const d=Math.hypot(dx,dz);
+   if(d>1.1&&d<7){
+    e.x+=dx/d*dt*.34;
+    e.z+=dz/d*dt*.34;
+   }
+  }
+ }
+}
+function vowResetRun(){
+ vowActive=null;
+ vowAltars=[];
+ vowChannel=null;
+ vowBanner=null;
+ vowFx=[];
+ vowThornT=0;
+ vowStoneT=0;
+ vowBloodKills=0;
+ vowRunKept=0;
+}
+function vowDrawShape(shape,x,y,z,hex,spin){
+ if(shape==='shard'){
+  cone(x,y,z,.3,.95,hex,spin,0,.95,5);
+  cone(x,y-.55,z,.2,.6,hex,spin,Math.PI,.8,5);
+ }else if(shape==='thorn'){
+  for(let i=0;i<3;i++){
+   const a=spin+i*2.094;
+   cone(x+Math.cos(a)*.28,y,z+Math.sin(a)*.28,
+    .13,.8,hex,a,.5,.95,6);
+  }
+ }else if(shape==='fang'){
+  cone(x-.18,y,z,.16,.85,hex,0,Math.PI,.95,7);
+  cone(x+.18,y,z,.16,.85,hex,0,Math.PI,.95,7);
+ }else if(shape==='block'){
+  box(x,y,z,.62,.62,.62,hex,spin,.4,.96);
+ }else if(shape==='bolt'){
+  box(x,y+.28,z,.2,.62,.2,hex,0,.45,.96);
+  box(x-.14,y-.3,z,.2,.62,.2,hex,0,.45,.96);
+ }else if(shape==='wing'){
+  box(x-.34,y,z,.62,.08,.34,hex,spin,.55,.92);
+  box(x+.34,y,z,.62,.08,.34,hex,-spin,-.55,.92);
+  sph(x,y,z,.17,hex,1.25,.96);
+ }else if(shape==='drop'){
+  sph(x,y-.12,z,.3,hex,1.25,.96);
+  cone(x,y+.42,z,.17,.5,hex,0,0,.96,9);
+ }else{
+  torus(x,y+.18,z,.3,.11,hex,0,0,.96,16,7);
+  sph(x,y-.3,z,.15,hex,1,.96);
+ }
+}
+function vowDraw(){
+ if(state!=='play')return;
+ for(const fx of vowFx){
+  const alpha=clamp(fx.t/.55,0,1)*.85;
+  torus(fx.x,.14,fx.z,fx.r,.06,fx.hex,0,0,alpha,26,6);
+ }
+ for(const altar of vowAltars){
+  const def=vowDef(altar.id);
+  const bob=Math.sin(t*2.4+altar.x)*.12;
+  box(altar.x,.16,altar.z,1.15,.32,1.15,0x2c1c46,
+   Math.PI/4,0,.97);
+  box(altar.x,.48,altar.z,.62,.42,.62,0x3d2766,
+   Math.PI/4,0,.97);
+  torus(altar.x,.1,altar.z,1.02,.055,def.hex,0,0,
+   altar.sworn?.95:.62+.3*Math.sin(t*3.4),30,6);
+  vowDrawShape(def.shape,altar.x,1.45+bob,altar.z,
+   def.hex,t*1.6+altar.x);
+  for(let i=0;i<4;i++){
+   const a=t*2+i*1.571+altar.z;
+   box(altar.x+Math.cos(a)*.78,.62+bob*.5,
+    altar.z+Math.sin(a)*.78,.11,.11,.11,def.hex,a,0,.9);
+  }
+  if(altar.charge>0){
+   const lit=Math.floor(altar.charge*12);
+   for(let i=0;i<lit;i++){
+    const a=i/12*6.283-Math.PI/2;
+    box(altar.x+Math.cos(a)*1.02,.34,altar.z+Math.sin(a)*1.02,
+     .15,.15,.15,0xffffff,a,0,.98);
+   }
+  }
+  if(altar.sworn){
+   cone(altar.x,2.55+bob,altar.z,.24,.55,def.hex,
+    0,Math.PI,.95,8);
+  }
+ }
+ if(vowActive){
+  const def=vowDef();
+  torus(P.x,.12,P.z,.86,.05,def.hex,0,0,
+   .55+.3*Math.sin(t*4.2),26,6);
+  for(let i=0;i<3;i++){
+   const a=t*2.8+i*2.094;
+   box(P.x+Math.cos(a)*.92,.75+Math.sin(t*3+i)*.16,
+    P.z+Math.sin(a)*.92,.13,.13,.13,def.hex,a,.4,.92);
+  }
+ }
+}
+function vowDrawIcon(id,cx,cy,s,css){
+ const def=vowDef(id);
+ x.save();
+ x.translate(cx,cy);
+ x.scale(s,s);
+ x.fillStyle=css;
+ x.strokeStyle=css;
+ x.lineWidth=5;
+ x.lineCap='round';
+ if(def.shape==='shard'){
+  x.beginPath();
+  x.moveTo(0,-24);x.lineTo(11,8);x.lineTo(0,24);
+  x.lineTo(-11,8);x.closePath();x.fill();
+ }else if(def.shape==='thorn'){
+  for(const dx of[-13,0,13]){
+   x.beginPath();
+   x.moveTo(dx-7,20);x.lineTo(dx,-20-Math.abs(dx));
+   x.lineTo(dx+7,20);x.closePath();x.fill();
+  }
+ }else if(def.shape==='fang'){
+  for(const dx of[-11,11]){
+   x.beginPath();
+   x.moveTo(dx-8,-20);x.lineTo(dx+8,-20);
+   x.lineTo(dx,22);x.closePath();x.fill();
+  }
+ }else if(def.shape==='block'){
+  x.fillRect(-17,-17,34,34);
+  x.strokeStyle='rgba(22,10,42,.85)';
+  x.strokeRect(-17,-17,34,34);
+ }else if(def.shape==='bolt'){
+  x.beginPath();
+  x.moveTo(7,-24);x.lineTo(-12,4);x.lineTo(-1,4);
+  x.lineTo(-7,24);x.lineTo(13,-5);x.lineTo(1,-5);
+  x.closePath();x.fill();
+ }else if(def.shape==='wing'){
+  x.beginPath();x.ellipse(-14,-4,15,8,-.6,0,6.29);x.fill();
+  x.beginPath();x.ellipse(14,-4,15,8,.6,0,6.29);x.fill();
+  x.beginPath();x.arc(0,8,7,0,6.29);x.fill();
+ }else if(def.shape==='drop'){
+  x.beginPath();
+  x.moveTo(0,-24);
+  x.bezierCurveTo(16,-2,18,8,11,17);
+  x.bezierCurveTo(4,25,-4,25,-11,17);
+  x.bezierCurveTo(-18,8,-16,-2,0,-24);
+  x.fill();
+ }else{
+  x.beginPath();x.arc(0,-4,16,Math.PI,0);x.stroke();
+  x.beginPath();x.moveTo(-16,-4);x.lineTo(-20,14);
+  x.lineTo(20,14);x.lineTo(16,-4);x.stroke();
+  x.beginPath();x.arc(0,20,5,0,6.29);x.fill();
+ }
+ x.restore();
+}
+function vowHud(){
+ if(state!=='play'||paused)return;
+ if(!vowActive&&!vowAltars.length&&!vowBanner)return;
+ const focus=vowChannel||vowAltars.find(a=>a.sworn)||
+  vowAltars[0];
+ const id=vowActive||(focus&&focus.id);
+ if(id){
+  const def=vowDef(id);
+  x.save();
+  x.fillStyle='rgba(22,10,42,.74)';
+  x.beginPath();
+  x.roundRect(18,526,214,58,14);
+  x.fill();
+  x.strokeStyle=def.css;
+  x.lineWidth=2;
+  x.stroke();
+  vowDrawIcon(id,46,555,.72,def.css);
+  x.textAlign='left';
+  x.fillStyle='#ffffff';
+  x.font='900 16px system-ui,sans-serif';
+  x.fillText(def.short+(vowActive?' SWORN':' ALTAR'),
+   72,548);
+  x.font='800 12px system-ui,sans-serif';
+  x.fillStyle=def.css;
+  const detail=vowChannel?
+   'SWEARING '+Math.floor(vowChannel.charge*100)+'%':
+   vowActive?def.gift:'stand in ring: '+def.gift;
+  x.fillText(detail,72,568,152);
+  x.restore();
+ }
+ if(vowBanner){
+  const alpha=clamp(vowBanner.t/.45,0,1);
+  x.save();
+  x.globalAlpha=alpha;
+  x.textAlign='center';
+  x.font='900 34px system-ui,sans-serif';
+  x.lineWidth=7;
+  x.strokeStyle='rgba(22,10,42,.9)';
+  x.strokeText(vowBanner.text,360,572);
+  x.fillStyle=vowBanner.css;
+  x.fillText(vowBanner.text,360,572);
+  x.restore();
+ }
+}
+function vowSelftest(ok){
+ const saved={
+  state:state,paused:paused,enemies:enemies,room:room,
+  essence:essence,life:life,score:score,combo:combo,
+  comboT:comboT,toast:toast,shake:shake,hitstop:hitstop,
+  kills:kills,level:level,shield:shield,magnetT:magnetT,
+  px:P.x,pz:P.z,py:P.y,php:P.hp,maxLife:maxLife,
+  active:vowActive,altars:vowAltars,channel:vowChannel,
+  banner:vowBanner,fx:vowFx,runKept:vowRunKept,
+  bloodKills:vowBloodKills,saveVow:SAVE.vow
+ };
+ try{
+  state='play';paused=false;level=3;
+  enemies=[];essence=0;life=6;maxLife=10;score=0;
+  combo=0;comboT=0;shield=0;magnetT=0;kills=0;
+  P.x=0;P.z=2;P.y=0;P.hp=3;
+  vowResetRun();
+  const fight={kind:'fight',gx:1,gy:1,layout:2,
+   cleared:false};
+  room=fight;
+  vowRoomSetup(fight);
+  ok('vow-altars-three',vowAltars.length===3&&
+   new Set(vowAltars.map(a=>a.id)).size===3);
+  ok('vow-altars-spots',vowAltars.every((a,i)=>
+   a.x===VOW_SPOTS[i][0]&&a.z===VOW_SPOTS[i][1]));
+  vowRoomSetup({kind:'shop',gx:0,gy:0,cleared:false});
+  ok('vow-no-altars-shop',vowAltars.length===0);
+  room=fight;
+  vowRoomSetup(fight);
+  const altar=vowAltars[0];
+  P.x=altar.x;P.z=altar.z;
+  vowUpdate(.5);
+  ok('vow-channel-progress',altar.charge>.4&&
+   vowChannel===altar&&!vowActive);
+  P.x=0;P.z=0;
+  vowUpdate(.5);
+  ok('vow-channel-decays',altar.charge<.2);
+  P.x=altar.x;P.z=altar.z;
+  vowUpdate(1.2);
+  ok('vow-swear-activates',vowActive===altar.id&&
+   altar.sworn&&SAVE.vow.sworn>=1);
+  vowActive='glass';
+  ok('vow-glass-tradeoff',vowSlashBonus(false)===2&&
+   vowDamageTaken(1)===2);
+  vowActive='silence';
+  ok('vow-silence-tradeoff',vowSlashBonus(true)===3&&
+   vowSlashBonus(false)===0&&vowDashCdMul()===1.4);
+  vowActive='hunger';
+  const lifeBefore=life,essBefore=essence;
+  vowOnKill({x:0,z:0});
+  ok('vow-hunger-kill',life>lifeBefore&&
+   essence===essBefore+2&&vowClockMul()===1.35);
+  vowActive='blood';vowBloodKills=3;P.hp=2;
+  vowOnKill({x:0,z:0});
+  ok('vow-blood-heals-fourth',P.hp===3&&
+   vowBloodKills===0);
+  vowActive='thorns';comboT=2;
+  enemies=[{x:P.x+.8,z:P.z,r:.5,hp:5,maxhp:5,
+   vx:0,vz:0,ph:0,cd:9,flash:0,tele:0}];
+  vowThornT=.69;
+  vowUpdate(.02);
+  ok('vow-thorns-aura',enemies[0].hp<5&&comboT<2);
+  vowActive='stone';shield=0;vowStoneT=8.99;
+  vowUpdate(.02);
+  ok('vow-stone-regrows',shield===1&&
+   vowSpeedMul()===.85);
+  vowActive='moth';
+  enemies=[{x:P.x+3,z:P.z,r:.5,hp:5,maxhp:5,
+   vx:0,vz:0,ph:0,cd:9,flash:0,tele:0}];
+  const foeX=enemies[0].x;
+  vowUpdate(.5);
+  ok('vow-moth-pulls-foes',enemies[0].x<foeX&&
+   magnetT>0);
+  vowActive='tempest';
+  enemies=[{x:P.x+1,z:P.z,r:.5,hp:5,maxhp:5,
+   vx:0,vz:0,ph:0,cd:9,flash:0,tele:0}];
+  vowOnDash();
+  ok('vow-tempest-dash-burst',enemies[0].hp<5&&
+   vowDashCdMul()===.55&&vowSlashCdMul()===1.2);
+  vowActive='glass';
+  const essClear=essence,lifeClear=life;
+  vowOnRoomClear();
+  ok('vow-kept-pays',essence>essClear&&
+   life>lifeClear&&vowRunKept>=1);
+  vowBreak('death');
+  ok('vow-breaks-on-death',vowActive===null);
+  const oldV=V;
+  V=[];
+  try{
+   vowRoomSetup(fight);
+   vowActive=vowAltars[0].id;
+   vowDraw();
+   ok('vow-draw-builds-geometry',V.length>500);
+  }finally{
+   V=oldV;
+  }
+  const oldFill=x.fillText,labels=[];
+  try{
+   x.fillText=function(text,...rest){
+    labels.push(text);
+    return oldFill.call(this,text,...rest);
+   };
+   vowHud();
+   ok('vow-hud-readout',labels.some(label=>
+    String(label).includes('SWORN')));
+  }finally{
+   x.fillText=oldFill;
+  }
+  ok('vow-save-shape',SAVE.vow.sworn>=1&&
+   SAVE.vow.kept>=1&&!!SAVE.vow.byType);
+ }finally{
+  state=saved.state;paused=saved.paused;
+  enemies=saved.enemies;room=saved.room;
+  essence=saved.essence;life=saved.life;score=saved.score;
+  combo=saved.combo;comboT=saved.comboT;toast=saved.toast;
+  shake=saved.shake;hitstop=saved.hitstop;kills=saved.kills;
+  level=saved.level;shield=saved.shield;
+  magnetT=saved.magnetT;
+  P.x=saved.px;P.z=saved.pz;P.y=saved.py;P.hp=saved.php;
+  maxLife=saved.maxLife;
+  vowActive=saved.active;vowAltars=saved.altars;
+  vowChannel=saved.channel;vowBanner=saved.banner;
+  vowFx=saved.fx;vowRunKept=saved.runKept;
+  vowBloodKills=saved.bloodKills;SAVE.vow=saved.saveVow;
+  save();
+ }
+}
 /* ONE clean cluster: core 2x2 bottom-right, sword only accent.
    Tools appear only once unlocked, one small rail above the core.
    Locked tools are not drawn at all - no grey clutter. */
@@ -4806,7 +5409,7 @@ function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs
    add(2.2,-.6,'essence',null,'ROSE JACKPOT - +11 rose essence')}}
  if(r.kind==='boss'){boss={x:0,z:-3.2,y:0,r:0.95,hp:Math.round((24+level*4+(ng?16:0))*(mode==='arcade'?1+floorN*.12:1)),maxhp:Math.round((24+level*4+(ng?16:0))*(mode==='arcade'?1+floorN*.12:1)),vx:0,vz:0,ph:0,cd:2,boss:true,flash:0,slamT:0,slamX:0,slamZ:0,alt:0};
   const def=bossForLevel(level);if(def){boss.variant=def.id;boss.color=def.color;boss.phase=1;boss.warning=null;toast={kind:'star',t:3,label:def.name+' - WATCH THE WARNING',roomBanner:true}}
-  enemies.push(boss);contractRoomSetup(r);return}
+  enemies.push(boss);contractRoomSetup(r);vowRoomSetup(r);return}
  if(!r.spawned){r.spawned=true;
  if(r.kind==='key')pickups.push({x:0,z:-1.5,kind:'key',ph:rnd()*6});
  if(r.kind==='gift')pickups.push({x:0,z:-1.5,kind:'gift',ph:rnd()*6,
@@ -4890,7 +5493,7 @@ function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs
   else if(vei)toast={kind:'bolt',t:3.4,label:'VEIL DUELIST - ITS CHARGE CURVES, DODGE INTO IT'};
  }
  if(r.kind==='fight'&&r.layout!==7)waveStart(r,enemies.length);
- contractRoomSetup(r);
+ contractRoomSetup(r);vowRoomSetup(r);
  if(r.elite&&enemies.some(e=>e.elite)&&state==='play')
   toast={kind:'star',t:2.4,label:eliteName()+' - '+eliteDef(enemies.find(e=>e.elite)).name}}
 function burst(x,y,z,hex,n,sp){for(let i=0;i<n;i++)parts.push({x,y,z,
@@ -4989,7 +5592,7 @@ function augPerfectDodge(){
 }
 function augDeathCap(){maxLife=Math.min(16,maxLife+augRank('phoenix')*.05);return maxLife}
 function bankEssence(){SAVE.essenceBank+=essence;essence=0;save()}
-function die(cause=''){deathCause=cause;deathLine=DEATH_LINES[SAVE.deathsTotal%DEATH_LINES.length];lives++;deaths++;ghost=ghostRec.slice();ghostRec=[];augDeathCap();life=maxLife;P.hp=P.maxhp;
+function die(cause=''){deathCause=cause;deathLine=DEATH_LINES[SAVE.deathsTotal%DEATH_LINES.length];lives++;deaths++;ghost=ghostRec.slice();ghostRec=[];vowBreak('death');augDeathCap();life=maxLife;P.hp=P.maxhp;
  /* SAINT PULSE death blast: dying is a weapon, ghost keeps fighting next life */
  burst(P.x,1,P.z,0xff5d8f,44,6);shake=Math.max(shake,.4);
  for(const e of[...enemies])if(!e.boss&&Math.hypot(e.x-P.x,e.z-P.z)<2.9){
@@ -5003,7 +5606,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -5069,7 +5672,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
- if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();
+ if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -5095,7 +5698,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);
+  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -5207,7 +5810,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  if(onBeat){beatSlashes++;combo+=2;comboT=comboDuration();addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
  const swordForm=SAVE.weaponVariants.sword||0;
- slashCd=(heavy?.52:swordForm?.34:.26)*stanceSlashCdMul();slashFx=heavy?.42:.3;beep(heavy?520:720+chain*90,.08);
+ slashCd=(heavy?.52:swordForm?.34:.26)*stanceSlashCdMul()*vowSlashCdMul();slashFx=heavy?.42:.3;beep(heavy?520:720+chain*90,.08);
  let near=null,nd=3.1;const priority=synergyFocusTarget(P.x,P.z);
  if(priority&&Math.hypot(priority.x-P.x,priority.z-P.z)<nd+priority.r)near=priority;
  for(const e of enemies){const d=Math.hypot(e.x-P.x,e.z-P.z);
@@ -5216,7 +5819,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  const fx=Math.sin(P.face),fz=Math.cos(P.face);beep(heavy?760:980,.07);
  if(air)P.vy=Math.max(P.vy,2.4); /* air slash hover keeps the juggle alive */
  const range=(relics.includes('thorn')?2.6:2.1)+(heavy?.75:0)+(onBeat?.4:0)+(swordForm?.25:0)+augRank('reach')*.12+stanceRangeBonus();
- const dmg=1+up.slash+(life<=3?1:0)+(heavy?2:0)+(onBeat?1:0)+augSlashDamage(heavy)+stanceSlashBonus(heavy,air)+weatherSlashBonus();
+ const dmg=1+up.slash+(life<=3?1:0)+(heavy?2:0)+(onBeat?1:0)+augSlashDamage(heavy)+stanceSlashBonus(heavy,air)+weatherSlashBonus()+vowSlashBonus(heavy);
  let hitAny=false;const killsBeforeWeapon=kills;
  for(const e of[...enemies]){const dx=e.x-P.x,dz=e.z-P.z,d=Math.hypot(dx,dz);
   if(d<range+e.r&&(heavy||(dx*fx+dz*fz)/(d||1)>0.15)){hitAny=true;
@@ -5239,7 +5842,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul();stanceOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -5267,7 +5870,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=stanceDamageTaken(n);stanceOnHurt(n,sx,sz);contractOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -5280,9 +5883,9 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
- const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt;if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
+ const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
  if(up.armor>0||relics.includes('moon')){shieldRegenT+=dt;const cap=1+Math.floor(up.armor/3)+(relics.includes('moon')?1:0);
   if(shield<cap&&shieldRegenT>Math.max(5,13-up.armor*1.5)){shieldRegenT=0;shield++;toast={kind:'shield',t:1.4,label:'SHIELD REGROWN - blocks next hit'}}}
@@ -5315,7 +5918,7 @@ function update(dt){t+=dt;
  if(keysDown.a)mx-=1;if(keysDown.d)mx+=1;if(keysDown.w)my-=1;if(keysDown.s)my+=1;
  const ml=Math.hypot(mx,my);if(ml>1){mx/=ml;my/=ml}
  const momentum=augRank('streak')&&combo>=8?1+Math.min(.24,augRank('streak')*.025+augSynergyRank('fervor-streak')*.02):1;
- const sp=(4.7+up.speed*.55+(relics.includes('paw')?.7:0)+(fxT.boots>0?1.5:0))*momentum*biome.pspd*(feverT>0?1.22:1)*(blocking?.42:1)*(hook&&hook.phase==='pull'?0:1)*stanceSpeedMul()*weatherPlayerSpeedMul();
+ const sp=(4.7+up.speed*.55+(relics.includes('paw')?.7:0)+(fxT.boots>0?1.5:0))*momentum*biome.pspd*(feverT>0?1.22:1)*(blocking?.42:1)*(hook&&hook.phase==='pull'?0:1)*stanceSpeedMul()*weatherPlayerSpeedMul()*vowSpeedMul();
  P.vx=lerp(P.vx,mx*sp,1-Math.pow(.0001,dt));P.vz=lerp(P.vz,my*sp,1-Math.pow(.0001,dt));
  P.moving=clamp(Math.hypot(P.vx,P.vz)/sp,0,1.4);
  if(ml>.18&&!blocking&&!(hook&&hook.phase==='pull'))P.face=Math.atan2(mx,my);
@@ -6216,7 +6819,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
- aetherDraw();stanceDraw();weatherDraw();contractDraw();
+ aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -6719,7 +7322,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();waveHud();}
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();}
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -7649,6 +8252,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   stanceSelftest(ok);
   weatherSelftest(ok);
   contractSelftest(ok);
+  vowSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
