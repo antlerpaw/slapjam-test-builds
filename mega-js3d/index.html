@@ -5468,7 +5468,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    const cr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
    const cs=cr&&{spawned:cr.spawned,cleared:cr.cleared,seen:cr.seen,props:cr.props,
     savedPickups:cr.savedPickups,kind:cr.kind,layout:cr.layout};
-   if(cr){room=cr;cr.kind='fight';cr.layout=34;cr.spawned=false;cr.cleared=false;spawnRoom(cr)}
+   if(cr){room=cr;cr.kind='fight';cr.layout=10;cr.spawned=false;cr.cleared=false;spawnRoom(cr)}
    ok('chime-spawn-layout',chimes.length===1&&Math.abs(chimes[0].x)>1.5);
    chimes=[{x:0,z:0,ph:0,cd:0,charm:0,energy:0}];P.x=1;P.z=0;combo=10;score=0;
    ok('chime-slash-rings',chimeSlash()&&chimes[0].charm===2.2&&score>0);
