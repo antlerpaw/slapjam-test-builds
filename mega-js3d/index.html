@@ -3609,6 +3609,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
 
   }
   ok('debil-lowtime-label',document.documentElement.innerHTML.includes('KILL = +TIME'));
+  ok('debil-debilPresetsInit',typeof debilPresetsInit==='function');
   ok('debil-debilInputDisplayInit',typeof debilInputDisplayInit==='function');
   ok('debil-debilPwaInit',typeof debilPwaInit==='function');
   ok('debil-debilProfilerInit',typeof debilProfilerInit==='function');
@@ -7011,6 +7012,96 @@ function debilInputDisplayInit(){
  window.__DEBIL_INPUTDISPLAY__={get on(){return on}};
 }
 debilInputDisplayInit();
+
+
+/* ===== debil: accessibility presets (Shift+O) =====
+   One-tap bundles for common needs, built on the settings
+   keys: calm saint, high visibility, thumb saint, narrator,
+   reset. Applying a preset is explicit and reversible. */
+const DEBIL_PRESETS=[
+ {id:'calm',name:'CALM SAINT',
+  desc:'reduced motion + coach on + announcer on',
+  set:{'mega-calm':'1','mega-coach':'1','mega-announcer':'1'}},
+ {id:'visible',name:'HIGH VISIBILITY',
+  desc:'contrast + colour shift + large targets',
+  set:{'mega-contrast':'1','mega-hue':'1','mega-bigtouch':'1'}},
+ {id:'thumb',name:'THUMB SAINT',
+  desc:'large touch targets + reduced motion',
+  set:{'mega-bigtouch':'1','mega-calm':'1'}},
+ {id:'narrator',name:'NARRATOR',
+  desc:'announcer + coach, everything else off',
+  set:{'mega-announcer':'1','mega-coach':'1',
+       'mega-contrast':'0','mega-hue':'0','mega-bigtouch':'0'}},
+ {id:'reset',name:'RESET ALL',
+  desc:'every debil toggle off',
+  set:{'mega-contrast':'0','mega-calm':'0','mega-bigtouch':'0',
+       'mega-hue':'0','mega-coach':'0','mega-announcer':'0'}},
+];
+function debilPresetsInit(){
+ addEventListener('keydown',e=>{
+  if(e.shiftKey&&e.key.toLowerCase()==='o'){
+   e.preventDefault();
+   debilPresetsPanel();
+  }
+ });
+ window.__DEBIL_PRESETS__={
+  list:DEBIL_PRESETS.map(p=>p.id),
+  apply(id){
+   const preset=DEBIL_PRESETS.find(p=>p.id===id);
+   if(!preset)return false;
+   debilPresetApply(preset);
+   return true;
+  },
+ };
+}
+function debilPresetApply(preset){
+ for(const [key,value] of Object.entries(preset.set)){
+  try{localStorage.setItem(key,value)}catch(e){}
+ }
+ if(typeof debilApplySettings==='function')debilApplySettings();
+ debilToast('PRESET · '+preset.name);
+ if(window.__DEBIL_ANNOUNCE__)
+  window.__DEBIL_ANNOUNCE__('Preset applied: '+preset.name);
+}
+function debilPresetsPanel(){
+ let panel=document.getElementById('debilPresets');
+ if(panel){panel.remove();return}
+ panel=document.createElement('div');
+ panel.id='debilPresets';
+ panel.style.cssText=[
+  'position:fixed','inset:11% 8%','z-index:124','overflow:auto',
+  'background:rgba(10,9,8,.97)','border:2px solid #ece3d0',
+  'color:#ece3d0','font-family:monospace','padding:18px 20px',
+ ].join(';');
+ const title=document.createElement('div');
+ title.textContent='ACCESSIBILITY PRESETS · SHIFT+O closes';
+ title.style.cssText='font-size:15px;letter-spacing:.13em;color:#c9a227;margin-bottom:12px';
+ panel.appendChild(title);
+ DEBIL_PRESETS.forEach(preset=>{
+  const row=document.createElement('button');
+  row.type='button';
+  row.textContent=preset.name+' — '+preset.desc;
+  row.style.cssText=[
+   'display:block','width:100%','text-align:left','margin:7px 0',
+   'padding:12px 13px','line-height:1.6','font-size:13px',
+   'background:rgba(236,227,208,.06)',
+   'border:1px solid rgba(236,227,208,.45)','color:#ece3d0',
+   'font-family:monospace','cursor:pointer',
+  ].join(';');
+  row.onclick=()=>{
+   debilPresetApply(preset);
+   panel.remove();
+  };
+  panel.appendChild(row);
+ });
+ const note=document.createElement('div');
+ note.textContent='Fine-tune afterwards in settings (Shift+F1). '+
+  'Presets only flip debil toggles; game save is untouched.';
+ note.style.cssText='margin-top:12px;font-size:12px;line-height:1.7;opacity:.85';
+ panel.appendChild(note);
+ document.body.appendChild(panel);
+}
+debilPresetsInit();
 
 let last=performance.now();
 function frame(now){let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
