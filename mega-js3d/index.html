@@ -7454,6 +7454,53 @@ function fountainSelftest(ok){
   SAVE.fountain=old.save;
  }
 }
+/* SAINT APIARY: a corner hive releases a growing orbit of bees. */
+const APIARY_ROOMS=['fight','key','boss'];
+const APIARY_MAX=8,APIARY_STING_EVERY=.72,APIARY_RANGE=3.35;
+SAVE.apiary=Object.assign({stings:0,shakes:0,honey:0,perfect:0,best:0},SAVE.apiary||{});
+for(const k of ['stings','shakes','honey','perfect','best']){
+ const v=+SAVE.apiary[k];SAVE.apiary[k]=Number.isFinite(v)&&v>0?Math.floor(v):0;
+}
+let apiaryRoom=null,apiaryHive=null,apiaryBees=0,apiaryFx=[];
+let apiaryBanner=null,apiaryReleaseT=0,apiaryStingT=0,apiaryShakeT=0;
+let apiaryShaken=false,apiaryClearPaid=false,apiaryHoney=0;
+function apiaryEligible(r){return !!r&&APIARY_ROOMS.includes(r.kind)&&!r.cleared}
+function apiaryResetRun(){apiaryRoom=null;apiaryHive=null;apiaryBees=0;apiaryFx=[];apiaryBanner=null;apiaryReleaseT=0;apiaryStingT=0;apiaryShakeT=0;apiaryShaken=false;apiaryClearPaid=false;apiaryHoney=0}
+function apiaryRoomSetup(r){apiaryRoom=apiaryEligible(r)?r:null;apiaryBees=0;apiaryFx=[];apiaryReleaseT=0;apiaryStingT=0;apiaryShakeT=0;apiaryShaken=false;apiaryClearPaid=false;apiaryHoney=0;apiaryBanner=null;
+ if(apiaryRoom){const sx=(r.gx*7+r.gy*3)%2?-1:1,sz=(r.gx*5+r.gy*11)%2?-1:1;apiaryHive={x:sx*3.65,z:sz*4.55};apiaryBanner={text:'SAINT APIARY - GUARD THE HIVE',t:1.6}}else apiaryHive=null}
+function apiaryComboTier(){return combo>=8?1.45:1}
+function apiaryRelease(){if(apiaryBees<APIARY_MAX){apiaryBees++;apiaryFx.push({x:apiaryHive.x,z:apiaryHive.z,t:.55,hex:0xffd166})}}
+function apiaryOnKill(){if(apiaryRoom!==room||!apiaryEligible(room))return;apiaryHoney++;SAVE.apiary.honey++;essence+=1;life=Math.min(maxLife,life+.12);addScore(35);apiaryRelease()}
+function apiaryOnDash(){if(apiaryRoom!==room||apiaryBees<1)return;const spent=apiaryBees;apiaryBees=0;let hits=0;
+ for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.25){e.apiarySlow=Math.max(e.apiarySlow||0,.85);e.vx*=.65;e.vz*=.65;damageEnemy(e,spent*1.15,(e.x-P.x)*1.8,(e.z-P.z)*1.8);hits++}
+ apiaryFx.push({x:P.x,z:P.z,t:.6,hex:0xffd166});if(hits)SAVE.apiary.stings+=hits}
+function apiaryOnHurt(){if(apiaryRoom!==room)return;apiaryBees=Math.floor(apiaryBees/2);apiaryReleaseT=Math.min(apiaryReleaseT,.25)}
+function apiaryOnRoomClear(){if(apiaryRoom!==room||apiaryClearPaid)return;apiaryClearPaid=true;const scale=1+apiaryBees*.12+apiaryHoney*.04;const rose=Math.max(1,Math.floor(scale));essence+=rose;life=Math.min(maxLife,life+rose*.35);addScore(Math.round(110*scale));SAVE.apiary.best=Math.max(SAVE.apiary.best,apiaryBees+apiaryHoney);if(!apiaryShaken)SAVE.apiary.perfect++;apiaryBanner={text:(apiaryShaken?'HIVE HELD':'PERFECT HIVE')+' +'+rose+' ROSE',t:1.8}}
+function apiaryUpdate(dt){if(apiaryBanner&&(apiaryBanner.t-=dt)<=0)apiaryBanner=null;if(apiaryRoom!==room||!apiaryHive)return;
+ apiaryReleaseT-=dt;apiaryStingT-=dt;apiaryShakeT-=dt;
+ if(apiaryReleaseT<=0){if(Math.hypot(P.x-apiaryHive.x,P.z-apiaryHive.z)<2.2&&!apiaryShaken)apiaryRelease();apiaryReleaseT=.62}
+ let shaken=false;for(const e of enemies)if(!e.dead&&Math.hypot(e.x-apiaryHive.x,e.z-apiaryHive.z)<1.35){shaken=true;break}
+ if(shaken){apiaryShakeT=.45;if(!apiaryShaken){apiaryShaken=true;apiaryBees=Math.max(0,apiaryBees-1);SAVE.apiary.shakes++;apiaryFx.push({x:apiaryHive.x,z:apiaryHive.z,t:.7,hex:0xff8fa3})}}
+ if(apiaryBees>0&&enemies.length&&apiaryStingT<=0){let target=null,dist=APIARY_RANGE;for(const e of enemies){const d=Math.hypot(e.x-P.x,e.z-P.z);if(!e.dead&&d<dist){dist=d;target=e}}
+  if(target){const angry=apiaryShaken?1.5:1;target.apiarySlow=Math.max(target.apiarySlow||0,.55);target.vx*=.76;target.vz*=.76;damageEnemy(target,1.1*angry*apiaryComboTier(),0,0);apiaryBees=Math.max(0,apiaryBees-(rnd()<.18?1:0));SAVE.apiary.stings++;apiaryFx.push({x:target.x,z:target.z,t:.45,hex:combo>=8?0xffd166:0xffef9a})}apiaryStingT=APIARY_STING_EVERY/(apiaryShaken?1.4:1)}
+ apiaryFx.forEach(f=>f.t-=dt);apiaryFx=apiaryFx.filter(f=>f.t>0);
+ for(let i=0;i<enemies.length;i++)if(enemies[i].apiarySlow>0)enemies[i].apiarySlow=Math.max(0,enemies[i].apiarySlow-dt)}
+function apiaryDraw(){if(room!==apiaryRoom||!apiaryHive)return;const h=apiaryHive;
+ sph(h.x,.66,h.z,.48,0x6b3d20,1,.9);sph(h.x,.67,h.z,.37,0xd89b38,1,.8);sph(h.x,.68,h.z,.25,0x5a3021,1,.7);sph(h.x,.68,h.z,.11,0x23162b,1,.9);
+ for(let i=0;i<apiaryBees;i++){const a=t*3.1+i*6.283/APIARY_MAX,r=.8+.16*Math.sin(t*2+i);const bx=P.x+Math.cos(a)*r,bz=P.z+Math.sin(a)*r;sph(bx,1.15+Math.sin(a*2)*.2,bz,.105,combo>=8?0xffd166:0xffef9a,1,.9);box(bx,1.15+Math.sin(a*2)*.2,bz,.17,.055,.09,0x4b3424,a,0,.9)}
+ for(const f of apiaryFx)sph(f.x,.75+(.6-f.t),f.z,.18,f.hex,1,.8);
+ if(apiaryShakeT>0)for(let i=0;i<3;i++)box(h.x+Math.sin(t*18+i)*.5,.2+i*.22,h.z,.13,.13,.13,0xff8fa3,t*4,0,.85)}
+function apiaryHud(){if(state!=='play'||paused)return;if(apiaryRoom===room){x.save();x.fillStyle='rgba(22,10,42,.72)';x.beginPath();x.roundRect(488,254,210,46,14);x.fill();x.strokeStyle=apiaryShaken?'#ff8fa3':combo>=8?'#ffd166':'#ffe29a';x.lineWidth=2;x.stroke();x.textAlign='left';x.fillStyle='#fff';x.font='900 13px system-ui,sans-serif';x.fillText('APIARY '+apiaryBees+'/'+APIARY_MAX,504,274);x.fillStyle='#ffe29a';x.font='800 11px system-ui,sans-serif';x.fillText(apiaryShaken?'HIVE SHAKEN - ANGRY BEES':combo>=8?'GOLDEN SWARM x8':'HONEY '+apiaryHoney+' - STAY NEAR HIVE',504,290,180);x.restore()}
+ if(apiaryBanner){x.save();x.textAlign='center';x.globalAlpha=clamp(apiaryBanner.t/.3,0,1);x.font='900 26px system-ui,sans-serif';x.lineWidth=6;x.strokeStyle='rgba(15,12,35,.9)';x.strokeText(apiaryBanner.text,360,600);x.fillStyle='#ffe29a';x.fillText(apiaryBanner.text,360,600);x.restore()}}
+function apiarySelftest(ok){const old={room,state,paused,ar:apiaryRoom,hive:apiaryHive,bees:apiaryBees,fx:apiaryFx,banner:apiaryBanner,release:apiaryReleaseT,sting:apiaryStingT,shakeT:apiaryShakeT,shaken:apiaryShaken,paid:apiaryClearPaid,honey:apiaryHoney,enemies,Px:P.x,Pz:P.z,essence,life,combo,score,toast,save:JSON.parse(JSON.stringify(SAVE.apiary))};try{
+ const f={kind:'fight',gx:1,gy:2,layout:2,cleared:false};room=f;state='play';paused=false;enemies=[];P.x=0;P.z=0;combo=0;apiaryResetRun();apiaryRoomSetup(f);
+ ok('apiary-fight-eligible',apiaryRoom===f&&!!apiaryHive);ok('apiary-hive-deterministic',apiaryHive.x===3.65&&apiaryHive.z===4.55);apiaryRoomSetup({kind:'shop',cleared:false});ok('apiary-shop-ineligible',apiaryRoom===null&&apiaryHive===null);apiaryRoomSetup({kind:'secret',cleared:false});ok('apiary-secret-ineligible',apiaryRoom===null);apiaryRoomSetup({kind:'fight',cleared:true});ok('apiary-cleared-ineligible',apiaryRoom===null);
+ apiaryRoomSetup(f);apiaryRelease();ok('apiary-release-adds-bee',apiaryBees===1);for(let i=0;i<APIARY_MAX+2;i++)apiaryRelease();ok('apiary-bee-cap',apiaryBees===APIARY_MAX);apiaryBees=0;P.x=apiaryHive.x;P.z=apiaryHive.z;apiaryReleaseT=0;apiaryUpdate(.01);ok('apiary-near-hive-releases',apiaryBees===1);
+ apiaryBees=2;apiaryStingT=0;const foe={x:1,z:0,r:.4,hp:20,maxhp:20,vx:2,vz:0,dead:false,flash:0};enemies=[foe];apiaryUpdate(.01);ok('apiary-sting-damages',foe.hp<20);ok('apiary-sting-slows',foe.apiarySlow>0&&foe.vx<2);const hp=foe.hp;apiaryUpdate(.05);ok('apiary-sting-cooldown',foe.hp===hp);
+ apiaryBees=3;P.x=0;P.z=0;foe.x=1;foe.z=0;apiaryOnDash();ok('apiary-dash-spends-swarm',apiaryBees===0);ok('apiary-dash-damages-nearby',foe.hp<hp);apiaryBees=5;apiaryHoney=0;maxLife=10;life=5;apiaryOnKill();ok('apiary-kill-adds-honey',apiaryHoney===1&&SAVE.apiary.honey===old.save.honey+1);ok('apiary-kill-restores-bee',apiaryBees===6);
+ apiaryBees=6;apiaryOnHurt();ok('apiary-hurt-halves-bees',apiaryBees===3);enemies=[{x:apiaryHive.x,z:apiaryHive.z,dead:false}];apiaryShaken=false;apiaryUpdate(.01);ok('apiary-foe-shakes-hive',apiaryShaken&&SAVE.apiary.shakes===old.save.shakes+1);apiaryBees=2;apiaryStingT=0;foe.x=0;foe.z=0;apiaryRoom=room;apiaryUpdate(.01);ok('apiary-angry-sting-faster',apiaryStingT<APIARY_STING_EVERY);
+ combo=8;ok('apiary-combo-golden-tier',apiaryComboTier()>1);apiaryBees=4;apiaryHoney=3;apiaryShaken=false;const rose=essence,sc=score;apiaryOnRoomClear();ok('apiary-clear-pays-rose',essence>rose);ok('apiary-clear-pays-time',life>old.life);ok('apiary-clear-pays-score',score>sc);ok('apiary-perfect-clear-records',SAVE.apiary.perfect===old.save.perfect+1&&apiaryClearPaid);apiaryOnRoomClear();ok('apiary-clear-pays-once',essence>rose&&apiaryClearPaid);ok('apiary-save-shape',Object.keys(SAVE.apiary).every(k=>Number.isInteger(SAVE.apiary[k])&&SAVE.apiary[k]>=0));const oldV=V;V=[];apiaryDraw();ok('apiary-builds-3d-geometry',V.length>30);V=oldV;
+ }finally{room=old.room;state=old.state;paused=old.paused;apiaryRoom=old.ar;apiaryHive=old.hive;apiaryBees=old.bees;apiaryFx=old.fx;apiaryBanner=old.banner;apiaryReleaseT=old.release;apiaryStingT=old.sting;apiaryShakeT=old.shakeT;apiaryShaken=old.shaken;apiaryClearPaid=old.paid;apiaryHoney=old.honey;enemies=old.enemies;P.x=old.Px;P.z=old.Pz;essence=old.essence;life=old.life;combo=old.combo;score=old.score;toast=old.toast;SAVE.apiary=old.save}}
 /* GRAVE BLOOMS: foe deaths leave a short-lived, room-local harvest. */
 const BLOOM_ORDER=['rose','clock','thorn','shield','fever'];
 const BLOOM_DEFS={
@@ -10709,7 +10756,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
- bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);
+ bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);apiaryRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -10934,7 +10981,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();apiaryResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -10975,7 +11022,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();apiaryOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -11000,7 +11047,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
- if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();
+ if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();apiaryOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -11026,7 +11073,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);
+  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);apiaryOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -11170,7 +11217,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();apiaryOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -11198,7 +11245,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();apiaryOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -11211,7 +11258,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);apiaryUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -12147,7 +12194,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
- aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();
+ aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();apiaryDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -12654,7 +12701,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();}bloomHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();apiaryHud();}bloomHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -13607,6 +13654,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   processionSelftest(ok);
   kiteSelftest(ok);
   fountainSelftest(ok);
+  apiarySelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
