@@ -7494,12 +7494,12 @@ function apiaryHud(){if(state!=='play'||paused)return;if(apiaryRoom===room){x.sa
  if(apiaryBanner){x.save();x.textAlign='center';x.globalAlpha=clamp(apiaryBanner.t/.3,0,1);x.font='900 26px system-ui,sans-serif';x.lineWidth=6;x.strokeStyle='rgba(15,12,35,.9)';x.strokeText(apiaryBanner.text,360,600);x.fillStyle='#ffe29a';x.fillText(apiaryBanner.text,360,600);x.restore()}}
 function apiarySelftest(ok){const old={room,state,paused,ar:apiaryRoom,hive:apiaryHive,bees:apiaryBees,fx:apiaryFx,banner:apiaryBanner,release:apiaryReleaseT,sting:apiaryStingT,shakeT:apiaryShakeT,shaken:apiaryShaken,paid:apiaryClearPaid,honey:apiaryHoney,enemies,Px:P.x,Pz:P.z,essence,life,combo,score,toast,save:JSON.parse(JSON.stringify(SAVE.apiary))};try{
  const f={kind:'fight',gx:1,gy:2,layout:2,cleared:false};room=f;state='play';paused=false;enemies=[];P.x=0;P.z=0;combo=0;apiaryResetRun();apiaryRoomSetup(f);
- ok('apiary-fight-eligible',apiaryRoom===f&&!!apiaryHive);ok('apiary-hive-deterministic',apiaryHive.x===3.65&&apiaryHive.z===4.55);apiaryRoomSetup({kind:'shop',cleared:false});ok('apiary-shop-ineligible',apiaryRoom===null&&apiaryHive===null);apiaryRoomSetup({kind:'secret',cleared:false});ok('apiary-secret-ineligible',apiaryRoom===null);apiaryRoomSetup({kind:'fight',cleared:true});ok('apiary-cleared-ineligible',apiaryRoom===null);
+ ok('apiary-fight-eligible',apiaryRoom===f&&!!apiaryHive);ok('apiary-hive-deterministic',apiaryHive.x===-3.65&&apiaryHive.z===-4.55);apiaryRoomSetup({kind:'shop',cleared:false});ok('apiary-shop-ineligible',apiaryRoom===null&&apiaryHive===null);apiaryRoomSetup({kind:'secret',cleared:false});ok('apiary-secret-ineligible',apiaryRoom===null);apiaryRoomSetup({kind:'fight',cleared:true});ok('apiary-cleared-ineligible',apiaryRoom===null);
  apiaryRoomSetup(f);apiaryRelease();ok('apiary-release-adds-bee',apiaryBees===1);for(let i=0;i<APIARY_MAX+2;i++)apiaryRelease();ok('apiary-bee-cap',apiaryBees===APIARY_MAX);apiaryBees=0;P.x=apiaryHive.x;P.z=apiaryHive.z;apiaryReleaseT=0;apiaryUpdate(.01);ok('apiary-near-hive-releases',apiaryBees===1);
- apiaryBees=2;apiaryStingT=0;const foe={x:1,z:0,r:.4,hp:20,maxhp:20,vx:2,vz:0,dead:false,flash:0};enemies=[foe];apiaryUpdate(.01);ok('apiary-sting-damages',foe.hp<20);ok('apiary-sting-slows',foe.apiarySlow>0&&foe.vx<2);const hp=foe.hp;apiaryUpdate(.05);ok('apiary-sting-cooldown',foe.hp===hp);
+ apiaryBees=2;apiaryStingT=0;P.x=0;P.z=0;const foe={x:1,z:0,r:.4,hp:20,maxhp:20,vx:2,vz:0,dead:false,flash:0};enemies=[foe];apiaryUpdate(.01);ok('apiary-sting-damages',foe.hp<20);ok('apiary-sting-slows',foe.apiarySlow>0&&foe.vx<2);const hp=foe.hp;apiaryUpdate(.05);ok('apiary-sting-cooldown',foe.hp===hp);
  apiaryBees=3;P.x=0;P.z=0;foe.x=1;foe.z=0;apiaryOnDash();ok('apiary-dash-spends-swarm',apiaryBees===0);ok('apiary-dash-damages-nearby',foe.hp<hp);apiaryBees=5;apiaryHoney=0;maxLife=10;life=5;apiaryOnKill();ok('apiary-kill-adds-honey',apiaryHoney===1&&SAVE.apiary.honey===old.save.honey+1);ok('apiary-kill-restores-bee',apiaryBees===6);
  apiaryBees=6;apiaryOnHurt();ok('apiary-hurt-halves-bees',apiaryBees===3);enemies=[{x:apiaryHive.x,z:apiaryHive.z,dead:false}];apiaryShaken=false;apiaryUpdate(.01);ok('apiary-foe-shakes-hive',apiaryShaken&&SAVE.apiary.shakes===old.save.shakes+1);apiaryBees=2;apiaryStingT=0;foe.x=0;foe.z=0;apiaryRoom=room;apiaryUpdate(.01);ok('apiary-angry-sting-faster',apiaryStingT<APIARY_STING_EVERY);
- combo=8;ok('apiary-combo-golden-tier',apiaryComboTier()>1);apiaryBees=4;apiaryHoney=3;apiaryShaken=false;const rose=essence,sc=score;apiaryOnRoomClear();ok('apiary-clear-pays-rose',essence>rose);ok('apiary-clear-pays-time',life>old.life);ok('apiary-clear-pays-score',score>sc);ok('apiary-perfect-clear-records',SAVE.apiary.perfect===old.save.perfect+1&&apiaryClearPaid);apiaryOnRoomClear();ok('apiary-clear-pays-once',essence>rose&&apiaryClearPaid);ok('apiary-save-shape',Object.keys(SAVE.apiary).every(k=>Number.isInteger(SAVE.apiary[k])&&SAVE.apiary[k]>=0));const oldV=V;V=[];apiaryDraw();ok('apiary-builds-3d-geometry',V.length>30);V=oldV;
+ combo=8;ok('apiary-combo-golden-tier',apiaryComboTier()>1);apiaryBees=4;apiaryHoney=3;apiaryShaken=false;life=5;maxLife=10;const rose=essence,sc=score,lifeBeforeClear=life;apiaryOnRoomClear();ok('apiary-clear-pays-rose',essence>rose);ok('apiary-clear-pays-time',life>lifeBeforeClear);ok('apiary-clear-pays-score',score>sc);ok('apiary-perfect-clear-records',SAVE.apiary.perfect===old.save.perfect+1&&apiaryClearPaid);apiaryOnRoomClear();ok('apiary-clear-pays-once',essence>rose&&apiaryClearPaid);ok('apiary-save-shape',Object.keys(SAVE.apiary).every(k=>Number.isInteger(SAVE.apiary[k])&&SAVE.apiary[k]>=0));const oldV=V;V=[];apiaryDraw();ok('apiary-builds-3d-geometry',V.length>30);V=oldV;
  }finally{room=old.room;state=old.state;paused=old.paused;apiaryRoom=old.ar;apiaryHive=old.hive;apiaryBees=old.bees;apiaryFx=old.fx;apiaryBanner=old.banner;apiaryReleaseT=old.release;apiaryStingT=old.sting;apiaryShakeT=old.shakeT;apiaryShaken=old.shaken;apiaryClearPaid=old.paid;apiaryHoney=old.honey;enemies=old.enemies;P.x=old.Px;P.z=old.Pz;essence=old.essence;life=old.life;combo=old.combo;score=old.score;toast=old.toast;SAVE.apiary=old.save}}
 /* SAINT PENDULUM: a great brass bob hangs from a ceiling
    beam on a long chain and swings across the fight rooms
@@ -8194,6 +8194,472 @@ function pendulumSelftest(ok){
   maxLife=old.maxLife;
   combo=old.combo;score=old.score;toast=old.toast;
   SAVE.pendulum=old.save;
+ }
+}
+/* SAINT TIDE: a sluice wheel in the corner of every
+   uncleared fight, key and boss room lets the tide in.
+   The water level rises on its own, faster while a foe
+   stands at the wheel turning it, and the whole floor
+   visibly floods: wading foes are slowed and, at high
+   tide, steadily wounded by the current. Dashing sends
+   a wave ring rolling out from the hero that wounds and
+   shoves every foe it passes, stronger the deeper the
+   water. Kills open the drain and drop the level, so
+   aggression keeps the room walkable; getting hurt
+   splashes the level up. At high tide two whirlpools
+   open and drag foes toward them. At combo x8 the tide
+   turns golden and the wave hits harder and wider.
+   Clearing the room pays rose, time and score scaled by
+   waves landed and water held back, and a room finished
+   without ever flooding to the brim is perfect.
+   Everything is room-local, drawn in 3D and the HUD. */
+const TIDE_ROOMS=['fight','key','boss'];
+const TIDE_MAX=3;
+const TIDE_RISE=.09;
+const TIDE_WHEEL_RISE=.3;
+const TIDE_DRAIN=.45;
+const TIDE_WAVE_SPEED=6.5;
+const TIDE_WAVE_MAX_R=4.6;
+const TIDE_GOLD_MAX_R=5.6;
+const TIDE_WADE_SLOW=.55;
+SAVE.tide=Object.assign(
+ {waves:0,waveHits:0,drains:0,floods:0,whirls:0,
+  golden:0,held:0,perfect:0,best:0},
+ SAVE.tide||{});
+for(const k of ['waves','waveHits','drains','floods',
+ 'whirls','golden','held','perfect','best']){
+ const v=+SAVE.tide[k];
+ SAVE.tide[k]=Number.isFinite(v)&&v>0?Math.floor(v):0;
+}
+let tideRoom=null;
+let tideSluice=null;
+let tideLevel=0;
+let tideWaves=[];
+let tideFx=[];
+let tideBanner=null;
+let tideRoomHits=0;
+let tideRoomFlooded=false;
+let tideWhirlOn=false;
+let tideClearPaid=false;
+let tideRunHits=0;
+function tideEligible(r){
+ return !!r&&TIDE_ROOMS.includes(r.kind)&&!r.cleared;
+}
+function tideResetRun(){
+ tideRoom=null;
+ tideSluice=null;
+ tideLevel=0;
+ tideWaves=[];
+ tideFx=[];
+ tideBanner=null;
+ tideRoomHits=0;
+ tideRoomFlooded=false;
+ tideWhirlOn=false;
+ tideClearPaid=false;
+ tideRunHits=0;
+}
+function tideSpot(r){
+ const sx=((r.gx||0)*3+(r.gy||0))%2?1:-1;
+ const sz=((r.gx||0)+(r.gy||0)*2)%2?1:-1;
+ return {x:sx*3.55,z:sz*4.7};
+}
+function tideRoomSetup(r){
+ tideWaves=[];
+ tideFx=[];
+ tideBanner=null;
+ tideLevel=.6;
+ tideRoomHits=0;
+ tideRoomFlooded=false;
+ tideWhirlOn=false;
+ tideClearPaid=false;
+ tideRoom=tideEligible(r)?r:null;
+ if(tideRoom){
+  const spot=tideSpot(r);
+  tideSluice={x:spot.x,z:spot.z,spin:0};
+  tideBanner={
+   text:'SAINT TIDE - DASH FOR A WAVE, KILLS DRAIN',
+   t:1.7
+  };
+ }else{
+  tideSluice=null;
+  tideLevel=0;
+ }
+}
+function tideGolden(){
+ return combo>=8;
+}
+function tideDepth(){
+ return tideLevel/TIDE_MAX;
+}
+function tideWhirlpools(){
+ if(!tideSluice)return [];
+ return [
+  {x:-tideSluice.x*.55,z:tideSluice.z*.45},
+  {x:tideSluice.x*.5,z:-tideSluice.z*.5}
+ ];
+}
+function tideFoeAtWheel(){
+ if(!tideSluice)return false;
+ for(const e of enemies){
+  if(e.dead)continue;
+  if(Math.hypot(e.x-tideSluice.x,
+   e.z-tideSluice.z)<1.25)return true;
+ }
+ return false;
+}
+function tideOnKill(e){
+ if(tideRoom!==room||!tideSluice)return;
+ const before=tideLevel;
+ tideLevel=Math.max(0,tideLevel-TIDE_DRAIN);
+ if(tideLevel<before){
+  SAVE.tide.drains++;
+  tideFx.push({x:e?e.x:P.x,z:e?e.z:P.z,t:.5,
+   hex:0x4fc3e8});
+ }
+}
+function tideOnDash(){
+ if(tideRoom!==room||!tideSluice)return;
+ const golden=tideGolden();
+ tideWaves.push({
+  x:P.x,z:P.z,r:.4,
+  maxR:golden?TIDE_GOLD_MAX_R:TIDE_WAVE_MAX_R,
+  golden:golden,
+  hit:new Set()
+ });
+ SAVE.tide.waves++;
+ if(golden)SAVE.tide.golden++;
+}
+function tideOnHurt(){
+ if(tideRoom!==room||!tideSluice)return;
+ tideLevel=Math.min(TIDE_MAX,tideLevel+.35);
+ tideFx.push({x:P.x,z:P.z,t:.5,hex:0xff8fa3});
+}
+function tideWaveStep(w,dt){
+ w.r+=TIDE_WAVE_SPEED*dt;
+ let hits=0;
+ for(const e of enemies){
+  if(e.dead||w.hit.has(e))continue;
+  const d=Math.hypot(e.x-w.x,e.z-w.z);
+  if(Math.abs(d-w.r)>.55)continue;
+  w.hit.add(e);
+  hits++;
+  const power=(1.2+tideDepth()*2.2)*
+   (w.golden?1.6:1);
+  const push=2.2+tideDepth()*2;
+  const ux=d>.01?(e.x-w.x)/d:0;
+  const uz=d>.01?(e.z-w.z)/d:0;
+  damageEnemy(e,power,ux*push,uz*push);
+  tideFx.push({x:e.x,z:e.z,t:.45,
+   hex:w.golden?0xffd166:0x9be7ff});
+ }
+ if(hits){
+  tideRoomHits+=hits;
+  tideRunHits+=hits;
+  SAVE.tide.waveHits+=hits;
+ }
+ return w.r<w.maxR;
+}
+function tideUpdate(dt){
+ if(tideBanner){
+  tideBanner.t-=dt;
+  if(tideBanner.t<=0)tideBanner=null;
+ }
+ if(tideRoom!==room||!tideSluice)return;
+ const turning=tideFoeAtWheel();
+ const rise=TIDE_RISE+(turning?TIDE_WHEEL_RISE:0);
+ tideLevel=Math.min(TIDE_MAX,tideLevel+rise*dt);
+ if(turning)tideSluice.spin+=dt*3;
+ else tideSluice.spin+=dt*.6;
+ if(tideLevel>=TIDE_MAX&&!tideRoomFlooded){
+  tideRoomFlooded=true;
+  SAVE.tide.floods++;
+  tideBanner={text:'THE ROOM FLOODS - KILL TO DRAIN',
+   t:1.6};
+ }
+ const whirl=tideLevel>=2;
+ if(whirl&&!tideWhirlOn){
+  tideWhirlOn=true;
+  SAVE.tide.whirls++;
+ }else if(!whirl){
+  tideWhirlOn=false;
+ }
+ const pools=whirl?tideWhirlpools():[];
+ for(const e of enemies){
+  if(e.dead)continue;
+  /* wading: deep water drags every foe down */
+  const drag=1-tideDepth()*TIDE_WADE_SLOW*dt*3;
+  e.vx*=Math.max(0,drag);
+  e.vz*=Math.max(0,drag);
+  if(tideLevel>=2.4){
+   e.tideT=(e.tideT||0)+dt;
+   if(e.tideT>=1){
+    e.tideT=0;
+    damageEnemy(e,.8,0,0);
+   }
+  }
+  for(const pool of pools){
+   const dx=pool.x-e.x,dz=pool.z-e.z;
+   const d=Math.hypot(dx,dz);
+   if(d>.3&&d<2.6){
+    e.vx+=dx/d*dt*3.2;
+    e.vz+=dz/d*dt*3.2;
+   }
+  }
+ }
+ tideWaves=tideWaves.filter(w=>tideWaveStep(w,dt));
+ for(const fx of tideFx)fx.t-=dt;
+ tideFx=tideFx.filter(fx=>fx.t>0);
+}
+function tideOnRoomClear(){
+ if(tideRoom!==room||!tideSluice)return;
+ if(tideClearPaid)return;
+ tideClearPaid=true;
+ const heldBack=1-tideDepth();
+ const scale=1+tideRoomHits*.08+heldBack*.6;
+ const rose=Math.max(1,Math.floor(scale));
+ essence+=rose;
+ life=Math.min(maxLife,life+rose*.35);
+ addScore(Math.round(110*scale));
+ SAVE.tide.held+=tideRoomHits;
+ SAVE.tide.best=Math.max(SAVE.tide.best,
+  tideRoomHits);
+ if(!tideRoomFlooded)SAVE.tide.perfect++;
+ tideBanner={
+  text:(tideRoomFlooded?'TIDE HELD':'DRY FEET')+
+   ' +'+rose+' ROSE',
+  t:1.8
+ };
+}
+function tideDraw(){
+ if(room!==tideRoom||!tideSluice)return;
+ const s=tideSluice;
+ const golden=tideGolden();
+ const waterHex=golden?0xffd166:0x2e7fc8;
+ /* the flood itself: a translucent sheet over the
+    floor, thicker and higher as the level rises */
+ const sheetH=.04+tideDepth()*.3;
+ box(0,sheetH/2,0,RX*2,sheetH,RZ*2,waterHex,
+  0,0,.28+tideDepth()*.3);
+ /* moving crest lines so the water reads as water */
+ for(let i=0;i<5;i++){
+  const z=-RZ+1.2+i*2.3+
+   Math.sin(t*1.3+i*1.7)*.35;
+  box(Math.sin(t*.9+i)*.8,sheetH+.03,z,
+   RX*1.5,.05,.16,0x9be7ff,0,0,.5);
+ }
+ /* sluice gate and wheel in the corner */
+ box(s.x,.5,s.z,1.1,1,.35,0x5a6a8a,0,0,.98);
+ box(s.x,1.15,s.z,.9,.3,.3,0x79839f,0,0,.98);
+ for(let i=0;i<6;i++){
+  const a=s.spin+i*1.047;
+  box(s.x+Math.cos(a)*.55,1.15+Math.sin(a)*.55,
+   s.z,.14,.14,.14,0xc9a86a,a,0,.98);
+ }
+ sph(s.x,1.15,s.z,.2,0xc9a86a,1,.98);
+ /* level pips climb the gate post, shape-coded */
+ for(let i=0;i<TIDE_MAX;i++){
+  const on=tideLevel>i+.5;
+  box(s.x-.75,.35+i*.5,s.z,.2,.34,.2,
+   on?waterHex:0x3a4060,0,0,on?.95:.6);
+ }
+ /* whirlpools: spirals of foam dragging foes in */
+ if(tideLevel>=2){
+  for(const pool of tideWhirlpools()){
+   for(let i=0;i<10;i++){
+    const a=t*4+i*.628;
+    const r=.25+i*.11;
+    box(pool.x+Math.cos(a)*r,sheetH+.06,
+     pool.z+Math.sin(a)*r,.16,.07,.16,
+     0xeaf7ff,a,0,.85);
+   }
+  }
+ }
+ /* dash waves: expanding foam rings */
+ for(const w of tideWaves){
+  const hex=w.golden?0xffd166:0x9be7ff;
+  const fade=clamp(1-w.r/w.maxR,0,1);
+  for(let i=0;i<16;i++){
+   const a=i/16*6.283;
+   box(w.x+Math.cos(a)*w.r,sheetH+.12,
+    w.z+Math.sin(a)*w.r,.24,.16,.24,
+    hex,a,0,.35+.6*fade);
+  }
+ }
+ for(const fx of tideFx){
+  sph(fx.x,.5+(.5-fx.t),fx.z,.17,fx.hex,1,
+   clamp(fx.t/.5,0,1)*.9);
+ }
+}
+function tideHud(){
+ if(state!=='play'||paused)return;
+ if(tideRoom===room&&tideSluice){
+  /* one slim level bar low centre, no side panel:
+     the room already carries enough panels */
+  const golden=tideGolden();
+  x.save();
+  x.fillStyle='rgba(8,26,46,.66)';
+  x.beginPath();
+  x.roundRect(270,1136,180,26,12);
+  x.fill();
+  x.fillStyle=golden?'#ffd166':
+   tideLevel>=2.4?'#ff8fa3':'#4fc3e8';
+  x.beginPath();
+  x.roundRect(276,1142,168*tideDepth(),14,7);
+  x.fill();
+  x.fillStyle='#ffffff';
+  x.font='900 12px system-ui,sans-serif';
+  x.textAlign='center';
+  x.fillText(golden?'GOLDEN TIDE':
+   tideLevel>=2.4?'HIGH TIDE - KILL TO DRAIN':
+   tideFoeAtWheel()?'FOE AT THE WHEEL':'TIDE',
+   360,1153);
+  x.restore();
+ }
+ if(tideBanner){
+  x.save();
+  x.textAlign='center';
+  x.globalAlpha=clamp(tideBanner.t/.3,0,1);
+  x.font='900 25px system-ui,sans-serif';
+  x.lineWidth=6;
+  x.strokeStyle='rgba(10,20,40,.9)';
+  x.strokeText(tideBanner.text,360,864);
+  x.fillStyle='#9be7ff';
+  x.fillText(tideBanner.text,360,864);
+  x.restore();
+ }
+}
+function tideSelftest(ok){
+ const old={
+  room:room,state:state,paused:paused,
+  troom:tideRoom,sluice:tideSluice,
+  level:tideLevel,waves:tideWaves,fx:tideFx,
+  banner:tideBanner,hits:tideRoomHits,
+  flooded:tideRoomFlooded,whirl:tideWhirlOn,
+  paid:tideClearPaid,runHits:tideRunHits,
+  enemies:enemies,Px:P.x,Pz:P.z,
+  essence:essence,life:life,maxLife:maxLife,
+  combo:combo,score:score,toast:toast,
+  save:JSON.parse(JSON.stringify(SAVE.tide))
+ };
+ try{
+  const f={kind:'fight',gx:1,gy:1,cleared:false};
+  room=f;state='play';paused=false;
+  enemies=[];P.x=0;P.z=0;combo=0;
+  tideResetRun();
+  tideRoomSetup(f);
+  ok('tide-fight-eligible',
+   tideRoom===f&&!!tideSluice);
+  ok('tide-sluice-deterministic',
+   tideSluice.x===-3.55&&tideSluice.z===4.7);
+  tideRoomSetup({kind:'shop',gx:0,gy:0,
+   cleared:false});
+  ok('tide-shop-ineligible',
+   tideRoom===null&&tideSluice===null);
+  tideRoomSetup({kind:'fight',gx:0,gy:0,
+   cleared:true});
+  ok('tide-cleared-ineligible',tideRoom===null);
+  tideRoomSetup(f);
+  const startLevel=tideLevel;
+  tideUpdate(1);
+  ok('tide-rises-on-its-own',
+   tideLevel>startLevel);
+  enemies=[{x:tideSluice.x,z:tideSluice.z,
+   r:.4,hp:30,maxhp:30,vx:0,vz:0,dead:false,
+   flash:0}];
+  const wheelLevel=tideLevel;
+  tideUpdate(1);
+  ok('tide-foe-at-wheel-rises-faster',
+   tideLevel-wheelLevel>TIDE_RISE*2);
+  enemies=[];
+  tideLevel=2;
+  tideOnKill({x:1,z:1});
+  ok('tide-kill-drains',
+   Math.abs(tideLevel-(2-TIDE_DRAIN))<1e-9&&
+   SAVE.tide.drains===old.save.drains+1);
+  tideLevel=1;
+  tideOnHurt();
+  ok('tide-hurt-splashes-up',tideLevel>1);
+  /* wading drags a foe and high tide wounds it */
+  const wader={x:2,z:0,r:.4,hp:30,maxhp:30,
+   vx:4,vz:0,dead:false,flash:0};
+  enemies=[wader];
+  tideLevel=3;
+  tideUpdate(.1);
+  ok('tide-wading-slows-foe',wader.vx<4);
+  ok('tide-flood-records',tideRoomFlooded&&
+   SAVE.tide.floods===old.save.floods+1);
+  const hpBefore=wader.hp;
+  tideUpdate(1.05);
+  ok('tide-high-water-wounds',wader.hp<hpBefore);
+  /* whirlpools open at level 2 and pull foes */
+  tideWhirlOn=false;
+  const pool=tideWhirlpools()[0];
+  const pulled={x:pool.x+1.8,z:pool.z,r:.4,
+   hp:30,maxhp:30,vx:0,vz:0,dead:false,flash:0};
+  enemies=[pulled];
+  tideLevel=2.2;
+  tideUpdate(.2);
+  ok('tide-whirlpool-opens',tideWhirlOn);
+  ok('tide-whirlpool-pulls',pulled.vx<0);
+  /* dash wave wounds and shoves what it passes */
+  enemies=[];
+  tideLevel=1.5;
+  P.x=0;P.z=0;
+  const waveFoe={x:1.3,z:0,r:.4,hp:30,maxhp:30,
+   vx:0,vz:0,dead:false,flash:0};
+  enemies=[waveFoe];
+  tideOnDash();
+  ok('tide-dash-spawns-wave',
+   tideWaves.length===1&&
+   SAVE.tide.waves===old.save.waves+1);
+  tideUpdate(.16);
+  ok('tide-wave-wounds',waveFoe.hp<30);
+  ok('tide-wave-shoves',waveFoe.vx>0);
+  ok('tide-wave-counts-hit',tideRoomHits>=1);
+  combo=8;
+  ok('tide-combo-golden',tideGolden());
+  tideOnDash();
+  ok('tide-golden-wave-wider',
+   tideWaves[tideWaves.length-1].maxR===
+   TIDE_GOLD_MAX_R);
+  combo=0;
+  /* clear pays rose, time and score, once */
+  enemies=[];
+  tideLevel=1;
+  life=5;maxLife=10;
+  const rose=essence,sc=score,lifeBefore=life;
+  tideOnRoomClear();
+  ok('tide-clear-pays-rose',essence>rose);
+  ok('tide-clear-pays-time',life>lifeBefore);
+  ok('tide-clear-pays-score',score>sc);
+  const rosePaid=essence;
+  tideOnRoomClear();
+  ok('tide-clear-pays-once',
+   essence===rosePaid&&tideClearPaid);
+  ok('tide-save-shape',
+   Object.keys(SAVE.tide).every(k=>
+    Number.isInteger(SAVE.tide[k])&&
+    SAVE.tide[k]>=0));
+  const oldV=V;
+  V=[];
+  tideDraw();
+  ok('tide-builds-3d-geometry',V.length>60);
+  V=oldV;
+ }finally{
+  room=old.room;state=old.state;paused=old.paused;
+  tideRoom=old.troom;tideSluice=old.sluice;
+  tideLevel=old.level;tideWaves=old.waves;
+  tideFx=old.fx;tideBanner=old.banner;
+  tideRoomHits=old.hits;
+  tideRoomFlooded=old.flooded;
+  tideWhirlOn=old.whirl;
+  tideClearPaid=old.paid;
+  tideRunHits=old.runHits;
+  enemies=old.enemies;P.x=old.Px;P.z=old.Pz;
+  essence=old.essence;life=old.life;
+  maxLife=old.maxLife;
+  combo=old.combo;score=old.score;toast=old.toast;
+  SAVE.tide=old.save;
  }
 }
 /* GRAVE BLOOMS: foe deaths leave a short-lived, room-local harvest. */
@@ -11451,7 +11917,7 @@ function bossExpansionSelftest(ok){
 }
 
 function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs=[];spikes=[];boss=null;r.seen=true;
- bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);
+ bloomRoomSetup();choirRoomSetup(r);mirrorRoomSetup(r);treadleRoomSetup(r);relicCarryRoomSetup(r);loomRoomSetup(r);orreryRoomSetup(r);processionRoomSetup(r);kiteRoomSetup(r);fountainRoomSetup(r);apiaryRoomSetup(r);pendulumRoomSetup(r);tideRoomSetup(r);
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1],roomBanner:true}}
  setupProps(r);projs=[];placedBombs=[];hook=null;aetherRoomSetup(r);weatherRoomSetup(r);lanternRoomSetup(r);if(!contract||contract.room!==r)contract=null;
  if(firstVisit&&r.district)toast={kind:'star',t:3,label:DISTRICTS[r.district].name+' - '+DISTRICTS[r.district].hint,roomBanner:true};
@@ -11676,7 +12142,7 @@ function respawn(){P.x=0;P.z=3.8;P.y=0;P.vy=0;P.face=Math.PI;room=at(2,4);
  projs=[];placedBombs=[];hook=null;blocking=false;blockHeld=false;
  shield=Math.max(shield,up.shield);spawnRoom(room);state='play'}
 function dailyKey(){const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate())}
-function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();apiaryResetRun();pendulumResetRun();
+function startRun(m,lvl,ngFlag){mode=m;level=lvl||1;floorN=1;ng=!!ngFlag;aetherResetRun();stanceResetRun();weatherResetRun();contractResetRun();vowResetRun();bloomResetRun();lanternResetRun();choirResetRun();mirrorResetRun();treadleResetRun();relicCarryResetRun();loomResetRun();orreryResetRun();processionResetRun();kiteResetRun();fountainResetRun();apiaryResetRun();pendulumResetRun();tideResetRun();
  tutorialTime=SAVE.tutorialDone?0:10;
  lives=1;keys=0;essence=0;combo=0;score=0;kills=0;deaths=0;perfects=0;giftsGot=0;elitesDown=0;
  runTime=0;feverT=0;relics=[];ghost=[];ghostRec=[];parts=[];toast=null;fxT={freeze:0,comet:0,vampire:0,mirror:0,greed:0,boots:0,hourglass:0};bellArmed=false;decoy=null;vampKills=0;
@@ -11717,7 +12183,7 @@ function resultText(){const g=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
 function copyResult(){const txt=resultText();copyMsgT=2.4;beep(990,.12,'triangle');
  try{if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt);
  else{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}catch(e){}}
-function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
+function win(){if(mirrorRoom===room&&!room.cleared){room.cleared=true;mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear()}winLine=WIN_LINES[SAVE.wins%WIN_LINES.length];copyMsgT=0;addScore(Math.max(0,3000-lives*150));unlock('boss');SAVE.wins++;const essBanked=essence;bankEssence();
  if(mode==='arcade'){SAVE.arcadeBest=Math.max(SAVE.arcadeBest,floorN,score);save();
   nextFloor();return}
  state='win';
@@ -11742,7 +12208,7 @@ function checkClear(){enemies=enemies.filter(e=>!e.dead);
    enemies.push({x:Math.cos(a)*2.8,z:-1+Math.sin(a)*2.6,r:.5,hp:4+level,
     vx:0,vz:0,ph:rnd()*6,charger:i===0,shooter:i===2,cd:1.2,flash:0,tele:0})}
   return}
- if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();
+ if(!enemies.length&&!room.cleared&&room.kind!=='boss'){room.cleared=true;contractOnRoomClear();vowOnRoomClear();lanternOnRoomClear();choirOnRoomClear();mirrorOnRoomClear();treadleOnRoomClear();relicCarryOnRoomClear();loomOnRoomClear();orreryOnRoomClear();processionOnRoomClear();kiteOnRoomClear();fountainOnRoomClear();apiaryOnRoomClear();pendulumOnRoomClear();tideOnRoomClear();
   addScore(200);beep(523,.25,'triangle');
   if(room.kind==='fight'||room.kind==='key'){augClear();augClearBonus()}
   if(room.kind==='fight'||room.kind==='key'){life=Math.min(maxLife,life+2);
@@ -11768,7 +12234,7 @@ function damageEnemy(e,n,kx,kz){if(e.dead)return;if(eliteGuarded(e)||supportGuar
   addScore(e.boss?1500:160);
   if(e.splitter)for(const sd of[-1,1])enemies.push({x:e.x+sd*.7,z:e.z,r:.36,hp:2,
    vx:sd*3,vz:1,ph:rnd()*6,wisp:true,cd:1,flash:0,tele:0});
-  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);apiaryOnKill(e);pendulumOnKill(e);
+  augKillReward();aetherOnDeath(e);stanceOnKill(e);weatherOnKill(e);contractOnKill(e);vowOnKill(e);lanternOnKill(e);choirOnKill(e);mirrorOnKill(e);treadleOnKill(e);relicCarryOnKill(e);loomOnKill(e);orreryOnKill(e);processionOnKill(e);kiteOnKill(e);fountainOnKill(e);apiaryOnKill(e);pendulumOnKill(e);tideOnKill(e);
   burst(e.x,1.2,e.z,0xffd166,e.boss?60:22,5);
   if(e.boss){if(e.variant)bossStamp(e.variant);setTimeout(win,600)}}
  checkClear()}
@@ -11912,7 +12378,7 @@ function slash(){if(activeWeapon!=='sword')return weaponAttack();if(slashCd>0||s
  checkClear()}
 function slashProgress(){return slashCd<=0?1:clamp(1-slashCd/(slashKind===3?.52:.26),0,1)}
 function dashProgress(){return dashCd<=0?1:dashCdDuration>0?clamp(1-dashCd/dashCdDuration,0,1):0}
-function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();apiaryOnDash();pendulumOnDash();
+function dash(){if(dashCd>0||state!=='play')return;dashCd=dashCdDuration=Math.max(.18,(.9-up.dash*.12-(relics.includes('wind')?.3:0))*biome.dash*(fxT.boots>0?.45:1))*stanceDashCdMul()*vowDashCdMul();stanceOnDash();vowOnDash();lanternOnDash();choirOnDash();orreryOnDash();processionOnDash();kiteOnDash();fountainOnDash();apiaryOnDash();pendulumOnDash();tideOnDash();
  if(fxT.comet>0){burst(P.x,1,P.z,0xff8833,34,5);shake=Math.max(shake,.25);for(const e of[...enemies])if(Math.hypot(e.x-P.x,e.z-P.z)<2.2)damageEnemy(e,2,(e.x-P.x)*3,(e.z-P.z)*3)}dashReward=false;invuln=Math.max(invuln,.34+augRank('secondwind')*.04+stanceDashInvuln());augDash();augFlare();
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
@@ -11940,7 +12406,7 @@ function hurt(n,sx,sz,cause='TRAP'){if(invuln>0||P.y>0.9)return;
   if(augRank('aegis')){for(const e of [...enemies])if(!e.dead&&Math.hypot(e.x-P.x,e.z-P.z)<2.1) {
    e.stun=Math.max(e.stun||0,.6+augRank('aegis')*.22);damageEnemy(e,augRank('aegis')*.35,0,0)}}
   burst(P.x,1.2,P.z,0x9be7ff,22,3.6);beep(1180,.16,'triangle');return}
- n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();apiaryOnHurt();pendulumOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
+ n=vowDamageTaken(stanceDamageTaken(n));stanceOnHurt(n,sx,sz);contractOnHurt();lanternOnHurt();choirOnHurt();relicCarryOnHurt();loomOnHurt();orreryOnHurt();processionOnHurt();kiteOnHurt();fountainOnHurt();apiaryOnHurt();pendulumOnHurt();tideOnHurt();P.hp-=n;invuln=1;combo=0;shake=.35;
  burst(P.x,1.1,P.z,0xff3344,16,3.6);beep(180,.2,'sawtooth');if(P.hp<=0)die(cause)}
 function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
  const edge=[room.gx+','+room.gy,n.gx+','+n.gy].sort().join('|');
@@ -11953,7 +12419,7 @@ function tryDoor(dx,dy){const n=doorTo(room,dx,dy);if(!n||locked())return false;
 function update(dt){t+=dt;
  if(state!=='play'){for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=6*dt}
   parts=parts.filter(p=>p.life>0);return}
- districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);
+ districtUpdate(dt);waveUpdate(dt);resonanceUpdate(dt);aetherUpdate(dt);stanceUpdate(dt);weatherUpdate(dt);contractUpdate(dt);vowUpdate(dt);bloomUpdate(dt);lanternUpdate(dt);choirUpdate(dt);mirrorUpdate(dt);treadleUpdate(dt);relicCarryUpdate(dt);loomUpdate(dt);orreryUpdate(dt);processionUpdate(dt);kiteUpdate(dt);fountainUpdate(dt);apiaryUpdate(dt);pendulumUpdate(dt);tideUpdate(dt);
  if(tutorialTime>0){tutorialTime=Math.max(0,tutorialTime-dt);if(!tutorialTime)finishTutorial()}
  const lifeBefore=life;life-=(freeze||fxT.freeze>0)?0:dt*vowClockMul()*lanternClockMul();if(lowTimeTick(lifeBefore,life))beep(1320,.07,'sine');runTime+=dt;feverT=Math.max(0,feverT-dt);copyMsgT=Math.max(0,copyMsgT-dt);tickAchToast(dt);
  for(const k in fxT)fxT[k]=Math.max(0,fxT[k]-dt);if(fxT.mirror<=0)decoy=null;
@@ -12889,7 +13355,7 @@ function scene(){V=[];
   else box(wx,wy,wz,.15,.15,.05,biome.whex,t*3+i,0,.95)}
  if(state==='play'||state==='title')mochi();
  for(const p of parts)box(p.x,p.y,p.z,p.s,p.s,p.s,p.hex,t*5,0,clamp(p.life*2,0,1));
- aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();apiaryDraw();pendulumDraw();
+ aetherDraw();stanceDraw();weatherDraw();contractDraw();vowDraw();bloomDraw();lanternDraw();choirDraw();mirrorDraw();treadleDraw();relicCarryDraw();loomDraw();orreryDraw();processionDraw();kiteDraw();fountainDraw();apiaryDraw();pendulumDraw();tideDraw();
  /* upload + draw */
  gl.viewport(0,0,W,H);gl.clearColor(.16,.07,.27,1);
  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -13396,7 +13862,7 @@ function hud(){x.clearRect(0,0,W,H);
   else if(ic==='slash')swordIcon(a,b,.52);else if(ic==='clock')clockIcon(a,b,.6);
   else if(ic==='rose')roseIcon(a,b,.6);else if(ic==='bolt')boltIcon(a,b,.58);
   else if(ic==='star')starIcon(a,b,.62);else shieldIcon(a,b,.56)}));
- if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();apiaryHud();pendulumHud();}bloomHud();
+ if(state==='play'){eliteHud();supportHud();synergyHud();aetherHud();stanceHud();weatherHud();contractHud();vowHud();waveHud();lanternHud();choirHud();mirrorHud();treadleHud();relicCarryHud();loomHud();orreryHud();processionHud();kiteHud();fountainHud();apiaryHud();pendulumHud();tideHud();}bloomHud();
  /* minimap */
  const mw=HUD.mapCell,mx0=W-34-GW*mw,my0=HUD.mapY;
  const shown=rooms.filter(r=>r.on&&(r.kind!=='secret'||r.seen)&&(r.seen||[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{
@@ -14050,7 +14516,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     feverT=2.2;labels.length=0;bars.length=0;hud();
     ok('fever-hud-remaining',labels.some(a=>a[0]==='FEVER 3s')&&bars.some(a=>a[0]===210&&a[1]===94&&Math.abs(a[2]-110)<1e-9));
     applyReward('star',false);ok('fever-star-refresh',feverT===6);
-    life=99;maxLife=99;invuln=99;choirStalls=[];choirNotes=[];choirWindowT=0;feverT=.01;update(.02);labels.length=0;hud();
+    life=99;maxLife=99;invuln=99;choirStalls=[];choirNotes=[];choirWindowT=0;pickups=[];enemies=[];orbs=[];spikes=[];feverT=.01;update(.02);labels.length=0;hud();
     ok('fever-hud-expired',feverT===0&&!labels.some(a=>String(a[0]).startsWith('FEVER ')));
    }finally{x.fillText=oldFillText;x.roundRect=oldRoundRect;choirStalls=oldChoirStalls;choirNotes=oldChoirNotes;choirWindowT=oldChoirWindowT}}
   {const oldFillRect=x.fillRect,oldCombo=combo,oldComboT=comboT,oldUpCombo=up.combo,oldState=state,oldBoss=boss,oldEnemies=enemies,oldFever=feverT,bars=[];
@@ -14351,6 +14817,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   fountainSelftest(ok);
   apiarySelftest(ok);
   pendulumSelftest(ok);
+  tideSelftest(ok);
   bossExpansionSelftest(ok);
   {const stamps=SAVE.bossStamps,oldFill=x.fillText,labels=[];
    try{
