@@ -1249,11 +1249,16 @@ const BESTIARY=[
  {id:'moth',name:'CANDLE MOTH',color:0x98d8e5,hp:3,r:.42,wind:.7,range:6,desc:'Circles the saint, then fires a three-shot fan.'},
  {id:'mason',name:'ASH MASON',color:0xc28a66,hp:7,r:.66,wind:1,range:3.4,desc:'Raises a hammer before a close-range ground strike.'},
  {id:'oracle',name:'GLASS ORACLE',color:0xb3a2f0,hp:4,r:.48,wind:.85,range:6.5,desc:'Keeps its distance and aims a quick crystal bolt.'},
- {id:'hound',name:'BRIAR HOUND',color:0x9ac478,hp:4,r:.47,wind:.55,range:3.8,desc:'Stalks sideways, then leaps toward its marked prey.'}
+ {id:'hound',name:'BRIAR HOUND',color:0x9ac478,hp:4,r:.47,wind:.55,range:3.8,desc:'Stalks sideways, then leaps toward its marked prey.'},
+ {id:'sapper',name:'EMBER SAPPER',color:0xff8c42,hp:4,r:.5,wind:.8,range:5.8,
+  desc:'Lobs embers and plants a thorn trap where you stood when it raised its sack. Keep moving; traps wither in 6s.'},
+ {id:'veil',name:'VEIL DUELIST',color:0x7be4c8,hp:4,r:.46,wind:.6,range:4.4,
+  desc:'Bows, then charges in a curving arc instead of a straight line. Dodge into the curve, not away from it.'}
 ];
 /* Floor bands introduce pairs gradually; later floors mix the whole cast. */
-const FOE_TABLES=[['lancer','bell'],['lancer','bell','moth','mason'],
- ['moth','mason','oracle','hound'],['lancer','bell','moth','mason','oracle','hound']];
+const FOE_TABLES=[['lancer','bell'],['lancer','bell','moth','mason','veil'],
+ ['moth','mason','oracle','hound','sapper','veil'],
+ ['lancer','bell','moth','mason','oracle','hound','sapper','veil']];
 function foeTable(lv){return FOE_TABLES[lv<3?0:lv<6?1:lv<9?2:3]}
 /* PACK FORMATIONS + SUPPORT CAST
    Support foes make ordinary rooms read like small tactical encounters. Packs
@@ -1527,6 +1532,11 @@ function foeAct(e,dt,dx,dz,d){
  e.cd-=dt;
  if(e.action>0){
   e.action-=dt;
+  if(e.kind==='veil'){ /* curved charge: velocity rotates toward e.side */
+   const ca=e.side*2.6*dt,cs=Math.cos(ca),sn=Math.sin(ca);
+   const nvx=e.vx*cs-e.vz*sn;e.vz=e.vx*sn+e.vz*cs;e.vx=nvx;
+   burst(e.x,.7,e.z,0x7be4c8,2,1.2);
+  }
   if(e.action<=0){e.vx*=.25;e.vz*=.25}
   return;
  }
@@ -1534,9 +1544,19 @@ function foeAct(e,dt,dx,dz,d){
   e.wind-=dt;e.vx*=.8;e.vz*=.8;
   if(e.wind<=0){
    const a=Math.atan2(e.aimX,e.aimZ);
-   if(e.kind==='lancer'||e.kind==='hound'){
-    const speed=e.kind==='lancer'?8.2:6.6;
-    e.vx=e.aimX*speed;e.vz=e.aimZ*speed;e.action=e.kind==='lancer'?.42:.3;
+   if(e.kind==='lancer'||e.kind==='hound'||e.kind==='veil'){
+    const speed=e.kind==='lancer'?8.2:e.kind==='veil'?7.4:6.6;
+    e.vx=e.aimX*speed;e.vz=e.aimZ*speed;
+    e.action=e.kind==='lancer'?.42:e.kind==='veil'?.55:.3;
+   }else if(e.kind==='sapper'){
+    for(const off of[-.22,.22])foeShot(e,a+off,3.1);
+    /* thorn trap at the locked aim point, capped and temporary */
+    const tx=Math.max(-RX+.6,Math.min(RX-.6,e.x+e.aimX*Math.min(d,4.6)));
+    const tz=Math.max(-RZ+.6,Math.min(RZ-.6,e.z+e.aimZ*Math.min(d,4.6)));
+    if(spikes.filter(sp=>sp.sapper).length<3){
+     spikes.push({x:tx,z:tz,ph:rnd()*6,sapper:true,life:6});
+     burst(tx,.4,tz,0xff8c42,16,2.6);
+    }
    }else if(e.kind==='bell'){
     for(let i=0;i<8;i++)foeShot(e,a+i*Math.PI/4,2.6);
    }else if(e.kind==='moth'){
@@ -1546,7 +1566,7 @@ function foeAct(e,dt,dx,dz,d){
     burst(e.x,.2,e.z,0xe6ba61,18,3);
     if(Math.hypot(P.x-e.x,P.z-e.z)<1.8)hurt(1,e.x,e.z,'FOE');
    }
-   beep(260,.1,'triangle');e.cd=e.kind==='oracle'?2.1:2.7;
+   beep(260,.1,'triangle');e.cd=e.kind==='oracle'?2.1:e.kind==='sapper'?3.1:2.7;
   }
   return;
  }
@@ -1556,6 +1576,8 @@ function foeAct(e,dt,dx,dz,d){
  if(e.kind==='mason'){speed=1.15}
  if(e.kind==='oracle'){forward=d>4.8?1:-1;strafe=e.side*.45;speed=1.35}
  if(e.kind==='hound'){forward=d>2.4?1:.1;strafe=e.side*.8;speed=1.8}
+ if(e.kind==='sapper'){forward=d>3.6?1:-.7;strafe=e.side*.5;speed=1.25}
+ if(e.kind==='veil'){forward=d>2.6?1:.15;strafe=e.side*.9;speed=1.7}
  e.vx=lerp(e.vx,(ux*forward-uz*strafe)*speed,Math.min(1,dt*3));
  e.vz=lerp(e.vz,(uz*forward+ux*strafe)*speed,Math.min(1,dt*3));
  const reach=e.kind==='mason'?1.65:def.range;
@@ -1595,6 +1617,22 @@ function drawNewFoe(e){
   const q=p(0,1.25,0);cone(q[0],q[1],q[2],.42,.85,0xe1d9ff,f,0,1,6);
   ball(0,1.05,.35,.11,0xffe5a0);
   torus(e.x,1.6+(e.y||0),e.z,.4,.04,0xe1d9ff,f,.3);
+ }else if(e.kind==='sapper'){
+  lathe(e.x,e.y||0,e.z,[[.52,.1],[.42,.7],[.26,1.25]],c,f,1,12);
+  ball(0,1.38,0,.25,0xffd9c8);
+  const sack=p(-.42,.95,-.28);sph(sack[0],sack[1],sack[2],.34,0x8a4a2a);
+  ball(-.42,1.32,-.28,.13,0xffd166); /* ember fuse on the sack */
+  line([.34,.5,.1],[.5,1.35,.45],.05,0x6b4a3a);
+  ball(.52,1.42,.48,.15,e.wind>0?0xffffff:0xff8c42); /* raised ember = windup tell */
+  for(const sd of[-1,1])line([sd*.2,.45,0],[sd*.28,.08,.12],.09,0x5a3a2a);
+ }else if(e.kind==='veil'){
+  lathe(e.x,e.y||0,e.z,[[.44,.1],[.3,.8],[.18,1.4]],c,f,1,12);
+  ball(0,1.55,0,.24,0xeafff8);
+  const veilTop=p(0,1.72,-.1);cone(veilTop[0],veilTop[1],veilTop[2],.3,.55,c,f,Math.PI,1,8);
+  line([.36,.8,.1],[.62,1.25,.75],.045,0xeafff8); /* slim rapier */
+  const tip=p(.64,1.28,.82);cone(tip[0],tip[1],tip[2],.07,.3,0xffffff,f,.4);
+  line([-.36,.85,0],[-.62,.55,-.3],.06,c); /* trailing sash arm */
+  torus(e.x,.5+(e.y||0),e.z,.4,.05,0xffd166,0,0,1,14,6);
  }else{
   const q=p(0,.65,0);ell(q[0],q[1],q[2],.4,.34,.65,c,f,0,1,10,7);
   ball(0,.85,.55,.27,c);
@@ -1881,6 +1919,11 @@ function spawnRoom(r){const firstVisit=!r.seen;waveDirector=null;enemies=[];orbs
   if(firstSupport&&firstVisit){const sd=SUPPORT_DEFS[firstSupport.support];
    toast={kind:'bolt',t:3.2,label:formation.name+' PACK - '+sd.counter};}
   if(synergy&&firstVisit)toast={kind:'bolt',t:3.4,label:'LINK · '+synergy.priority+' · '+synergy.hint};
+ }
+ if(firstVisit&&r.kind==='fight'){
+  const sap=enemies.find(e=>e.kind==='sapper'),vei=enemies.find(e=>e.kind==='veil');
+  if(sap)toast={kind:'bolt',t:3.4,label:'EMBER SAPPER - IT TRAPS WHERE YOU STAND, KEEP MOVING'};
+  else if(vei)toast={kind:'bolt',t:3.4,label:'VEIL DUELIST - ITS CHARGE CURVES, DODGE INTO IT'};
  }
  if(r.kind==='fight'&&r.layout!==7)waveStart(r,enemies.length);
  if(r.elite&&enemies.some(e=>e.elite)&&state==='play')
@@ -2287,8 +2330,9 @@ function update(dt){t+=dt;
    orbs.some(o=>Math.hypot(o.x-P.x,o.z-P.z)<1.1);
   if(danger){dashReward=true;slowT=.5;essence+=pulseMul()+augPerfectDodge();life=Math.min(maxLife,life+1);perfects++;if(perfects>=5)unlock('perfect5');combo+=2;comboT=comboDuration();addScore(90);
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
- for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
-  spikeCd=1;hurt(1)}
+ for(let si=spikes.length-1;si>=0;si--){const sp=spikes[si];
+  if(sp.sapper&&(sp.life-=dt)<=0){burst(sp.x,.3,sp.z,0xff8c42,8,1.6);spikes.splice(si,1);continue}
+  if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){spikeCd=1;hurt(1)}}
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -2972,7 +3016,7 @@ function scene(){V=[];
    cyl(sx*3.3,.25,2.8,.3,.5,0x8a6a4a);sph(sx*3.3,.75,2.8,.36,0xff8fab,.8)}}
  for(const sp of spikes){box(sp.x,.06,sp.z,1.05,.12,1.05,0x241428);
   for(const ox of[-.3,0,.3])for(const oz of[-.3,0,.3])
-   cone(sp.x+ox,.34+Math.sin(t*3+sp.ph)*.04,sp.z+oz,.13,.62,0xd9d2ff,0,0,1,5)}
+   cone(sp.x+ox,.34+Math.sin(t*3+sp.ph)*.04,sp.z+oz,.13,.62,sp.sapper?0xff8c42:0xd9d2ff,0,0,1,5)}
  if(boss&&boss.variant&&boss.warning)drawBossWarning(boss.warning,boss.color);
  if(boss&&boss.slamT>0){for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
@@ -3513,11 +3557,12 @@ function hud(){x.clearRect(0,0,W,H);
   }
   if(state==='bestiary'){
    x.fillStyle='#ffd166';x.font='900 60px system-ui,sans-serif';x.fillText('BESTIARY',360,135);
-   BESTIARY.forEach((foe,i)=>{const y=230+i*140;
-    panel(360,y,640,120,22,'rgba(30,14,52,.92)','rgba(255,209,102,.65)');
-    x.textAlign='left';x.fillStyle='#ffd166';x.font='900 28px system-ui,sans-serif';
-    x.fillText(foe.name,80,y-18);x.fillStyle='#fff';x.font='700 20px system-ui,sans-serif';
-    wrapLines(foe.desc,560,text=>x.measureText(text).width).forEach((line,j)=>x.fillText(line,80,y+15+j*24));
+   BESTIARY.forEach((foe,i)=>{const y=205+i*98;
+    panel(360,y,640,88,18,'rgba(30,14,52,.92)','rgba(255,209,102,.65)');
+    x.textAlign='left';x.fillStyle='#ffd166';x.font='900 24px system-ui,sans-serif';
+    x.fillText(foe.name,80,y-14);x.fillStyle='#fff';x.font='700 17px system-ui,sans-serif';
+    wrapLines(foe.desc,560,text=>x.measureText(text).width).slice(0,2)
+     .forEach((line,j)=>x.fillText(line,80,y+12+j*20));
    });
    x.textAlign='center';x.fillStyle='#ffd166';x.font='900 32px system-ui,sans-serif';x.fillText('BOSS ARCHIVE ›',360,1040);
    x.fillStyle='#fff';x.font='900 44px system-ui,sans-serif';
@@ -4788,19 +4833,22 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    }finally{level=oldLevel;toast=oldToast;enemies=oldEnemies;V=oldV;P.x=oldP.x;P.z=oldP.z}}
   {const beforeEnemies=enemies;try{synergySelftest(ok)}finally{enemies=beforeEnemies}}
   {const oldOrbs=orbs,oldV=V,oldState=state,oldMenu=window.__menu;
-   try{ok('foe-six-unique',BESTIARY.length===6&&new Set(BESTIARY.map(f=>f.id)).size===6);
+   try{ok('foe-eight-unique',BESTIARY.length===8&&new Set(BESTIARY.map(f=>f.id)).size===8);
     ok('foe-tables',FOE_TABLES.length===4&&BESTIARY.every(f=>FOE_TABLES.some(a=>a.includes(f.id)))&&foeTable(1).length<foeTable(12).length);
     for(const def of BESTIARY){
      const e=makeFoe(def.id,0,0,1);e.cd=0;orbs=[];
      foeAct(e,.01,0,1,1);ok('foe-'+def.id+'-windup',e.wind>0&&orbs.length===0);
      foeAct(e,def.wind+.01,1,0,1);
-     const counts={lancer:0,bell:8,moth:3,mason:0,oracle:1,hound:0};
+     const counts={lancer:0,bell:8,moth:3,mason:0,oracle:1,hound:0,sapper:2,veil:0};
      ok('foe-'+def.id+'-attack',e.wind<=0&&orbs.length===counts[def.id]&&
       (def.id==='mason'||orbs.length>0||e.action>0));
      ok('foe-'+def.id+'-locked-aim',e.aimX===0&&e.aimZ===1&&
-      (def.id!=='lancer'&&def.id!=='hound'||e.vz>0&&e.vx===0));
+      (def.id!=='lancer'&&def.id!=='hound'&&def.id!=='veil'||e.vz>0&&e.vx===0));
      V=[];drawNewFoe(e);ok('foe-'+def.id+'-mesh',V.length>100);
     }
+    {const sp0=spikes.length;ok('sapper-trap-planted',spikes.length===sp0+1&&spikes[spikes.length-1].sapper===true&&spikes[spikes.length-1].life>0);spikes.pop()}
+    {const v=makeFoe('veil',0,0,1);v.action=.5;v.vx=0;v.vz=7.4;v.side=1;foeAct(v,.1,0,1,1);
+     ok('veil-charge-curves',v.vx!==0&&Math.hypot(v.vx,v.vz)>7)}
     state='title';hud();const b=window.__menu.find(a=>a.id==='bestiary');
     press({x:b.cx,y:b.cy});ok('bestiary-open',state==='bestiary');hud();
     press({x:360,y:1180});ok('bestiary-back',state==='title');
@@ -7490,6 +7538,8 @@ const DEBIL_FOE_NOTES={
  mason:'Bait the hammer, step out of the ring, hit twice during the long recovery.',
  oracle:'Break line of sight with obstacles; its bolt is fast but single. Rush between shots.',
  hound:'It marks then leaps. Dodge sideways at the leap, not during the stalk.',
+ sapper:'The trap lands where you stood at the raise. Move during the windup; traps wither in 6s.',
+ veil:'The charge bends toward its sash side. Dodge into the curve early, punish the bow after.',
 };
 function debilFoesLoad(){
  try{
