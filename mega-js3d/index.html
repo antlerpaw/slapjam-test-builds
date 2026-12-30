@@ -11611,10 +11611,10 @@ function myceliumSelftest(ok){
   ok('mycelium-dash-seeds',!!myceliumNodeFor(spare));
   /* clear pays once for the work done */
   myceliumClearPaid=false;myceliumRoomPulses=Math.max(myceliumRoomPulses,6);
-  const essClear=essence;
+  const essClear=essence,clearsBefore=SAVE.mycelium.clears;
   myceliumOnRoomClear();
   ok('mycelium-clear-pays',
-   essence>essClear&&SAVE.mycelium.clears===1);
+   essence>essClear&&SAVE.mycelium.clears===clearsBefore+1);
   const essAgain=essence;
   myceliumOnRoomClear();
   ok('mycelium-clear-once',essence===essAgain);
@@ -12448,10 +12448,10 @@ function lodestoneSelftest(ok){
    Math.hypot(held.vx,held.vz)>0);
   /* clear pays once for the work done */
   lodestoneClearPaid=false;lodestoneRoomArcs=Math.max(lodestoneRoomArcs,2);
-  const essClear=essence;
+  const essClear=essence,clearsBefore=SAVE.lodestone.clears;
   lodestoneOnRoomClear();
   ok('lodestone-clear-pays',
-   essence>essClear&&SAVE.lodestone.clears===1);
+   essence>essClear&&SAVE.lodestone.clears===clearsBefore+1);
   const essAgain=essence;
   lodestoneOnRoomClear();
   ok('lodestone-clear-once',essence===essAgain);
