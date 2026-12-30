@@ -1127,6 +1127,137 @@ function drawScarabs(){for(const s of scarabs){const active=s.run>0,ang=active?t
  box(s.x,.94,s.z+.12,.13,.44,.13,0xb77d2f,ang,0,.98);cyl(s.x,.94,s.z+.12,.29,.08,0xe5b958,0,ang,.98)
  }}
 
+/* SUN PRISM (debil): a crystal on a brass pedestal in crystal/fairy
+   fight rooms catches the light. Slash it to turn the beam a quarter
+   step toward the side you stand on and make it hot for a few
+   seconds: guardians standing in the hot beam burn and get pushed
+   along it. Dash through the hot beam to ride the light — a burst
+   of speed along the beam and a breath of life back. The beam, its
+   floor line and the crystal's glow are the whole interface. */
+let prisms=[];
+const PRISM_LEN=4.6,PRISM_HALF_W=.5,PRISM_HOT_T=2.6;
+function prismDir(p){return{x:Math.sin(p.ang),z:Math.cos(p.ang)}}
+function prismProj(p,x,z){
+ const d=prismDir(p),dx=x-p.x,dz=z-p.z;
+ return{along:dx*d.x+dz*d.z,perp:Math.abs(dx*d.z-dz*d.x),d};
+}
+function prismInBeam(p,x,z,pad){
+ const q=prismProj(p,x,z);
+ return q.along>.55&&q.along<PRISM_LEN&&
+  q.perp<PRISM_HALF_W+(pad||0);
+}
+function prismSlash(){
+ let hit=false;
+ for(const p of prisms){
+  if(Math.hypot(P.x-p.x,P.z-p.z)>1.75)continue;
+  /* stand on a side to swing the beam that way, an eighth turn */
+  const side=(P.x-p.x)*Math.cos(p.ang)-(P.z-p.z)*Math.sin(p.ang);
+  p.ang+=(side>=0?1:-1)*Math.PI/4;
+  p.hot=PRISM_HOT_T;p.spinT=.45;
+  burst(p.x,1.35,p.z,0xffe14d,16,3);
+  burst(p.x,1.35,p.z,0xff8fab,8,2.2);
+  beep(1568,.14,'sine');beep(2093,.1,'triangle');
+  if(combo>=10)addScore(35);
+  hit=true;
+ }
+ return hit;
+}
+function prismDashPass(){
+ let hit=false;
+ for(const p of prisms){
+  if(p.hot<=0||p.dashCd>0)continue;
+  if(!prismInBeam(p,P.x,P.z,.25)||P.y>1.4)continue;
+  const d=prismDir(p);
+  P.vx+=d.x*5.2;P.vz+=d.z*5.2;
+  p.dashCd=1.4;
+  life=Math.min(maxLife,life+.14);
+  addScore(20);
+  burst(P.x,.9,P.z,0xffe14d,16,3.2);
+  beep(1760,.12,'sine');
+  hit=true;
+ }
+ return hit;
+}
+function prismUpdate(dt){
+ for(const e of enemies)if(e.prismCd>0)e.prismCd-=dt;
+ for(const p of prisms){
+  p.ph+=dt*1.8;
+  p.hot=Math.max(0,p.hot-dt);
+  p.dashCd=Math.max(0,(p.dashCd||0)-dt);
+  p.spinT=Math.max(0,(p.spinT||0)-dt);
+  if(p.hot<=0)continue;
+  if(rnd()<dt*16){
+   const d=prismDir(p),along=.8+rnd()*(PRISM_LEN-1);
+   burst(p.x+d.x*along,.75+rnd()*.5,p.z+d.z*along,0xffe14d,1,1.2);
+  }
+  for(const e of[...enemies]){
+   if(e.dead||e.wisp||(e.prismCd||0)>0)continue;
+   if(!prismInBeam(p,e.x,e.z,e.r*.45))continue;
+   e.prismCd=1.05;
+   const d=prismDir(p);
+   e.stun=Math.max(e.stun||0,.4);
+   damageEnemy(e,1,d.x*4.4,d.z*4.4);
+   burst(e.x,1,e.z,0xffe14d,12,2.8);
+   addScore(18);
+  }
+ }
+}
+function drawPrisms(){
+ for(const p of prisms){
+  const hot=p.hot>0,d=prismDir(p);
+  const glow=hot?.95:.55+.2*Math.sin(t*2.4+p.ph);
+  /* brass pedestal: foot, stem, claw arms holding the crystal */
+  cyl(p.x,.08,p.z,.58,.16,0x4a3a5e);
+  cyl(p.x,.2,p.z,.44,.1,0xb5a05d,0,0,.95);
+  cyl(p.x,.62,p.z,.11,.78,0x8a6a4a);
+  for(let i=0;i<3;i++){
+   const a=p.ph*.3+i*2.094;
+   box(p.x+Math.cos(a)*.34,.92,p.z+Math.sin(a)*.34,
+    .1,.52,.1,0xb5a05d,-a,.3,.95);
+   sph(p.x+Math.cos(a)*.42,1.2,p.z+Math.sin(a)*.42,
+    .075,hot?0xffe14d:0xd9c9a8,.92);
+  }
+  /* the crystal itself, turning slowly, faster right after a slash */
+  const spin=p.ph+(p.spinT>0?p.spinT*6:0);
+  cone(p.x,1.62,p.z,.34,.72,hot?0xffe14d:0xffd166,spin,0,glow,6);
+  cone(p.x,1.06,p.z,.3,.5,hot?0xff8fab:0xff5d8f,spin+.5,Math.PI,glow,6);
+  sph(p.x,1.36,p.z,.17,0xffffff,.9);
+  for(let i=0;i<5;i++){
+   const a=t*(hot?3.4:1.2)+i*1.257+p.ph;
+   ell(p.x+Math.cos(a)*.55,1.36+Math.sin(t*3+i*1.7)*.16,
+    p.z+Math.sin(a)*.55,.09,.035,.06,
+    i%2?0xffe14d:0xff8fab,a,0,.9,7,5);
+  }
+  /* the beam: layered translucent slabs, bright and wide when hot */
+  const beamA=hot?.62:.2,beamW=hot?.62:.34;
+  for(let i=0;i<9;i++){
+   const along=.75+i*(PRISM_LEN-.75)/8;
+   const bx=p.x+d.x*along,bz=p.z+d.z*along;
+   const fade=1-i/11;
+   box(bx,1.3,bz,beamW*fade,.3*fade,.62,
+    hot?0xffe14d:0xffd166,-p.ang,0,beamA*fade);
+   if(hot)box(bx,.92,bz,beamW*.6*fade,.14,.62,
+    0xff8fab,-p.ang,0,.4*fade);
+  }
+  /* floor line marks exactly where the beam will burn */
+  for(let i=0;i<11;i++){
+   const along=.7+i*(PRISM_LEN-.7)/10;
+   box(p.x+d.x*along,.045,p.z+d.z*along,
+    hot?.72:.5,.05,.34,hot?0xffe14d:0x8a76a8,
+    -p.ang,0,hot?.85:.4);
+  }
+  /* sun disc at the beam's end, flaring while hot */
+  const ex=p.x+d.x*PRISM_LEN,ez=p.z+d.z*PRISM_LEN;
+  ell(ex,.1,ez,hot?.62:.4,.07,hot?.62:.4,
+   hot?0xffe14d:0x6e5a8a,0,0,hot?.9:.5,12,5);
+  if(hot)for(let i=0;i<8;i++){
+   const a=t*2.6+i*.785;
+   box(ex+Math.cos(a)*.72,.3+Math.sin(t*5+i)*.1,
+    ez+Math.sin(a)*.72,.2,.07,.09,0xff8fab,a,0,.85);
+  }
+ }
+}
+
 /* Ash drifts and holy fonts are drawn in the arena scene, not as a
    side effect of querying smoke: smokeAt stays a pure lookup. */
 function drawAshFonts(){
@@ -2702,7 +2833,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];prisms=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -2786,6 +2917,10 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
   orreries.push({x:0,z:-.6,ang:rnd()*6,spin:0,ph:rnd()*6,novaCd:0,novaT:0});
  if((r.kind==='fight'||r.kind==='key')&&[8,33].includes(r.layout||0))
   gargoyleSpawn(r.layout);
+ if((r.kind==='fight'||r.kind==='key')&&[21,41].includes(r.layout||0)){
+  const side=((r.gx+r.gy)%2)?1:-1;
+  prisms.push({x:side*2.6,z:-1.2,ang:Math.atan2(-side*2.6,1.6),hot:0,ph:rnd()*6,dashCd:0,spinT:0});
+ }
  if((r.kind==='fight'||r.kind==='key')&&[3,8].includes(r.layout||0))
   for(const[sx,sz]of(r.layout===3?[[-3,-1.8],[3,1.8]]:[[-3,1.8],[3,-1.8]]))
    ash.push({x:sx,z:sz,r:1.05,ph:rnd()*6,burst:0});
@@ -3160,7 +3295,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();prismSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -3190,7 +3325,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();prismDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -3243,7 +3378,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);prismUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -4064,7 +4199,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawPrisms();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -6409,6 +6544,39 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    if(gs){gr.spawned=gs.spawned;gr.cleared=gs.cleared;gr.seen=gs.seen;gr.props=gs.props;
     gr.savedPickups=gs.savedPickups;gr.kind=gs.kind;gr.layout=gs.layout}
   }
+  {const svPr={room,enemies,prisms,combo,score,life,x:P.x,z:P.z,vx:P.vx,vz:P.vz};
+   const prr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const prs=prr&&{spawned:prr.spawned,cleared:prr.cleared,seen:prr.seen,props:prr.props,
+    savedPickups:prr.savedPickups,kind:prr.kind,layout:prr.layout};
+   if(prr){room=prr;prr.kind='fight';prr.layout=21;prr.spawned=false;prr.cleared=false;spawnRoom(prr)}
+   ok('prism-spawn-layout',prisms.length===1&&prisms[0].hot===0);
+   if(prr){prr.layout=20;prr.spawned=false;spawnRoom(prr)}
+   ok('prism-no-other-layout',prisms.length===0);
+   prisms=[{x:0,z:0,ang:0,hot:0,ph:0,dashCd:0,spinT:0}];
+   P.x=1.1;P.z=0;combo=0;
+   const angBefore=prisms[0].ang;
+   ok('prism-slash-turns-hot',prismSlash()===true&&
+    prisms[0].ang!==angBefore&&prisms[0].hot===PRISM_HOT_T);
+   prisms[0].ang=0;
+   const foe={x:0,z:2.6,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   const side={x:2.6,z:2.6,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   enemies=[foe,side];P.x=3.8;P.z=4.5;
+   prismUpdate(.01);
+   ok('prism-beam-burns',foe.hp===5&&side.hp===6&&foe.prismCd>0&&foe.vz>0);
+   const hpAfter=foe.hp;prismUpdate(.01);
+   ok('prism-beam-cooldown',foe.hp===hpAfter);
+   prisms[0].hot=.01;prismUpdate(.05);
+   ok('prism-hot-ends',prisms[0].hot===0);
+   prisms[0].hot=PRISM_HOT_T;P.x=0;P.z=2;P.y=0;P.vx=0;P.vz=0;life=4;score=0;
+   ok('prism-dash-rides-light',prismDashPass()===true&&P.vz>4&&life>4&&score>0);
+   ok('prism-dash-cooldown',prismDashPass()===false);
+   V=[];drawPrisms();ok('prism-drawn',V.length>500);V=[];
+   room=svPr.room;enemies=svPr.enemies;prisms=svPr.prisms;combo=svPr.combo;
+   score=svPr.score;life=svPr.life;P.x=svPr.x;P.z=svPr.z;P.vx=svPr.vx;P.vz=svPr.vz;
+   if(prs){prr.spawned=prs.spawned;prr.cleared=prs.cleared;prr.seen=prs.seen;prr.props=prs.props;
+    prr.savedPickups=prs.savedPickups;prr.kind=prs.kind;prr.layout=prs.layout}
+  }
+
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
  }catch(err){R.push('EXC:'+err.message)}
