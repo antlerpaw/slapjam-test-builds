@@ -3355,6 +3355,29 @@ function mochi(){const fb=Math.abs(Math.sin(t*9))*.07;
  const no=pt(0,.84,.84);ell(no[0],no[1],no[2],.045,.035,.03,0xff5d8f,face,0,1,8,6);
  torus(fam.x+fx*.34,.62+fb,fam.z+fz*.34,.27,.045,0xff5d8f,face,0,1,18,7);
  const bell=pt(0,.52,.62);ell(bell[0],bell[1],bell[2],.09,.09,.09,0xffd166,face,0,1,10,8)}
+/* Pickup beacons with culling (debil): important pickups get a
+   light pillar so they read across a busy room, but pillars are
+   capped at the 4 nearest important ones — a floor covered in
+   beams is just label spam in 3D. Ordinary drops never beam. */
+const BEACON_KINDS=new Set(['key','gift','relic','tool','chest',
+ 'smallkey','keyring']);
+const BEACON_CAP=4;
+function beaconPickups(list,px,pz){
+ return list.filter(pk=>!pk.got&&BEACON_KINDS.has(pk.kind))
+  .map(pk=>({pk,d:Math.hypot(pk.x-px,pk.z-pz)}))
+  .sort((a,b)=>a.d-b.d)
+  .slice(0,BEACON_CAP)
+  .map(o=>o.pk)}
+function drawPickupBeacons(){
+ if(state!=='play')return;
+ for(const pk of beaconPickups(pickups,P.x,P.z)){
+  const pulse=.55+.3*Math.sin(t*4+pk.ph);
+  for(let i=0;i<5;i++){
+   const y=.35+i*.62;
+   box(pk.x,y,pk.z,.16,.5,.16,
+    pk.kind==='key'||pk.kind==='smallkey'?0xffd166:0xff8fab,
+    t*2+i*.6,0,pulse*(1-i*.14))}
+  groundRing(pk.x,pk.z,.62,0xffd166,pulse,14)}}
 function pickup3d(pk){const y=.85+Math.sin(pk.ph)*.16,ry=t*2.4;
  if(pk.kind==='key'){for(let i=0;i<8;i++){const a=i/8*6.283;
    box(pk.x+Math.cos(a)*.24,y+.22,pk.z+Math.sin(a)*.05,.13,.13,.09,0xffd166,ry)}
@@ -3829,6 +3852,7 @@ function scene(){V=[];
     i%2?0xcfc4ff:0xffd166,t*6)}
   cone(hook.x,1.05+P.y,hook.z,.2,.5,0xaebfff,Math.atan2(hook.x-P.x,hook.z-P.z),
    Math.PI/2,1,6)}
+ drawPickupBeacons();
  for(const pk of pickups)pickup3d(pk);
  drawGroundRings();
  for(const e of enemies)guardian(e);
@@ -4931,6 +4955,12 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    ok('ground-rings-drawn',ringVerts>1000);
    enemies=svG.enemies;state=svG.state}
   ok('ground-rings-wired',scene.toString().includes('drawGroundRings()'));
+  {const many=Array.from({length:9},(_,i)=>({kind:'key',x:i+1,z:0,ph:0}));
+   many.push({kind:'rose',x:.1,z:0,ph:0});
+   const chosen=beaconPickups(many,0,0);
+   ok('beacon-culling',chosen.length===BEACON_CAP&&
+    chosen[0].x===1&&chosen.every(pk=>pk.kind==='key'))}
+  ok('beacon-wired',scene.toString().includes('drawPickupBeacons()'));
   {const svT2={toast,toastQ,toastSeen,life,state};
    toastHist.clear();life=9;state='play';toastQ=[];toastSeen=null;
    toast={kind:'rose',t:2,label:'CULL CHECK ROSE'};toastTick(.01);
