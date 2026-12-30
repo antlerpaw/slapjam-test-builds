@@ -1180,6 +1180,80 @@ function drawCandles(){
   }
  }
 }
+
+/* PRAYER WHEELS (debil): great wheels turn in chess layouts and
+   their rim drags whoever stands near it sideways, saint and
+   guardians alike. Slash a wheel to reverse its spin and send the
+   rim the other way; ride the drag to sling around a guardian, or
+   reverse it under one. No HUD: the turning spokes and the drag
+   ring on the floor are the whole interface. */
+let wheels=[];
+const WHEEL_R=2.0,WHEEL_SPIN=1.15;
+function wheelDrag(w,x,z){
+ const dx=x-w.x,dz=z-w.z,d=Math.hypot(dx,dz);
+ if(d>WHEEL_R||d<.3)return[0,0];
+ const f=w.dir*WHEEL_SPIN*(d/WHEEL_R);
+ return[-dz/d*f,dx/d*f];
+}
+function wheelUpdate(dt){
+ for(const w of wheels){
+  w.ang+=dt*w.dir*.9;
+  if(P.y<.9){
+   const[dx,dz]=wheelDrag(w,P.x,P.z);
+   P.x=clamp(P.x+dx*dt,-RX+.4,RX-.4);
+   P.z=clamp(P.z+dz*dt,-RZ+.4,RZ-.4);
+  }
+  for(const e of enemies){
+   if(e.dead||e.boss||e.wisp)continue;
+   const[dx,dz]=wheelDrag(w,e.x,e.z);
+   e.x=clamp(e.x+dx*dt,-RX+.6,RX-.6);
+   e.z=clamp(e.z+dz*dt,-RZ+.6,RZ-.6);
+  }
+  for(const pk of pickups){
+   if(pk.kind==='chest'||pk.kind==='key')continue;
+   const[dx,dz]=wheelDrag(w,pk.x,pk.z);
+   pk.x=clamp(pk.x+dx*dt*.7,-RX+.5,RX-.5);
+   pk.z=clamp(pk.z+dz*dt*.7,-RZ+.5,RZ-.5);
+  }
+ }
+}
+function wheelSlash(){
+ let turned=false;
+ for(const w of wheels){
+  if(Math.hypot(P.x-w.x,P.z-w.z)<2.4){
+   w.dir*=-1;turned=true;
+   burst(w.x,1.4,w.z,0xffd166,26,3.8);
+   beep(w.dir>0?988:740,.18,'triangle');addScore(45);
+  }
+ }
+ return turned;
+}
+function drawWheels(){
+ for(const w of wheels){
+  cyl(w.x,.05,w.z,WHEEL_R+.25,.07,0x3a2c4e,0,0,.55);
+  for(let i=0;i<16;i++){
+   const a=i/16*6.283+w.ang;
+   box(w.x+Math.cos(a)*WHEEL_R,.1,w.z+Math.sin(a)*WHEEL_R,
+    .18,.09,.18,w.dir>0?0xffd166:0x9be7ff,a,0,.7);
+  }
+  cyl(w.x,.5,w.z,.16,1,0x5b3a7a);
+  torus(w.x,1.55,w.z,1.05,.09,0xc9973f,w.ang,0,1,28,7);
+  torus(w.x,1.55,w.z,.72,.06,0xff5d8f,-w.ang,0,.95,24,6);
+  for(let i=0;i<6;i++){
+   const a=w.ang+i*1.047;
+   const px=w.x+Math.cos(a)*1.05,pz=w.z+Math.sin(a)*.32;
+   const py=1.55+Math.sin(a)*1.05;
+   sph(px,py,pz,.17,i%2?0xff5d8f:0xffd166,.9);
+   box((w.x+px)/2,(1.55+py)/2,w.z,.09,.09,.09,0x8a6a2a,a);
+  }
+  ell(w.x,1.55,w.z,.3,.3,.3,0xfff1f6,0,0,1,12,9);
+  cone(w.x,2.85,w.z,.4,.5,0xd93a4e,0,0,1,6);
+  for(const sd of[-1,1]){
+   cyl(w.x+sd*1.25,.7,w.z,.1,1.4,0x4a3566);
+   sph(w.x+sd*1.25,1.5,w.z,.15,0xffb36b,.9);
+  }
+ }
+}
 /* pex i senis */
 function censerDown(e){
  /* killing the acolyte starves its clouds: they thin out fast */
@@ -1503,7 +1577,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -1603,6 +1677,9 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
   for(const[sx,sz]of(r.layout===13?[[-3,-2.6],[3,-2.6],[0,3]]:
    [[-3,2.6],[3,2.6],[0,-3.4]]))
    candles.push({x:sx,z:sz,lit:1,relight:0,ph:rnd()*6});
+
+ if((r.kind==='fight'||r.kind==='key')&&[31,39].includes(r.layout||0))
+  wheels.push({x:0,z:-1,ang:rnd()*6,dir:(r.gx+r.gy)%2?1:-1});
  let n=['start','shrine','gift','shop','secret'].includes(r.kind)?0:
   2+((rnd()*3)|0)+Math.min(3,((level-1)/3)|0)+(ng?1:0);
  if(r.kind==='gift'&&level>=3&&rnd()<.55)enemies.push({x:2.4,z:-3.2,r:.55,hp:6,
@@ -1916,7 +1993,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -1999,7 +2076,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -2758,6 +2835,7 @@ function scene(){V=[];
  drawPortals();
  drawMoonPools();
  drawCandles();
+ drawWheels();
  drawAshFonts();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
@@ -4656,6 +4734,27 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    room=sv.room;enemies=sv.enemies;candles=sv.candles;
    life=sv.life;essence=sv.essence;P.x=sv.x;P.z=sv.z;
    if(cs){cr.kind=cs.kind;cr.layout=cs.layout;cr.spawned=cs.spawned;cr.cleared=cs.cleared;cr.seen=cs.seen;cr.props=cs.props;cr.savedPickups=cs.savedPickups}
+  }
+
+  {const sv={room,enemies,wheels,pickups,x:P.x,z:P.z,y:P.y};
+   const wr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const ws=wr&&{kind:wr.kind,layout:wr.layout,spawned:wr.spawned,cleared:wr.cleared,seen:wr.seen,props:wr.props,savedPickups:wr.savedPickups};
+   if(wr){room=wr;wr.kind='fight';wr.layout=31;wr.spawned=false;wr.cleared=false;spawnRoom(wr)}
+   ok('wheel-spawn-layout',!!wr&&wheels.length===1);
+   wheels=[{x:0,z:0,ang:0,dir:1}];
+   const drag=wheelDrag(wheels[0],1.5,0);
+   ok('wheel-drag-tangential',Math.abs(drag[0])<.01&&drag[1]>.5);
+   ok('wheel-no-drag-far',wheelDrag(wheels[0],3.5,3.5)[1]===0);
+   const foe={x:1.5,z:0,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   enemies=[foe];pickups=[];P.x=3.8;P.z=4.5;P.y=0;
+   wheelUpdate(.4);
+   ok('wheel-drags-foe',foe.z>.2);
+   P.x=1;P.z=0;
+   ok('wheel-slash-reverses',wheelSlash()&&wheels[0].dir===-1&&wheelDrag(wheels[0],1.5,0)[1]<0);
+   V=[];drawWheels();ok('wheel-drawn',V.length>900);V=[];
+   room=sv.room;enemies=sv.enemies;wheels=sv.wheels;pickups=sv.pickups;
+   P.x=sv.x;P.z=sv.z;P.y=sv.y;
+   if(ws){wr.kind=ws.kind;wr.layout=ws.layout;wr.spawned=ws.spawned;wr.cleared=ws.cleared;wr.seen=ws.seen;wr.props=ws.props;wr.savedPickups=ws.savedPickups}
   }
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
