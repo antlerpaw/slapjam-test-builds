@@ -293,46 +293,6 @@ let smoke=[];
 const SMOKE_R=1.25,SMOKE_LIFE=3.4,SMOKE_WARN=.5,SMOKE_TICK=.8;
 const CENSER_CD=3.1,CENSER_SWING=.55,CENSER_RANGE=6.5;
 function smokeAt(x,z){
- for(const a of ash){
-  sph(a.x,.12,a.z,.77,0xd8d6d4,.9);sph(a.x-.28,.16,a.z+.12,.49,0xe7e5e2,.9);
-  sph(a.x+.25,.14,a.z-.16,.43,0xc9c7c5,.9);
-  for(let i=0;i<5;i++){const ang=a.ph+i*1.257,rad=.38+.12*Math.sin(a.ph+i);
-   box(a.x+Math.cos(ang)*rad,.28+.09*Math.sin(a.ph*1.7+i),a.z+Math.sin(ang)*rad,.065,.065,.065,0xf6f3ed,ang,0,.75)}
-  if(a.burst>0)for(let i=0;i<8;i++){const ang=i*.785+a.ph*2;
-   box(a.x+Math.cos(ang)*(.65+(1-a.burst/.24)*.8),.35+(i%3)*.08,a.z+Math.sin(ang)*(.65+(1-a.burst/.24)*.8),.09,.08,.08,0xf6f3ed,ang,0,.8)}
- }
- for(const f of fonts){
-  const full=f.charge>=1,wob=Math.sin(t*2.4+f.ph)*.03;
-  /* stone basin: foot, stem, wide bowl, rim stones */
-  cyl(f.x,.09,f.z,.78,.18,0x4a3a5e);
-  cyl(f.x,.34,f.z,.34,.36,0x5b4a72);
-  cyl(f.x,.58,f.z,FONT_R,.3,0x6e5a8a);
-  cyl(f.x,.74,f.z,FONT_R+.08,.1,0x8a76a8);
-  for(let i=0;i<10;i++){const a=i/10*6.283+f.ph*.1;
-   box(f.x+Math.cos(a)*(FONT_R+.02),.8,f.z+Math.sin(a)*(FONT_R+.02),
-    .24,.14,.24,full?0xcfc4ff:0x5b4a72,a,0,full?.95:.8)}
-  /* water surface rises with charge, bright when full */
-  const wy=.62+.17*f.charge+wob;
-  cyl(f.x,wy,f.z,FONT_R-.14,.07,full?0x9fe8ff:0x3a6a9a,0,0,full?.95:.75);
-  cyl(f.x,wy+.045,f.z,(FONT_R-.3)*(.4+.6*f.charge),.04,0xffffff,0,0,.5*f.charge);
-  /* rose petals drifting on the surface */
-  for(let i=0;i<5;i++){const a=t*.5+i/5*6.283+f.ph;
-   ell(f.x+Math.cos(a)*.55,wy+.07,f.z+Math.sin(a)*.55,
-    .11,.035,.07,0xff5d8f,a,0,.9,7,5)}
-  /* rising droplets telegraph a full font */
-  if(full)for(let i=0;i<7;i++){const a=i/7*6.283+f.ph;
-   const rise=((t*.55+i/7)%1)*1.15;
-   ell(f.x+Math.cos(a)*.62,.85+rise,f.z+Math.sin(a)*.62,
-    .055,.09,.055,0x9fe8ff,0,0,.85*(1-rise/1.3),6,5)}
-  /* splash ring expanding after a slash */
-  if(f.splashT>0){const fr=1-f.splashT/.45;
-   for(let i=0;i<20;i++){const a=i/20*6.283;
-    const rr=.6+fr*(FONT_SPLASH_R-.6);
-    box(f.x+Math.cos(a)*rr,.16+Math.sin(fr*3.14)*.35,f.z+Math.sin(a)*rr,
-     .2,.13,.2,0x9fe8ff,a,0,.9*(1-fr))}}
-  /* wet halo on the floor so the slow zone reads */
-  cyl(f.x,.035,f.z,FONT_R+.35,.05,0x2a4a6e,0,0,.4);
- }
  for(const c of smoke){
   if(c.warn>0)continue;
   if(Math.hypot(c.x-x,c.z-z)<c.r)return c;
@@ -466,6 +426,50 @@ function fontUpdate(dt){
 function fontSlash(){
  const f=fontAt(P.x,P.z,.95);
  return f?fontSplash(f,chain===3):false;
+}
+/* Ash drifts and holy fonts are drawn in the arena scene, not as a
+   side effect of querying smoke: smokeAt stays a pure lookup. */
+function drawAshFonts(){
+ for(const a of ash){
+  sph(a.x,.12,a.z,.77,0xd8d6d4,.9);sph(a.x-.28,.16,a.z+.12,.49,0xe7e5e2,.9);
+  sph(a.x+.25,.14,a.z-.16,.43,0xc9c7c5,.9);
+  for(let i=0;i<5;i++){const ang=a.ph+i*1.257,rad=.38+.12*Math.sin(a.ph+i);
+   box(a.x+Math.cos(ang)*rad,.28+.09*Math.sin(a.ph*1.7+i),a.z+Math.sin(ang)*rad,.065,.065,.065,0xf6f3ed,ang,0,.75)}
+  if(a.burst>0)for(let i=0;i<8;i++){const ang=i*.785+a.ph*2;
+   box(a.x+Math.cos(ang)*(.65+(1-a.burst/.24)*.8),.35+(i%3)*.08,a.z+Math.sin(ang)*(.65+(1-a.burst/.24)*.8),.09,.08,.08,0xf6f3ed,ang,0,.8)}
+ }
+ for(const f of fonts){
+  const full=f.charge>=1,wob=Math.sin(t*2.4+f.ph)*.03;
+  /* stone basin: foot, stem, wide bowl, rim stones */
+  cyl(f.x,.09,f.z,.78,.18,0x4a3a5e);
+  cyl(f.x,.34,f.z,.34,.36,0x5b4a72);
+  cyl(f.x,.58,f.z,FONT_R,.3,0x6e5a8a);
+  cyl(f.x,.74,f.z,FONT_R+.08,.1,0x8a76a8);
+  for(let i=0;i<10;i++){const a=i/10*6.283+f.ph*.1;
+   box(f.x+Math.cos(a)*(FONT_R+.02),.8,f.z+Math.sin(a)*(FONT_R+.02),
+    .24,.14,.24,full?0xcfc4ff:0x5b4a72,a,0,full?.95:.8)}
+  /* water surface rises with charge, bright when full */
+  const wy=.62+.17*f.charge+wob;
+  cyl(f.x,wy,f.z,FONT_R-.14,.07,full?0x9fe8ff:0x3a6a9a,0,0,full?.95:.75);
+  cyl(f.x,wy+.045,f.z,(FONT_R-.3)*(.4+.6*f.charge),.04,0xffffff,0,0,.5*f.charge);
+  /* rose petals drifting on the surface */
+  for(let i=0;i<5;i++){const a=t*.5+i/5*6.283+f.ph;
+   ell(f.x+Math.cos(a)*.55,wy+.07,f.z+Math.sin(a)*.55,
+    .11,.035,.07,0xff5d8f,a,0,.9,7,5)}
+  /* rising droplets telegraph a full font */
+  if(full)for(let i=0;i<7;i++){const a=i/7*6.283+f.ph;
+   const rise=((t*.55+i/7)%1)*1.15;
+   ell(f.x+Math.cos(a)*.62,.85+rise,f.z+Math.sin(a)*.62,
+    .055,.09,.055,0x9fe8ff,0,0,.85*(1-rise/1.3),6,5)}
+  /* splash ring expanding after a slash */
+  if(f.splashT>0){const fr=1-f.splashT/.45;
+   for(let i=0;i<20;i++){const a=i/20*6.283;
+    const rr=.6+fr*(FONT_SPLASH_R-.6);
+    box(f.x+Math.cos(a)*rr,.16+Math.sin(fr*3.14)*.35,f.z+Math.sin(a)*rr,
+     .2,.13,.2,0x9fe8ff,a,0,.9*(1-fr))}}
+  /* wet halo on the floor so the slow zone reads */
+  cyl(f.x,.035,f.z,FONT_R+.35,.05,0x2a4a6e,0,0,.4);
+ }
 }
 /* pex i senis */
 function censerDown(e){
@@ -1997,6 +2001,7 @@ function scene(){V=[];
     c.z+Math.sin(a)*c.r*.55,.05,.05,.05,0xff8833,0,0,.9*fade,6,5);
   }
  }
+ drawAshFonts();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -3657,6 +3662,12 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     fr.props=frState.props;fr.savedPickups=frState.savedPickups;
     fr.kind=frState.kind;fr.layout=frState.layout}
   }
+  {const sv={ash,fonts,smoke};ash=[{x:-2,z:1,r:1.05,ph:0,burst:0}];
+   fonts=[{x:2,z:-1,charge:1,ph:0,splashT:0}];smoke=[];
+   V=[];const pure=smokeAt(0,0)===null&&V.length===0;
+   drawAshFonts();const drawn=V.length>3000;
+   ok('ash-font-drawn-in-scene',pure&&drawn);
+   ash=sv.ash;fonts=sv.fonts;smoke=sv.smoke;V=[]}
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
  }catch(err){R.push('EXC:'+err.message)}
