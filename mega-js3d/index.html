@@ -1404,6 +1404,81 @@ function drawSand(){
   }
  }
 }
+
+/* TEMPLE BELLS (debil): a great bell hangs in market layouts.
+   Slash it and the toll rolls out in a ring: guardians caught in
+   the sound are stunned and shoved back, and the higher your
+   combo when you ring, the wider the toll. The bell needs a few
+   seconds to settle before it can ring again. No HUD: the
+   swinging bell and its sound ring are the whole interface. */
+let bells=[];
+const BELL_CD=6;
+function bellRadius(){return 2.6+Math.min(1.6,combo*.06)}
+function bellRing(b){
+ if(!b||b.cd>0)return false;
+ b.cd=BELL_CD;b.swing=1;
+ const r=bellRadius();
+ burst(b.x,1.8,b.z,0xffd166,34,4.4);
+ burst(b.x,1.2,b.z,0xffffff,18,3.2);
+ beep(392+Math.min(400,combo*18),.5,'sine');
+ beep(784+Math.min(600,combo*24),.34,'triangle');
+ shake=Math.max(shake,.16);addScore(50);
+ for(const e of[...enemies]){
+  if(e.dead)continue;
+  const dx=e.x-b.x,dz=e.z-b.z,d=Math.hypot(dx,dz);
+  if(d>r+e.r)continue;
+  if(!e.boss)e.stun=Math.max(e.stun||0,1.9);
+  damageEnemy(e,1,(dx/(d||1))*6,(dz/(d||1))*6);
+ }
+ return true;
+}
+function bellSlash(){
+ let rung=false;
+ for(const b of bells)
+  if(Math.hypot(P.x-b.x,P.z-b.z)<2.4&&bellRing(b))rung=true;
+ return rung;
+}
+function bellUpdate(dt){
+ for(const b of bells){
+  b.ph+=dt*2.2;
+  b.cd=Math.max(0,b.cd-dt);
+  b.swing=Math.max(0,(b.swing||0)-dt*.7);
+ }
+}
+function drawBells(){
+ for(const b of bells){
+  const sway=Math.sin(t*7+b.ph)*.34*(b.swing||0)+
+   Math.sin(t*1.4+b.ph)*.05;
+  for(const sd of[-1,1]){
+   cyl(b.x+sd*1.05,.95,b.z,.11,1.9,0x8a5a2b);
+   box(b.x+sd*1.05,.14,b.z,.4,.28,.4,0x4a3566);
+  }
+  box(b.x,2.02,b.z,2.5,.22,.3,0xd93a4e);
+  box(b.x,2.24,b.z,2.1,.14,.24,0x8a5a2b);
+  const bx=b.x+Math.sin(sway)*.55;
+  cyl((b.x+bx)/2,1.82,b.z,.035,.45,0x5d4a2a);
+  cone(bx,1.28,b.z,.62,1.05,b.cd>0?0xa87a2e:0xffd166,0,sway*.6,1,14);
+  torus(bx,.82,b.z,.6,.06,0xc9973f,0,sway*.6,1,20,6);
+  sph(bx,.66,b.z,.17,0x8a6a2a,.9);
+  sph(bx,1.92,b.z,.14,0xff5d8f,.9);
+  if(b.cd<=0){
+   for(let i=0;i<8;i++){
+    const a=t*2+i*.785+b.ph;
+    box(b.x+Math.cos(a)*.95,1.5+Math.sin(t*3+i)*.18,
+     b.z+Math.sin(a)*.95,.09,.09,.09,0xffd166,a,0,.85);
+   }
+  }
+  if(b.swing>0){
+   const f=1-b.swing;
+   const rr=.8+f*(bellRadius()-.8);
+   for(let i=0;i<22;i++){
+    const a=i/22*6.283;
+    box(b.x+Math.cos(a)*rr,.22+f*.5,b.z+Math.sin(a)*rr,
+     .22,.16,.22,0xffd166,a,0,.85*(1-f));
+   }
+  }
+ }
+}
 /* pex i senis */
 function censerDown(e){
  /* killing the acolyte starves its clouds: they thin out fast */
@@ -1727,7 +1802,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -1837,6 +1912,9 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
  if((r.kind==='fight'||r.kind==='key')&&[30,36].includes(r.layout||0))
   for(const[sx,sz]of(r.layout===30?[[-2.6,-1.4],[2.6,1.8]]:[[0,-2.2],[-2.7,2.4],[2.7,2.4]]))
    sandPits.push({x:sx,z:sz,ph:rnd()*6,dug:false});
+
+ if((r.kind==='fight'||r.kind==='key')&&[17,24].includes(r.layout||0))
+  bells.push({x:0,z:-3.4,cd:0,swing:0,ph:rnd()*6});
  let n=['start','shrine','gift','shop','secret'].includes(r.kind)?0:
   2+((rnd()*3)|0)+Math.min(3,((level-1)/3)|0)+(ng?1:0);
  if(r.kind==='gift'&&level>=3&&rnd()<.55)enemies.push({x:2.4,z:-3.2,r:.55,hp:6,
@@ -2150,7 +2228,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -2233,7 +2311,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -2995,6 +3073,7 @@ function scene(){V=[];
  drawWheels();
  drawSentinels();
  drawSand();
+ drawBells();
  drawAshFonts();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
@@ -4961,6 +5040,27 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    room=sv.room;enemies=sv.enemies;sandPits=sv.sandPits;pickups=sv.pickups;
    P.x=sv.x;P.z=sv.z;P.y=sv.y;P.vx=sv.vx;P.vz=sv.vz;
    if(ss){sr.kind=ss.kind;sr.layout=ss.layout;sr.spawned=ss.spawned;sr.cleared=ss.cleared;sr.seen=ss.seen;sr.props=ss.props;sr.savedPickups=ss.savedPickups}
+  }
+
+  {const sv={room,enemies,bells,combo,x:P.x,z:P.z};
+   const br=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const bs=br&&{kind:br.kind,layout:br.layout,spawned:br.spawned,cleared:br.cleared,seen:br.seen,props:br.props,savedPickups:br.savedPickups};
+   if(br){room=br;br.kind='fight';br.layout=17;br.spawned=false;br.cleared=false;spawnRoom(br)}
+   ok('bell-spawn-layout',!!br&&bells.length===1);
+   bells=[{x:0,z:0,cd:0,swing:0,ph:0}];combo=0;
+   const foe={x:1.6,z:0,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   const far={x:-3.8,z:4.5,r:.5,hp:6,vx:0,vz:0,ph:0,cd:1,flash:0,tele:0};
+   enemies=[foe,far];P.x=.8;P.z=0;
+   ok('bell-slash-rings',bellSlash()&&foe.hp===5&&foe.stun>1.5&&far.hp===6);
+   ok('bell-cooldown',bellSlash()===false&&bells[0].cd>0);
+   combo=20;
+   ok('bell-combo-widens',bellRadius()>3.6);
+   combo=0;bellUpdate(BELL_CD+.1);
+   ok('bell-settles',bells[0].cd===0&&bellSlash());
+   V=[];drawBells();ok('bell-drawn',V.length>800);V=[];
+   room=sv.room;enemies=sv.enemies;bells=sv.bells;combo=sv.combo;
+   P.x=sv.x;P.z=sv.z;
+   if(bs){br.kind=bs.kind;br.layout=bs.layout;br.spawned=bs.spawned;br.cleared=bs.cleared;br.seen=bs.seen;br.props=bs.props;br.savedPickups=bs.savedPickups}
   }
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
    HUD.labelY>900&&!document.documentElement.innerHTML.includes('DRAG '+'MOVE -'));
