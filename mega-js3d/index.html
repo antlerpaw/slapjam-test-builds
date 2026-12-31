@@ -7401,7 +7401,134 @@ function drawLofts(){
     ell(b.target.x,.08,b.target.z,.5,.04,.5,
      0xff5d8f,0,0,.55+.25*Math.sin(l.ph*4),16,5)}}}
 
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];sundials=[];fountains=[];apiarys=[];semaphores=[];icehouses=[];astrolabes=[];shuttles=[];potters=[];crucibles=[];presses=[];threshers=[];roseLooms=[];dyevats=[];dyevats=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];marionettes=[];knights=[];metronomes=[];tops=[];anchors=[];lofts=[];boss=null;r.seen=true;
+/* SAINT JACK-IN-THE-BOX (debil): layouts 29 and 5. A
+   painted crank box sits in the corner. Slash beside it
+   to turn the crank: four notches, the lid rattling
+   harder and the music-box notes climbing with each
+   turn. The fourth crank pops the saint-jack out on
+   its spring, and the scare sends guardians fleeing
+   outward, wounded and stunned. Slash the popped jack
+   to stuff it back in early and start cranking again,
+   or dash beside it while it is out to bounce off the
+   spring. Left alone it settles back into the box.
+   Box, lid, crank and jack are the interface, zero HUD. */
+let jacks=[];
+const JACK_CRANKS=4,JACK_POP_T=2.4;
+function jackPop(j){
+ j.popped=JACK_POP_T;
+ shake=Math.max(shake,.18);
+ burst(j.x,1.6,j.z,0xffd166,22,3.8);
+ burst(j.x,1.9,j.z,0xff5d8f,16,3.2);
+ beep(880,.14,'triangle');beep(1320,.16,'sine');
+ beep(1760,.2,'triangle');
+ let n=0;
+ for(const e of enemies){
+  if(e.dead||e.wisp||e.boss)continue;
+  const dx=e.x-j.x,dz=e.z-j.z,d=Math.hypot(dx,dz);
+  if(d>2.7)continue;
+  e.stun=Math.max(e.stun||0,.9);
+  e.vx+=(dx/(d||1))*6;e.vz+=(dz/(d||1))*6;
+  damageEnemy(e,1.3,(dx/(d||1))*2.2,(dz/(d||1))*2.2);
+  n++}
+ addScore(40+n*35);
+ if(n>0)life=Math.min(maxLife,life+.15+n*.05)}
+function jackSlash(){
+ let hit=false;
+ for(const j of jacks){
+  if(j.cd>0||Math.hypot(P.x-j.x,P.z-j.z)>2.1)continue;
+  j.cd=.35;
+  if(j.popped>0){
+   j.popped=0;j.crank=0;
+   addScore(25);
+   burst(j.x,1.2,j.z,0xff8fab,12,2.6);
+   beep(520,.12,'triangle');beep(340,.14,'sine');
+  }else{
+   j.crank++;
+   addScore(12+j.crank*8);
+   burst(j.x,.9,j.z,0xffd166,6+j.crank*4,2.2);
+   beep(440+j.crank*180,.11,'triangle');
+   if(j.crank>=JACK_CRANKS)jackPop(j)}
+  hit=true}
+ return hit}
+function jackDashPass(){
+ let hit=false;
+ for(const j of jacks){
+  if(j.dashCd>0||j.popped<=0||
+   Math.hypot(P.x-j.x,P.z-j.z)>1.9)continue;
+  j.dashCd=1.2;
+  P.vy=Math.max(P.vy||0,5.6);
+  P.vx+=Math.sin(P.face||0)*3.5;
+  P.vz+=Math.cos(P.face||0)*3.5;
+  invuln=Math.max(invuln,.35);
+  addScore(40);life=Math.min(maxLife,life+.15);
+  burst(P.x,.8,P.z,0xffd166,16,3.2);
+  beep(1040,.12,'sine');beep(1560,.1,'triangle');
+  hit=true}
+ return hit}
+function jackUpdate(dt){
+ for(const j of jacks){
+  j.cd=Math.max(0,j.cd-dt);
+  j.dashCd=Math.max(0,j.dashCd-dt);
+  j.ph+=dt*2.6;
+  if(j.popped>0){
+   j.popped-=dt;
+   if(j.popped<=0){j.popped=0;j.crank=0}}
+  /* anticipation: guardians near the rattling box hesitate */
+  if(j.popped<=0&&j.crank>0)for(const e of enemies){
+   if(e.dead||e.wisp||e.boss)continue;
+   if(Math.hypot(e.x-j.x,e.z-j.z)<1.3){
+    e.vx*=.94;e.vz*=.94}}}}
+function drawJacks(){
+ for(const j of jacks){
+  const rattle=j.popped>0?0:
+   Math.sin(j.ph*(4+j.crank*3))*.02*j.crank;
+  ell(j.x,.05,j.z,.95,.04,.95,0x2c2136,0,0,.5,18,5);
+  if(j.popped>0)
+   ell(j.x,.08,j.z,2.7,.04,2.7,0xffd166,0,0,
+    .16+.1*Math.sin(j.ph*3),26,5);
+  /* painted box with rose panels */
+  box(j.x+rattle,.45,j.z,1.25,.9,1.25,0x7a4a9e,0,0,.98);
+  box(j.x+rattle,.45,j.z+.64,.95,.62,.05,0xff8fab,0,0,.95);
+  box(j.x+rattle,.45,j.z-.64,.95,.62,.05,0xd94f70,0,0,.95);
+  box(j.x+rattle+.64,.45,j.z,.05,.62,.95,0xffd166,0,0,.95);
+  box(j.x+rattle-.64,.45,j.z,.05,.62,.95,0xffd166,0,0,.95);
+  ell(j.x+rattle,.45,j.z+.68,.2,.24,.04,0xffffff,0,0,.94,12,7);
+  /* crank handle on the east face */
+  const ca=j.ph*(1+j.crank*.6);
+  tube([j.x+.66,.45,j.z],
+   [j.x+.9,.45+Math.sin(ca)*.3,j.z+Math.cos(ca)*.3],
+   .04,.04,0xb8c4d4,.96,6);
+  ell(j.x+.92,.45+Math.sin(ca)*.3,j.z+Math.cos(ca)*.3,
+   .08,.08,.08,0xff5d8f,0,0,.96,8,6);
+  /* crank studs across the front */
+  for(let i=0;i<4;i++)
+   cyl(j.x-.45+i*.3,.12,j.z+.72,.1,.1,
+    i<j.crank?0xffd166:0x594a66,0,0,.94);
+  if(j.popped>0){
+   /* lid flung open behind, jack swaying on its spring */
+   box(j.x,.98,j.z-.78,1.25,.09,.7,0x9e6ac9,-.9,0,.97);
+   const sway=Math.sin(j.ph*2.2)*.22;
+   for(let i=0;i<5;i++){
+    const f=i/4;
+    ell(j.x+sway*f,.95+f*.75,j.z,.2-f*.07,.09,.2-f*.07,
+     i%2?0xb8c4d4:0xffd166,0,0,.95,12,6)}
+   const hx=j.x+sway,hy=2.05+Math.sin(j.ph*3)*.07;
+   ell(hx,hy-.28,j.z,.3,.34,.26,0xd94f70,0,0,.98,12,8);
+   ell(hx-.42,hy-.2,j.z,.11,.2,.11,0xff8fab,0,.7,.97,9,7);
+   ell(hx+.42,hy-.2,j.z,.11,.2,.11,0xff8fab,0,-.7,.97,9,7);
+   ell(hx,hy+.12,j.z,.24,.26,.24,0xf3d9c8,0,0,.98,13,9);
+   ell(hx-.09,hy+.18,j.z+.22,.04,.05,.03,0x3a2a44,0,0,.96,7,5);
+   ell(hx+.09,hy+.18,j.z+.22,.04,.05,.03,0x3a2a44,0,0,.96,7,5);
+   ell(hx,hy+.02,j.z+.24,.07,.045,.03,0xff5d8f,0,0,.96,8,5);
+   cyl(hx,hy+.46,j.z,.2,.24,0xffd166,0,0,.97);
+   ell(hx,hy+.62,j.z,.09,.09,.09,0xff5d8f,0,0,.96,9,6);
+  }else{
+   /* closed lid, bouncing on the latch as crank builds */
+   const lift=j.crank>=3?Math.abs(Math.sin(j.ph*5))*.07:0;
+   box(j.x+rattle,.95+lift,j.z,1.35,.12,1.35,0x9e6ac9,0,0,.98);
+   ell(j.x+rattle,1.08+lift,j.z,.14,.1,.14,0xffd166,0,0,.96,10,7)}}}
+
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];sundials=[];fountains=[];apiarys=[];semaphores=[];icehouses=[];astrolabes=[];shuttles=[];potters=[];crucibles=[];presses=[];threshers=[];roseLooms=[];dyevats=[];dyevats=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];marionettes=[];knights=[];metronomes=[];tops=[];anchors=[];lofts=[];jacks=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -7577,6 +7704,9 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
  if((r.kind==='fight'||r.kind==='key')&&[1,10].includes(r.layout||0))
   lofts.push({x:2.8,z:-2.8,flock:5,birds:[],cd:0,dashCd:0,
    flutterT:0,ph:rnd()*6});
+ if((r.kind==='fight'||r.kind==='key')&&[29,5].includes(r.layout||0))
+  jacks.push({x:2.7,z:2.7,crank:0,popped:0,cd:0,dashCd:0,
+   ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[4,26].includes(r.layout||0))
   knights.push({x:r.layout===4?-2.6:2.6,z:2.6,fx:0,fz:0,tx:0,tz:0,
    hop:0,y:0,chain:0,cd:0,dashCd:0,ringT:0,face:Math.PI,ph:rnd()*6});
@@ -7954,7 +8084,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();shuttleSlash();potterSlash();crucibleSlash();pressSlash();thresherSlash();loomSlash();dyevatSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();marionetteSlash();knightSlash();metronomeSlash();topSlash();anchorSlash();loftSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();shuttleSlash();potterSlash();crucibleSlash();pressSlash();thresherSlash();loomSlash();dyevatSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();marionetteSlash();knightSlash();metronomeSlash();topSlash();anchorSlash();loftSlash();jackSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -7984,7 +8114,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();shuttleDashPass();potterDashPass();crucibleDashPass();pressDashPass();thresherDashPass();loomDashPass();dyevatDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();marionetteDashPass();knightDashPass();metronomeDashPass();topDashPass();anchorDashPass();loftDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();shuttleDashPass();potterDashPass();crucibleDashPass();pressDashPass();thresherDashPass();loomDashPass();dyevatDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();marionetteDashPass();knightDashPass();metronomeDashPass();topDashPass();anchorDashPass();loftDashPass();jackDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -8037,7 +8167,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);shuttleUpdate(dt);potterUpdate(dt);crucibleUpdate(dt);pressUpdate(dt);thresherUpdate(dt);loomUpdate(dt);dyevatUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);marionetteUpdate(dt);knightUpdate(dt);metronomeUpdate(dt);topUpdate(dt);anchorUpdate(dt);loftUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);shuttleUpdate(dt);potterUpdate(dt);crucibleUpdate(dt);pressUpdate(dt);thresherUpdate(dt);loomUpdate(dt);dyevatUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);marionetteUpdate(dt);knightUpdate(dt);metronomeUpdate(dt);topUpdate(dt);anchorUpdate(dt);loftUpdate(dt);jackUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -8858,7 +8988,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawShuttles();drawPotters();drawCrucibles();drawPresses();drawThreshers();drawRoseLooms();drawDyevats();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();drawMarionettes();drawKnights();drawMetronomes();drawTops();drawAnchors();drawLofts();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawShuttles();drawPotters();drawCrucibles();drawPresses();drawThreshers();drawRoseLooms();drawDyevats();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();drawMarionettes();drawKnights();drawMetronomes();drawTops();drawAnchors();drawLofts();drawJacks();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -13058,6 +13188,63 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     lfr.seen=lfs.seen;lfr.props=lfs.props;
     lfr.savedPickups=lfs.savedPickups;lfr.kind=lfs.kind;
     lfr.layout=lfs.layout}
+  }
+
+  {const svJk={room,enemies,jacks,score,life,x:P.x,z:P.z,
+    vx:P.vx,vz:P.vz,face:P.face};
+   const jkr=rooms.find(r=>r.on&&r.kind==='fight')||
+    rooms.find(r=>r.on);
+   const jks=jkr&&{spawned:jkr.spawned,cleared:jkr.cleared,
+    seen:jkr.seen,props:jkr.props,
+    savedPickups:jkr.savedPickups,kind:jkr.kind,
+    layout:jkr.layout};
+   if(jkr){room=jkr;jkr.kind='fight';jkr.layout=29;
+    jkr.spawned=false;jkr.cleared=false;spawnRoom(jkr)}
+   ok('jack-spawn-twentynine',jacks.length===1&&
+    jacks[0].crank===0);
+   if(jkr){jkr.layout=5;jkr.spawned=false;spawnRoom(jkr)}
+   ok('jack-spawn-five',jacks.length===1);
+   if(jkr){jkr.layout=20;jkr.spawned=false;spawnRoom(jkr)}
+   ok('jack-no-other-layout',jacks.length===0);
+   jacks=[{x:0,z:0,crank:0,popped:0,cd:0,dashCd:0,ph:0}];
+   P.x=0;P.z=-1;P.face=0;enemies=[];score=0;
+   ok('jack-crank',jackSlash()===true&&
+    jacks[0].crank===1&&score>0);
+   ok('jack-crank-cooldown',jackSlash()===false);
+   jacks[0].cd=0;jackSlash();
+   jacks[0].cd=0;jackSlash();
+   ok('jack-crank-three',jacks[0].crank===3&&
+    jacks[0].popped===0);
+   const jkFoe={x:1,z:0,r:.35,hp:9,vx:0,vz:0,vy:0,
+    stun:0,ph:0,cd:1};
+   const jkFar={x:-3.5,z:-3.5,r:.35,hp:9,vx:0,vz:0,vy:0,
+    stun:0,ph:0,cd:1};
+   enemies=[jkFoe,jkFar];jacks[0].cd=0;score=0;life=4;
+   ok('jack-pop-scares',jackSlash()===true&&
+    jacks[0].popped>0&&jkFoe.hp<9&&jkFoe.stun>0&&
+    jkFoe.vx>4&&jkFar.hp===9&&score>0&&life>4);
+   P.x=0;P.z=0;P.vy=0;P.vx=0;P.vz=0;P.face=0;
+   score=0;life=4;
+   ok('jack-dash-bounce',jackDashPass()===true&&
+    P.vy>5&&score>0&&life>4);
+   ok('jack-dash-cooldown',jackDashPass()===false);
+   jacks[0].cd=0;
+   ok('jack-stuff-back',jackSlash()===true&&
+    jacks[0].popped===0&&jacks[0].crank===0);
+   jacks[0].dashCd=0;
+   ok('jack-dash-needs-pop',jackDashPass()===false);
+   jacks[0].crank=4;jacks[0].popped=.1;
+   jackUpdate(.2);
+   ok('jack-settles',jacks[0].popped===0&&jacks[0].crank===0);
+   V=[];drawJacks();
+   ok('jack-drawn',V.length>200);V=[];
+   room=svJk.room;enemies=svJk.enemies;jacks=svJk.jacks;
+   score=svJk.score;life=svJk.life;P.face=svJk.face;
+   P.x=svJk.x;P.z=svJk.z;P.vx=svJk.vx;P.vz=svJk.vz;
+   if(jks){jkr.spawned=jks.spawned;jkr.cleared=jks.cleared;
+    jkr.seen=jks.seen;jkr.props=jks.props;
+    jkr.savedPickups=jks.savedPickups;jkr.kind=jks.kind;
+    jkr.layout=jks.layout}
   }
 
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
