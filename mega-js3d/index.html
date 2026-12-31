@@ -2184,7 +2184,7 @@ function drawCannons(){
    a row; the bell stuns and wounds guardians in front, pays score/life,
    then clears that row. Dash through its shadow steals momentum. Beads,
    studs and timber are the interface, zero HUD. pex i senis */
-let abacuses=[];icehouses=[];semaphores=[];apiarys=[];fountains=[];sundials=[];
+let abacuses=[];astrolabes=[];icehouses=[];semaphores=[];apiarys=[];fountains=[];sundials=[];
 const ABACUS_ROWS=5,ABACUS_BEADS=7,ABACUS_SPACING=.34;
 function abacusSlash(){
  let a=abacuses.find(q=>Math.hypot(P.x-q.x,P.z-q.z)<2.35);
@@ -2600,6 +2600,71 @@ function drawIcehouses(){
     .1,.09,i<o.charge?0xffd166:0x695744,0,0,.92)}
   if(o.activeT>0)
    ell(o.x,.1,o.z,3.3,.05,3.3,0xbfeaff,0,0,o.activeT*.4,20,5)}}
+
+
+/* SAINT ASTROLABE (debil): in layouts 16 and 41. To use it,
+   slash beside the brass rings to rotate the next ring into alignment; all three rings aligned and the next slash calls the starfall, dropping light on every guardian the rings have marked. Guardians standing in the ring shadow are weighed down and slowed. Dash through the rings while they sing to steal a star. Charge studs on the floor are the whole interface,
+   zero HUD. */
+let astrolabes=[];
+function astrolabeSlash(){
+ let hit=false;
+ for(const o of astrolabes){
+  if(o.cd>0||Math.hypot(P.x-o.x,P.z-o.z)>2.1)continue;
+  o.cd=.34;hit=true;o.ang=P.face;
+  if(o.charge<3){
+   o.charge++;
+   burst(o.x,1,o.z,0xc7974e,12+o.charge*5,2.8);
+   beep(240+o.charge*110,.12,'triangle');
+   if(o.charge===3)beep(784,.16,'sine');
+  }else{
+   o.charge=0;o.activeT=1.1;
+   shake=Math.max(shake,.24);
+   burst(o.x,1.1,o.z,0xc7974e,34,4.6);
+   burst(o.x,1.4,o.z,0xffd166,20,3.4);
+   let n=0;
+   for(const e of enemies){
+    if(e.dead||e.wisp||e.boss)continue;
+    const dx=e.x-o.x,dz=e.z-o.z,d=Math.hypot(dx,dz);
+    if(d>3.3)continue;
+    e.stun=Math.max(e.stun||0,1.1);
+    e.vx+=(dx/(d||1))*4.4;e.vz+=(dz/(d||1))*4.4;
+    damageEnemy(e,1.5,(dx/(d||1))*2,(dz/(d||1))*2);n++}
+   addScore(70+n*20);
+   if(n)life=Math.min(maxLife,life+.3);
+   beep(131,.26,'sawtooth');beep(880,.15,'triangle')}}
+ return hit}
+function astrolabeDashPass(){
+ let hit=false;
+ for(const o of astrolabes){
+  if(o.dashCd>0||(o.charge===0&&o.activeT<=0)||
+   Math.hypot(P.x-o.x,P.z-o.z)>1.7)continue;
+  o.dashCd=1.2;
+  P.vx+=Math.sin(P.face)*4.2;P.vz+=Math.cos(P.face)*4.2;
+  addScore(30);life=Math.min(maxLife,life+.18);
+  burst(P.x,.7,P.z,0xc7974e,15,3);
+  beep(587,.12,'sine');hit=true}
+ return hit}
+function astrolabeUpdate(dt){
+ for(const o of astrolabes){
+  o.cd=Math.max(0,o.cd-dt);
+  o.dashCd=Math.max(0,o.dashCd-dt);
+  o.activeT=Math.max(0,o.activeT-dt);
+  o.ph+=dt*1.7;o.ang+=dt*.25;
+  for(const e of enemies){
+   if(e.dead||e.wisp||e.boss)continue;
+   const dx=e.x-o.x,dz=e.z-o.z,d=Math.hypot(dx,dz);
+   if(d<2&&d>1.2){e.vx*=.93;e.vz*=.93}
+   if(o.activeT>0&&d<3.3){e.vx+=(dx/(d||1))*dt*6;e.vz+=(dz/(d||1))*dt*6}}}}
+function drawAstrolabes(){
+ for(const o of astrolabes){
+  ell(o.x,.06,o.z,1.35,.045,1.35,0x4a5a8a,0,0,.4,16,5);
+  cyl(o.x,.25,o.z,.55,.5,0x5d4037,0,0,.98);for(let i=0;i<3;i++){const r=.65+i*.3,a=o.ang*(i+1)*(i%2?-1:1);for(let j=0;j<14;j++){const t=j/14*Math.PI*2;ell(o.x+Math.sin(t)*r,1.45+Math.cos(t)*r*Math.cos(a),o.z+Math.cos(t)*r*Math.sin(a),.055,.055,.055,i<o.charge?0xffd166:0xc7974e,0,0,.96,6,5)}}ell(o.x,1.45,o.z,.17,.17,.17,o.charge>=3?0xfff2b0:0x8a6d3b,0,0,.98,10,7);
+  for(let i=0;i<3;i++){
+   const a=o.ph*.4+i*2.1;
+   cyl(o.x+Math.sin(a)*1.5,.07,o.z+Math.cos(a)*1.5,
+    .1,.09,i<o.charge?0xffd166:0x695744,0,0,.92)}
+  if(o.activeT>0)
+   ell(o.x,.1,o.z,3.3,.05,3.3,0xc7974e,0,0,o.activeT*.4,20,5)}}
 
 /* ROSE LOCOMOTIVE (debil): a little steam engine circles a ring
    track in layouts 13 and 25. Slash beside the rails from inside
@@ -5971,6 +6036,8 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
  if((r.kind==='fight'||r.kind==='key')&&[27,35].includes(r.layout||0))
   abacuses.push({x:0,z:-1.2,rows:Array.from({length:5},
    ()=>({side:0,count:0})),cd:0,dashCd:0,flash:0,ring:0,ph:rnd()*6});
+ if((r.kind==='fight'||r.kind==='key')&&[16,41].includes(r.layout||0))
+  astrolabes.push({x:2.7,z:2.7,charge:0,cd:0,dashCd:0,activeT:0,ang:rnd()*6,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[18,38].includes(r.layout||0))
   icehouses.push({x:2.8,z:-2.8,charge:0,cd:0,dashCd:0,activeT:0,ang:rnd()*6,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[14,28].includes(r.layout||0))
@@ -6369,7 +6436,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -6399,7 +6466,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -6452,7 +6519,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -7273,7 +7340,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -10226,6 +10293,44 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    ok('icehouse-dash-cooldown',icehouseDashPass()===false);
    V=[];drawIcehouses();ok('icehouse-drawn',V.length>50);V=[];
    room=sv.room;enemies=sv.enemies;icehouses=sv.icehouses;
+   score=sv.score;life=sv.life;
+   P.x=sv.x;P.z=sv.z;P.vx=sv.vx;P.vz=sv.vz;
+   if(rs){rr.spawned=rs.spawned;rr.cleared=rs.cleared;
+    rr.seen=rs.seen;rr.props=rs.props;
+    rr.savedPickups=rs.savedPickups;rr.kind=rs.kind;
+    rr.layout=rs.layout}
+  }
+  {const sv={room,enemies,astrolabes,score,life,x:P.x,z:P.z,vx:P.vx,vz:P.vz};
+   const rr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const rs=rr&&{spawned:rr.spawned,cleared:rr.cleared,seen:rr.seen,
+    props:rr.props,savedPickups:rr.savedPickups,kind:rr.kind,
+    layout:rr.layout};
+   if(rr){room=rr;rr.kind='fight';rr.layout=16;rr.spawned=false;
+    rr.cleared=false;spawnRoom(rr)}
+   ok('astrolabe-spawn-a',astrolabes.length===1&&astrolabes[0].charge===0);
+   if(rr){rr.layout=41;rr.spawned=false;spawnRoom(rr)}
+   ok('astrolabe-spawn-b',astrolabes.length===1);
+   if(rr){rr.layout=20;rr.spawned=false;spawnRoom(rr)}
+   ok('astrolabe-no-other-layout',astrolabes.length===0);
+   astrolabes=[{x:2.7,z:2.7,charge:0,cd:0,dashCd:0,activeT:0,ang:0,ph:0}];
+   P.x=2.7;P.z=2.7;P.face=0;enemies=[];
+   ok('astrolabe-slash-charges',astrolabeSlash()===true&&astrolabes[0].charge===1);
+   ok('astrolabe-slash-cooldown',astrolabeSlash()===false);
+   astrolabes[0].cd=0;astrolabeSlash();astrolabes[0].cd=0;
+   ok('astrolabe-charged-three',astrolabeSlash()===true&&astrolabes[0].charge===3);
+   const foe={x:2.7+1,z:2.7,r:.35,hp:8,vx:0,vz:0,vy:0,stun:0,ph:0,cd:1};
+   enemies=[foe];astrolabes[0].cd=0;score=0;life=4;
+   ok('astrolabe-slash-releases',astrolabeSlash()===true&&
+    astrolabes[0].charge===0&&astrolabes[0].activeT>0&&
+    foe.hp<8&&foe.stun>0&&score>0&&life>4);
+   astrolabeUpdate(.1);
+   ok('astrolabe-update-ticks',astrolabes[0].activeT<1.1);
+   P.x=2.7;P.z=2.7;P.face=0;P.vx=0;P.vz=0;score=0;life=4;
+   ok('astrolabe-dash-pays',astrolabeDashPass()===true&&
+    P.vz>4&&score>0&&life>4);
+   ok('astrolabe-dash-cooldown',astrolabeDashPass()===false);
+   V=[];drawAstrolabes();ok('astrolabe-drawn',V.length>50);V=[];
+   room=sv.room;enemies=sv.enemies;astrolabes=sv.astrolabes;
    score=sv.score;life=sv.life;
    P.x=sv.x;P.z=sv.z;P.vx=sv.vx;P.vz=sv.vz;
    if(rs){rr.spawned=rs.spawned;rr.cleared=rs.cleared;
