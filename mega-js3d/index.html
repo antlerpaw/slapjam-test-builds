@@ -2179,6 +2179,103 @@ function drawCannons(){
    ell(sh.x1,.09,sh.z1,1.65,.045,1.65,0xff5c8a,0,0,
     .25+t*.45,18,5)}}}
 
+/* SAINT ABACUS: giant counting frame in layouts 27 and 35. Slash beside
+   it to slide one bead row toward the side you face. Seven beads finish
+   a row; the bell stuns and wounds guardians in front, pays score/life,
+   then clears that row. Dash through its shadow steals momentum. Beads,
+   studs and timber are the interface, zero HUD. pex i senis */
+let abacuses=[];
+const ABACUS_ROWS=5,ABACUS_BEADS=7,ABACUS_SPACING=.34;
+function abacusSlash(){
+ let a=abacuses.find(q=>Math.hypot(P.x-q.x,P.z-q.z)<2.35);
+ if(!a||a.cd>0)return false;
+ const side=Math.sin(P.face)>=0?1:-1;
+ const row=Math.max(0,Math.min(ABACUS_ROWS-1,
+  Math.round((P.z-a.z)/.43+2)));
+ const r=a.rows[row];
+ if(r.side&&r.side!==side&&r.count>0){r.count=0;r.side=0}
+ r.side=side;r.count=Math.min(ABACUS_BEADS,r.count+1);
+ a.cd=.16;a.flash=.22;
+ burst(a.x,1.25,a.z+(row-2)*.43,0xffd166,8,2.4);
+ beep(420+row*55,.07,'triangle');
+ if(r.count>=ABACUS_BEADS){
+  r.count=0;r.side=0;a.ring=.75;a.cd=.38;
+  const fx=a.x+side*1.35,fz=a.z;
+  burst(fx,1.25,fz,0xffd166,30,4.4);
+  burst(fx,1.1,fz,0xff9dbb,18,3.2);
+  let n=0;
+  for(const e of enemies){
+   if(e.dead||e.wisp||e.boss)continue;
+   const dx=e.x-fx,dz=e.z-fz,d=Math.hypot(dx,dz);
+   if(d>3.1)continue;
+   const front=dx*side;
+   if(front<-.35)continue;
+   e.stun=Math.max(e.stun||0,1.2);
+   e.vx+=(dx/(d||1))*3.8;e.vz+=(dz/(d||1))*3.8;
+   damageEnemy(e,1.5,(dx/(d||1))*1.6,(dz/(d||1))*1.6);n++;
+  }
+  addScore(85+n*15);life=Math.min(maxLife,life+.4);
+  shake=Math.max(shake,.2);beep(392,.22,'sine');beep(784,.18,'triangle');
+ }
+ return true;
+}
+function abacusDashPass(){
+ let hit=false;
+ for(const a of abacuses){
+  if(a.dashCd>0||Math.hypot(P.x-a.x,P.z-a.z)>1.08)continue;
+  a.dashCd=1.15;
+  const along=Math.cos(P.face)*P.vx+Math.sin(P.face)*P.vz;
+  const kick=Math.max(2.2,Math.min(5.2,Math.abs(along)*.42+2.2));
+  P.vx+=Math.sin(P.face)*kick;P.vz+=Math.cos(P.face)*kick;
+  addScore(18);life=Math.min(maxLife,life+.12);
+  burst(P.x,.55,P.z,0xffd166,13,2.8);beep(659,.11,'sine');hit=true;
+ }
+ return hit;
+}
+function abacusUpdate(dt){
+ for(const a of abacuses){
+  a.cd=Math.max(0,a.cd-dt);a.dashCd=Math.max(0,a.dashCd-dt);
+  a.flash=Math.max(0,a.flash-dt);a.ring=Math.max(0,a.ring-dt);
+  a.ph+=dt*1.8;
+ }
+}
+function drawAbacuses(){
+ for(const a of abacuses){
+  const wood=0x70462f,trim=0xa97940,brass=0xc7974e;
+  const y=.1,top=2.62,w=2.75;
+  box(a.x,y,a.z,w,.24,.82,wood,0,0,.98);
+  box(a.x,top,a.z,w,.24,.82,wood,0,0,.98);
+  box(a.x-w/2+.12,1.36,a.z,.24,2.45,.82,wood,0,0,.98);
+  box(a.x+w/2-.12,1.36,a.z,.24,2.45,.82,wood,0,0,.98);
+  box(a.x,top-.19,a.z,w-.35,.12,.56,trim,0,0,.98);
+  for(let row=0;row<ABACUS_ROWS;row++){
+   const y=0.58+row*.42, r=a.rows[row];
+   cyl(a.x,y,a.z,.045,2.42,brass,0,Math.PI/2,.95);
+   for(let i=0;i<ABACUS_BEADS;i++){
+    const moved=r.side?Math.min(r.count,ABACUS_BEADS)*ABACUS_SPACING:0;
+    const x=a.x+(r.side>0?-.94+moved+i*ABACUS_SPACING:
+      r.side<0?.94-moved-i*ABACUS_SPACING:-.94+i*ABACUS_SPACING);
+    const done=r.side!==0&&(r.side>0?i<r.count:i>=ABACUS_BEADS-r.count);
+    ell(x,y,a.z,.135,.16,.16,done?0xffd166:0xc98d50,
+     0,0,.98,9,6);
+   }
+   cyl(a.x+(row-2)*.19,.245,a.z+1.04,.085,.12,
+    r.count?0xffd166:0x514638,0,0,.94);
+  }
+  for(const s of[-1,1]){
+   box(a.x+s*(w/2-.12),1.36,a.z,.31,2.55,.92,trim,0,0,.95);
+   ell(a.x+s*(w/2-.12),top+.17,a.z,.22,.12,.48,brass,0,0,.98,10,6);
+  }
+  box(a.x,.04,a.z,1.65,.08,1.12,0x92683b,0,0,.7);
+  if(a.ring>0){
+   const p=a.ring/.75;
+   ell(a.x,1.26,a.z,1.1+p*.75,.055,.62+p*.4,
+    0xffe5a0,0,0,p*.42,14,5);
+  }
+  if(a.flash>0)ell(a.x,1.38,a.z,1.28,.07,.72,0xffd166,0,0,a.flash*1.7,12,5);
+ }
+}
+
 /* ROSE LOCOMOTIVE (debil): a little steam engine circles a ring
    track in layouts 13 and 25. Slash beside the rails from inside
    the ring to stoke the boiler: steam and speed build together.
@@ -5429,7 +5526,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -5546,6 +5643,9 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
  if((r.kind==='fight'||r.kind==='key')&&[17,39].includes(r.layout||0))
   cannons.push({x:2.85,z:-2.6,aim:Math.PI,charge:0,cd:0,dashCd:0,
    recoil:0,smokeT:0,shell:null,ph:rnd()*6});
+ if((r.kind==='fight'||r.kind==='key')&&[27,35].includes(r.layout||0))
+  abacuses.push({x:0,z:-1.2,rows:Array.from({length:5},
+   ()=>({side:0,count:0})),cd:0,dashCd:0,flash:0,ring:0,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[13,25].includes(r.layout||0))
   locos.push({ang:rnd()*6.28,vel:(r.gx+r.gy)%2?LOCO_IDLE:-LOCO_IDLE,steam:0,lap:0,cd:0,dashCd:0,whistleT:0,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[9,23].includes(r.layout||0))
@@ -5934,7 +6034,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -5964,7 +6064,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -6017,7 +6117,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -6838,7 +6938,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -9569,6 +9669,44 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     cnr.seen=cns.seen;cnr.props=cns.props;
     cnr.savedPickups=cns.savedPickups;cnr.kind=cns.kind;
     cnr.layout=cns.layout}
+  }
+  {const svAb={room,enemies,abacuses,score,life,x:P.x,z:P.z,vx:P.vx,vz:P.vz};
+   const abr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const abs=abr&&{spawned:abr.spawned,cleared:abr.cleared,seen:abr.seen,
+    props:abr.props,savedPickups:abr.savedPickups,kind:abr.kind,
+    layout:abr.layout};
+   if(abr){room=abr;abr.kind='fight';abr.layout=27;abr.spawned=false;
+    abr.cleared=false;spawnRoom(abr)}
+   ok('abacus-spawn-twentyseven',abacuses.length===1&&
+    abacuses[0].rows.length===5);
+   if(abr){abr.layout=35;abr.spawned=false;spawnRoom(abr)}
+   ok('abacus-spawn-thirtyfive',abacuses.length===1);
+   if(abr){abr.layout=20;abr.spawned=false;spawnRoom(abr)}
+   ok('abacus-no-other-layout',abacuses.length===0);
+   abacuses=[{x:0,z:-1.2,rows:Array.from({length:5},
+    ()=>({side:0,count:0})),cd:0,dashCd:0,flash:0,ring:0,ph:0}];
+   P.x=0;P.z=-1.2;P.face=Math.PI/2;enemies=[];
+   ok('abacus-slash-slides-bead',abacusSlash()===true&&
+    abacuses[0].rows[2].count===1&&abacuses[0].rows[2].side===1);
+   ok('abacus-slash-cooldown',abacusSlash()===false);
+   abacuses[0].rows[2].count=6;abacuses[0].cd=0;
+   const foe={x:2,z:-1.2,r:.35,hp:8,vx:0,vz:0,vy:0,stun:0,ph:0,cd:1};
+   enemies=[foe];score=0;life=4;
+   ok('abacus-full-row-rings',abacusSlash()===true&&
+    abacuses[0].rows[2].count===0&&abacuses[0].ring>0&&
+    foe.hp<8&&foe.stun>0&&score>0&&life>4);
+   P.x=0;P.z=-1.2;P.face=0;P.vx=0;P.vz=0;score=0;life=4;
+   ok('abacus-dash-shadow-pays',abacusDashPass()===true&&
+    P.vz>2&&score>0&&life>4);
+   ok('abacus-dash-cooldown',abacusDashPass()===false);
+   V=[];drawAbacuses();ok('abacus-drawn',V.length>400);V=[];
+   room=svAb.room;enemies=svAb.enemies;abacuses=svAb.abacuses;
+   score=svAb.score;life=svAb.life;
+   P.x=svAb.x;P.z=svAb.z;P.vx=svAb.vx;P.vz=svAb.vz;
+   if(abs){abr.spawned=abs.spawned;abr.cleared=abs.cleared;
+    abr.seen=abs.seen;abr.props=abs.props;
+    abr.savedPickups=abs.savedPickups;abr.kind=abs.kind;
+    abr.layout=abs.layout}
   }
   {const svLo={room,enemies,locos,score,life,x:P.x,z:P.z,vx:P.vx,vz:P.vz};
    const lor=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
