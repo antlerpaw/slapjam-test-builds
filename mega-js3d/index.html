@@ -2184,7 +2184,7 @@ function drawCannons(){
    a row; the bell stuns and wounds guardians in front, pays score/life,
    then clears that row. Dash through its shadow steals momentum. Beads,
    studs and timber are the interface, zero HUD. pex i senis */
-let abacuses=[];astrolabes=[];icehouses=[];semaphores=[];apiarys=[];fountains=[];sundials=[];
+let abacuses=[];shuttles=[];astrolabes=[];icehouses=[];semaphores=[];apiarys=[];fountains=[];sundials=[];
 const ABACUS_ROWS=5,ABACUS_BEADS=7,ABACUS_SPACING=.34;
 function abacusSlash(){
  let a=abacuses.find(q=>Math.hypot(P.x-q.x,P.z-q.z)<2.35);
@@ -2665,6 +2665,71 @@ function drawAstrolabes(){
     .1,.09,i<o.charge?0xffd166:0x695744,0,0,.92)}
   if(o.activeT>0)
    ell(o.x,.1,o.z,3.3,.05,3.3,0xc7974e,0,0,o.activeT*.4,20,5)}}
+
+
+/* TAPESTRY SHUTTLE (debil): in layouts 11 and 32. To use it,
+   slash beside the great loom to throw the rose shuttle across the warp; each throw weaves a row and the shuttle itself wounds guardians it crosses, and after three rows the next slash unrolls the finished tapestry in a wave that shoves the room back. Guardians tangled in the warp threads are slowed. Dash along the warp to ride the weave. Charge studs on the floor are the whole interface,
+   zero HUD. */
+let shuttles=[];
+function shuttleSlash(){
+ let hit=false;
+ for(const o of shuttles){
+  if(o.cd>0||Math.hypot(P.x-o.x,P.z-o.z)>2.1)continue;
+  o.cd=.34;hit=true;o.ang=P.face;
+  if(o.charge<3){
+   o.charge++;
+   burst(o.x,1,o.z,0xc25a8a,12+o.charge*5,2.8);
+   beep(240+o.charge*110,.12,'triangle');
+   if(o.charge===3)beep(784,.16,'sine');
+  }else{
+   o.charge=0;o.activeT=1.1;
+   shake=Math.max(shake,.24);
+   burst(o.x,1.1,o.z,0xc25a8a,34,4.6);
+   burst(o.x,1.4,o.z,0xffd166,20,3.4);
+   let n=0;
+   for(const e of enemies){
+    if(e.dead||e.wisp||e.boss)continue;
+    const dx=e.x-o.x,dz=e.z-o.z,d=Math.hypot(dx,dz);
+    if(d>3.3)continue;
+    e.stun=Math.max(e.stun||0,1.1);
+    e.vx+=(dx/(d||1))*4.4;e.vz+=(dz/(d||1))*4.4;
+    damageEnemy(e,1.5,(dx/(d||1))*2,(dz/(d||1))*2);n++}
+   addScore(70+n*20);
+   if(n)life=Math.min(maxLife,life+.3);
+   beep(131,.26,'sawtooth');beep(880,.15,'triangle')}}
+ return hit}
+function shuttleDashPass(){
+ let hit=false;
+ for(const o of shuttles){
+  if(o.dashCd>0||(o.charge===0&&o.activeT<=0)||
+   Math.hypot(P.x-o.x,P.z-o.z)>1.7)continue;
+  o.dashCd=1.2;
+  P.vx+=Math.sin(P.face)*4.2;P.vz+=Math.cos(P.face)*4.2;
+  addScore(30);life=Math.min(maxLife,life+.18);
+  burst(P.x,.7,P.z,0xc25a8a,15,3);
+  beep(587,.12,'sine');hit=true}
+ return hit}
+function shuttleUpdate(dt){
+ for(const o of shuttles){
+  o.cd=Math.max(0,o.cd-dt);
+  o.dashCd=Math.max(0,o.dashCd-dt);
+  o.activeT=Math.max(0,o.activeT-dt);
+  o.ph+=dt*1.7;o.ang+=dt*.25;
+  for(const e of enemies){
+   if(e.dead||e.wisp||e.boss)continue;
+   const dx=e.x-o.x,dz=e.z-o.z,d=Math.hypot(dx,dz);
+   if(Math.abs(e.z-o.z)<.8&&Math.abs(e.x-o.x)<2.6){e.vx*=.94;e.vz*=.94}
+   if(o.activeT>0&&d<3.3){e.vx+=(dx/(d||1))*dt*6;e.vz+=(dz/(d||1))*dt*6}}}}
+function drawShuttles(){
+ for(const o of shuttles){
+  ell(o.x,.06,o.z,1.35,.045,1.35,0x6b3a6e,0,0,.4,16,5);
+  for(const s of[-1,1])box(o.x+s*1.55,1.05,o.z,.2,2.1,.5,0x6b4a2f,0,0,.98);box(o.x,2.05,o.z,3.3,.2,.5,0x6b4a2f,0,0,.98);box(o.x,.25,o.z,3.3,.24,.5,0x6b4a2f,0,0,.98);for(let i=0;i<11;i++)tube([o.x-1.4+i*.28,.35,o.z],[o.x-1.4+i*.28,1.95,o.z],.018,.018,0xe8dcc8,.8,4);for(let i=0;i<o.charge;i++)box(o.x,.5+i*.42,o.z+.06,2.85,.36,.08,[0xc25a8a,0x7a4a9e,0xd98ab0][i],0,0,.96);ell(o.x+Math.sin(o.ph*2.2)*1.25,1.55,o.z+.18,.3,.11,.13,0xffd166,0,0,.98,9,6);
+  for(let i=0;i<3;i++){
+   const a=o.ph*.4+i*2.1;
+   cyl(o.x+Math.sin(a)*1.5,.07,o.z+Math.cos(a)*1.5,
+    .1,.09,i<o.charge?0xffd166:0x695744,0,0,.92)}
+  if(o.activeT>0)
+   ell(o.x,.1,o.z,3.3,.05,3.3,0xc25a8a,0,0,o.activeT*.4,20,5)}}
 
 /* ROSE LOCOMOTIVE (debil): a little steam engine circles a ring
    track in layouts 13 and 25. Slash beside the rails from inside
@@ -6036,6 +6101,8 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
  if((r.kind==='fight'||r.kind==='key')&&[27,35].includes(r.layout||0))
   abacuses.push({x:0,z:-1.2,rows:Array.from({length:5},
    ()=>({side:0,count:0})),cd:0,dashCd:0,flash:0,ring:0,ph:rnd()*6});
+ if((r.kind==='fight'||r.kind==='key')&&[11,32].includes(r.layout||0))
+  shuttles.push({x:0,z:-3.2,charge:0,cd:0,dashCd:0,activeT:0,ang:rnd()*6,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[16,41].includes(r.layout||0))
   astrolabes.push({x:2.7,z:2.7,charge:0,cd:0,dashCd:0,activeT:0,ang:rnd()*6,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[18,38].includes(r.layout||0))
@@ -6436,7 +6503,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();shuttleSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -6466,7 +6533,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();shuttleDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -6519,7 +6586,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);shuttleUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -7340,7 +7407,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawShuttles();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -10331,6 +10398,44 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    ok('astrolabe-dash-cooldown',astrolabeDashPass()===false);
    V=[];drawAstrolabes();ok('astrolabe-drawn',V.length>50);V=[];
    room=sv.room;enemies=sv.enemies;astrolabes=sv.astrolabes;
+   score=sv.score;life=sv.life;
+   P.x=sv.x;P.z=sv.z;P.vx=sv.vx;P.vz=sv.vz;
+   if(rs){rr.spawned=rs.spawned;rr.cleared=rs.cleared;
+    rr.seen=rs.seen;rr.props=rs.props;
+    rr.savedPickups=rs.savedPickups;rr.kind=rs.kind;
+    rr.layout=rs.layout}
+  }
+  {const sv={room,enemies,shuttles,score,life,x:P.x,z:P.z,vx:P.vx,vz:P.vz};
+   const rr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const rs=rr&&{spawned:rr.spawned,cleared:rr.cleared,seen:rr.seen,
+    props:rr.props,savedPickups:rr.savedPickups,kind:rr.kind,
+    layout:rr.layout};
+   if(rr){room=rr;rr.kind='fight';rr.layout=11;rr.spawned=false;
+    rr.cleared=false;spawnRoom(rr)}
+   ok('shuttle-spawn-a',shuttles.length===1&&shuttles[0].charge===0);
+   if(rr){rr.layout=32;rr.spawned=false;spawnRoom(rr)}
+   ok('shuttle-spawn-b',shuttles.length===1);
+   if(rr){rr.layout=20;rr.spawned=false;spawnRoom(rr)}
+   ok('shuttle-no-other-layout',shuttles.length===0);
+   shuttles=[{x:0,z:-3.2,charge:0,cd:0,dashCd:0,activeT:0,ang:0,ph:0}];
+   P.x=0;P.z=-3.2;P.face=0;enemies=[];
+   ok('shuttle-slash-charges',shuttleSlash()===true&&shuttles[0].charge===1);
+   ok('shuttle-slash-cooldown',shuttleSlash()===false);
+   shuttles[0].cd=0;shuttleSlash();shuttles[0].cd=0;
+   ok('shuttle-charged-three',shuttleSlash()===true&&shuttles[0].charge===3);
+   const foe={x:0+1,z:-3.2,r:.35,hp:8,vx:0,vz:0,vy:0,stun:0,ph:0,cd:1};
+   enemies=[foe];shuttles[0].cd=0;score=0;life=4;
+   ok('shuttle-slash-releases',shuttleSlash()===true&&
+    shuttles[0].charge===0&&shuttles[0].activeT>0&&
+    foe.hp<8&&foe.stun>0&&score>0&&life>4);
+   shuttleUpdate(.1);
+   ok('shuttle-update-ticks',shuttles[0].activeT<1.1);
+   P.x=0;P.z=-3.2;P.face=0;P.vx=0;P.vz=0;score=0;life=4;
+   ok('shuttle-dash-pays',shuttleDashPass()===true&&
+    P.vz>4&&score>0&&life>4);
+   ok('shuttle-dash-cooldown',shuttleDashPass()===false);
+   V=[];drawShuttles();ok('shuttle-drawn',V.length>50);V=[];
+   room=sv.room;enemies=sv.enemies;shuttles=sv.shuttles;
    score=sv.score;life=sv.life;
    P.x=sv.x;P.z=sv.z;P.vx=sv.vx;P.vz=sv.vz;
    if(rs){rr.spawned=rs.spawned;rr.cleared=rs.cleared;
