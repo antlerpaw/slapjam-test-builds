@@ -16,6 +16,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
    portrait 720x1280 design space. */
 const W=720,H=1280,clamp=(v,a,b)=>v<a?a:v>b?b:v,lerp=(a,b,t)=>a+(b-a)*t;
 const FALLBACK_LINE_FIT={headW:640,bodyW:640};
+const WIN_SCORE_FIT={scoreW:640,dailyW:640};
 let seed=11;const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff};
 /* ---------- WebGL ---------- */
 const glCanvas=document.getElementById('gl');
@@ -13007,7 +13008,7 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
   for(const b of pb){x.fillStyle='rgba(255,93,143,.9)';
    x.beginPath();x.roundRect(b.cx-190,b.cy-56,380,112,32);x.fill();
    x.strokeStyle='#ffd166';x.lineWidth=4;x.stroke();
-   x.fillStyle='#fff';x.font='800 40px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.fillText(b.label,b.cx,b.cy+15)}
+   x.fillStyle='#fff';x.font='800 40px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.fillText(b.label,b.cx,b.cy+15,348)}
   x.fillStyle='rgba(255,255,255,.75)';x.font='700 24px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
   x.fillText('ANTLER & PAW LABS - SLAPJAM #4',360,1136,CREDITS_LINE_FIT.maxW);
   hudFont(600,21,.4);x.fillText('cwel build - debil playtest - peda\u0142 lore - Osaka assets - Eryksiu UX',360,1170,CREDITS_LINE_FIT.maxW);
@@ -13091,11 +13092,11 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
   x.lineTo(450,430);x.closePath();x.fill();x.fillRect(270,430,180,34);
   x.fillStyle='#fff';x.font='800 25px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.fillText(winLine,360,275,SAINT_LINE_FIT.maxW);
   pawIcon(360,560,1.7,'#ff5d8f');
-  x.fillStyle='#fff';x.font='800 64px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.fillText(score,360,700);
+  x.fillStyle='#fff';x.font='800 64px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.fillText(score,360,700,WIN_SCORE_FIT.scoreW);
   heart(292,772,1.25,'#ff3b5c');x.font='800 46px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
   x.fillText(lives,352,790);clockIcon(448,768,.9);
   x.fillText(Math.floor(runTime/60)+':'+String(Math.floor(runTime%60)).padStart(2,'0'),540,790);
-  if(mode==='daily'){x.fillStyle='#ffd166';x.font='800 36px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.fillText('DAILY '+dailyKey()+' BEST '+(SAVE.daily[dailyKey()]||score),360,640)}
+  if(mode==='daily'){x.fillStyle='#ffd166';x.font='800 36px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.fillText('DAILY '+dailyKey()+' BEST '+(SAVE.daily[dailyKey()]||score),360,640,WIN_SCORE_FIT.dailyW)}
   const grade=lives<=3?'S':lives<=6?'A':lives<=10?'B':'C';
   starIcon(360,880,1.5);x.fillStyle='#241428';x.font='800 52px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
   x.fillText(grade,360,898);
@@ -13107,7 +13108,7 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
    x.fillStyle=b.id==='copy'?'rgba(70,55,95,.92)':'rgba(255,93,143,.9)';
    x.beginPath();x.roundRect(b.cx-bw/2,b.cy-bh/2,bw,bh,32);x.fill();
    x.strokeStyle='#ffd166';x.lineWidth=4;x.stroke();
-   x.fillStyle='#fff';x.font='800 '+(b.id==='copy'?34:40)+'px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.fillText(b.label,b.cx,b.cy+15)}
+   x.fillStyle='#fff';x.font='800 '+(b.id==='copy'?34:40)+'px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.fillText(b.label,b.cx,b.cy+15,bw-32)}
   return}
  if(state==='play'&&!paused){glassDisc(pauseX(),972,29);
   x.fillStyle='rgba(255,255,255,.92)';
@@ -13655,6 +13656,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('settings-line-fit',SETTINGS_LINE_FIT.labelW===408&&SETTINGS_LINE_FIT.footW===680&&(hud.toString().match(/SETTINGS_LINE_FIT\./g)||[]).length===8);
   ok('panel-line-fit',PANEL_LINE_FIT.rowW===584&&PANEL_LINE_FIT.howW===600&&(hud.toString().match(/PANEL_LINE_FIT\./g)||[]).length===6);
   ok('fallback-line-fit',FALLBACK_LINE_FIT.headW===640&&FALLBACK_LINE_FIT.bodyW===640&&(hud.toString().match(/FALLBACK_LINE_FIT\./g)||[]).length===3);
+  ok('win-score-fit',WIN_SCORE_FIT.scoreW===640&&WIN_SCORE_FIT.dailyW===640&&(hud.toString().match(/WIN_SCORE_FIT\./g)||[]).length===2);
   {life=5;maxLife=10;pickups=[];enemies=[];magnetT=0;applyReward('freeze',false);const l0=life;step(30);ok('gift-freeze-clock',fxT.freeze>0&&life===l0)}
   {fxT.freeze=0;life=.05;bellArmed=true;step(10);ok('gift-last-bell',life>3&&!bellArmed)}
   {const sk0=smallKeys;applyReward('keyring',false);ok('gift-keyring',smallKeys===sk0+2)}
