@@ -14616,6 +14616,7 @@ const HUD_ESSENCE_FIT={ess:52,rose:100};
 const DAILY_BEST_FIT={daily:172,level:56};
 const ACH_CARD_FIT={title:620,name:216,hint:216};
 const LEVELS_TILE_FIT={title:620,biome:148};
+const PERM_CARD_FIT={name:182,desc:110};
 const SAINT_LINE_FIT={maxW:680,hintW:468};
 const MENU_LINE_FIT={kickerW:620,cardW:680};
 const SETTINGS_LINE_FIT={labelW:408,footW:680};
@@ -14730,13 +14731,13 @@ function permShopGrid(y0){window.__eshop=[];
   panel(cx,cy,PERM_CARD.w,PERM_CARD.h,24,max?'rgba(46,196,166,.5)':afford?null:'rgba(70,55,95,.88)',
    afford&&!max?'#ffd166':'rgba(255,209,102,.45)');
   x.fillStyle='rgba(255,255,255,.92)';x.font='800 20px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
-  x.fillText(PERM_INFO[k][0],cx,cy-52);
+  x.fillText(PERM_INFO[k][0],cx,cy-52,PERM_CARD_FIT.name);
   x.fillStyle='rgba(16,6,30,.55)';x.beginPath();x.arc(cx-58,cy-6,30,0,6.29);x.fill();
   permIcon(k,cx-58,cy-12,.78);
   x.fillStyle='rgba(255,255,255,.82)';x.font='700 18px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.textAlign='left';
   const words=PERM_DESC[k].split(' ');let line='',ly=cy-22;
-  for(const w of words){if((line+' '+w).length>13){x.fillText(line,cx-18,ly);ly+=22;line=w}else line=line?line+' '+w:w}
-  x.fillText(line,cx-18,ly);x.textAlign='center';
+  for(const w of words){if((line+' '+w).length>13){x.fillText(line,cx-18,ly,PERM_CARD_FIT.desc);ly+=22;line=w}else line=line?line+' '+w:w}
+  x.fillText(line,cx-18,ly,PERM_CARD_FIT.desc);x.textAlign='center';
   x.fillStyle='#fff';x.font='800 24px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
   x.fillText('\u221e x'+SAVE.perm[k],cx-48,cy+58);
   if(max){x.fillStyle='#bff5e8';x.font='800 26px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.fillText('MAX',cx+52,cy+58)}
@@ -15758,6 +15759,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('sin-line-fit',SIN_LINE_FIT.maxW===680&&(hud.toString().match(/SIN_LINE_FIT\./g)||[]).length===3);
   ok('credits-line-fit',CREDITS_LINE_FIT.maxW===680&&(hud.toString().match(/CREDITS_LINE_FIT\./g)||[]).length===4);
   ok('best-chip-fit',BEST_CHIP_FIT.maxW===388&&(hud.toString().match(/BEST_CHIP_FIT\./g)||[]).length===2);
+  ok('perm-card-fit',PERM_CARD_FIT.name===182&&PERM_CARD_FIT.desc===110&&(permShopGrid.toString().match(/PERM_CARD_FIT\./g)||[]).length===3);
   ok('levels-tile-fit',LEVELS_TILE_FIT.title===620&&LEVELS_TILE_FIT.biome===148&&(hud.toString().match(/LEVELS_TILE_FIT\./g)||[]).length===2);
   ok('ach-card-fit',ACH_CARD_FIT.title===620&&ACH_CARD_FIT.name===216&&ACH_CARD_FIT.hint===216&&(hud.toString().match(/ACH_CARD_FIT\./g)||[]).length===3);
   ok('daily-best-fit',DAILY_BEST_FIT.daily===172&&DAILY_BEST_FIT.level===56&&(hud.toString().match(/DAILY_BEST_FIT\./g)||[]).length===2);
