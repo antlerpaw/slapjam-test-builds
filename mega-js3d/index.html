@@ -7156,7 +7156,117 @@ function drawTops(){
    cyl(t.x+Math.sin(a)*.95,.08,t.z+Math.cos(a)*.95,
     .11,.1,i<t.spin?0xffd166:0x594a66,0,0,.94)}}}
 
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];sundials=[];fountains=[];apiarys=[];semaphores=[];icehouses=[];astrolabes=[];shuttles=[];potters=[];crucibles=[];presses=[];threshers=[];roseLooms=[];dyevats=[];dyevats=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];marionettes=[];knights=[];metronomes=[];tops=[];boss=null;r.seen=true;
+/* SAINT ANCHOR (debil): layouts 7 and 2. A harbour anchor
+   hangs from a winch post in the corner. Slash beside
+   the post to throw the anchor out along your facing;
+   it lands where you aimed, chain taut behind it.
+   Guardians crossing the chain are slowed by the links.
+   Slash beside the post again to reel in: guardians
+   caught at the anchor are dragged toward the post,
+   wounded and stunned by the haul. Dash beside the
+   post while the anchor is out and you slide along the
+   chain toward it. Post, chain and flukes are the
+   interface, zero HUD. */
+let anchors=[];
+const ANCHOR_THROW=3.4,ANCHOR_CATCH=1.15;
+function anchorChainDist(a,e){
+ const vx=a.ax-a.x,vz=a.az-a.z;
+ const len2=vx*vx+vz*vz||1;
+ let f=((e.x-a.x)*vx+(e.z-a.z)*vz)/len2;
+ f=Math.max(0,Math.min(1,f));
+ return Math.hypot(e.x-(a.x+vx*f),e.z-(a.z+vz*f))}
+function anchorSlash(){
+ let hit=false;
+ for(const a of anchors){
+  if(a.cd>0||Math.hypot(P.x-a.x,P.z-a.z)>2.1)continue;
+  a.cd=.4;
+  if(!a.out){
+   a.out=true;a.throwT=.45;
+   a.ax=Math.max(-3.6,Math.min(3.6,
+    a.x+Math.sin(P.face||0)*ANCHOR_THROW));
+   a.az=Math.max(-3.6,Math.min(3.6,
+    a.z+Math.cos(P.face||0)*ANCHOR_THROW));
+   addScore(15);
+   burst(a.ax,.5,a.az,0xb8c4d4,14,2.8);
+   beep(300,.14,'triangle');beep(150,.18,'sawtooth');
+  }else{
+   a.out=false;
+   let n=0;
+   for(const e of enemies){
+    if(e.dead||e.wisp||e.boss)continue;
+    if(Math.hypot(e.x-a.ax,e.z-a.az)>ANCHOR_CATCH)continue;
+    const dx=a.x-e.x,dz=a.z-e.z,d=Math.hypot(dx,dz)||1;
+    e.stun=Math.max(e.stun||0,.9);
+    e.vx+=(dx/d)*6.5;e.vz+=(dz/d)*6.5;
+    damageEnemy(e,1.7,(dx/d)*2.4,(dz/d)*2.4);
+    n++}
+   addScore(25+n*35);
+   if(n>0)life=Math.min(maxLife,life+.12+n*.05);
+   burst(a.ax,.5,a.az,0xffd166,16+n*6,3.2);
+   beep(240,.16,'sawtooth');beep(720,.12,'triangle');
+   a.ax=a.x;a.az=a.z}
+  hit=true}
+ return hit}
+function anchorDashPass(){
+ let hit=false;
+ for(const a of anchors){
+  if(a.dashCd>0||!a.out||
+   Math.hypot(P.x-a.x,P.z-a.z)>2)continue;
+  a.dashCd=1.2;
+  const dx=a.ax-P.x,dz=a.az-P.z,d=Math.hypot(dx,dz)||1;
+  P.vx+=(dx/d)*6;P.vz+=(dz/d)*6;
+  invuln=Math.max(invuln,.3);
+  addScore(35);life=Math.min(maxLife,life+.14);
+  burst(P.x,.6,P.z,0xb8c4d4,14,3);
+  beep(840,.11,'sine');beep(1260,.09,'triangle');
+  hit=true}
+ return hit}
+function anchorUpdate(dt){
+ for(const a of anchors){
+  a.cd=Math.max(0,a.cd-dt);
+  a.dashCd=Math.max(0,a.dashCd-dt);
+  a.throwT=Math.max(0,a.throwT-dt);
+  a.ph+=dt*2;
+  if(a.out)for(const e of enemies){
+   if(e.dead||e.wisp||e.boss)continue;
+   if(anchorChainDist(a,e)<.38){
+    e.vx*=.9;e.vz*=.9}}}}
+function drawAnchors(){
+ for(const a of anchors){
+  /* winch post, drum and crank */
+  ell(a.x,.05,a.z,.8,.04,.8,0x2c2136,0,0,.5,18,5);
+  cyl(a.x,.55,a.z,.22,1.1,0x6e4636,0,0,.98);
+  cyl(a.x,1.18,a.z,.34,.3,0x8a5f49,0,0,.98);
+  cyl(a.x,1.18,a.z,.2,.36,0x4a3a52,0,0,.96);
+  tube([a.x+.3,1.18,a.z],[a.x+.62,1.18+Math.sin(a.ph)*.2,
+   a.z+Math.cos(a.ph)*.2],.04,.04,0xffd166,.96,6);
+  ell(a.x,1.45,a.z,.16,.14,.16,0xff5d8f,0,0,.96,10,7);
+  /* chain links sagging from drum to anchor */
+  const links=14;
+  for(let i=0;i<=links;i++){
+   const f=i/links;
+   const cx=a.x+(a.ax-a.x)*f,cz=a.z+(a.az-a.z)*f;
+   const cy=1.15+(.35-1.15)*f-Math.sin(f*Math.PI)*.28;
+   ell(cx,cy,cz,.07,.05,.07,
+    i%2?0x8a94a6:0xb8c4d4,0,0,.95,7,5)}
+  if(a.out){
+   ell(a.ax,.06,a.az,ANCHOR_CATCH,.04,ANCHOR_CATCH,
+    0xffd166,0,0,.32+.14*Math.sin(a.ph*3),24,5);
+   ell(a.ax,.08,a.az,.4,.04,.4,0xff5d8f,0,0,.6,16,5)}
+  /* anchor: shank, stock, ring and flukes */
+  const ay=a.throwT>0?.35+Math.sin(a.throwT/.45*Math.PI)*1.1:.35;
+  tube([a.ax,ay,a.az],[a.ax,ay+.85,a.az],.07,.06,0x5a6474,.98,8);
+  tube([a.ax-.42,ay+.68,a.az],[a.ax+.42,ay+.68,a.az],
+   .05,.05,0x8a5f49,.97,7);
+  ell(a.ax,ay+1.0,a.az,.13,.15,.05,0xb8c4d4,0,0,.96,10,7);
+  for(const side of[-1,1]){
+   tube([a.ax,ay+.08,a.az],
+    [a.ax+side*.55,ay+.34,a.az],.06,.045,0x5a6474,.98,7);
+   ell(a.ax+side*.62,ay+.42,a.az,.16,.2,.06,
+    0xb8c4d4,0,side*.5,.97,9,6)}
+  ell(a.ax,ay+.3,a.az,.1,.1,.1,0xff5d8f,0,0,.96,9,6)}}
+
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];sundials=[];fountains=[];apiarys=[];semaphores=[];icehouses=[];astrolabes=[];shuttles=[];potters=[];crucibles=[];presses=[];threshers=[];roseLooms=[];dyevats=[];dyevats=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];marionettes=[];knights=[];metronomes=[];tops=[];anchors=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -7326,6 +7436,9 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
  if((r.kind==='fight'||r.kind==='key')&&[5,23].includes(r.layout||0))
   tops.push({x:0,z:2.8,vx:0,vz:0,spin:0,cd:0,dashCd:0,
    hitT:0,ph:rnd()*6});
+ if((r.kind==='fight'||r.kind==='key')&&[7,2].includes(r.layout||0))
+  anchors.push({x:-2.8,z:-2.8,ax:-2.8,az:-2.8,out:false,
+   cd:0,dashCd:0,throwT:0,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[4,26].includes(r.layout||0))
   knights.push({x:r.layout===4?-2.6:2.6,z:2.6,fx:0,fz:0,tx:0,tz:0,
    hop:0,y:0,chain:0,cd:0,dashCd:0,ringT:0,face:Math.PI,ph:rnd()*6});
@@ -7703,7 +7816,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();shuttleSlash();potterSlash();crucibleSlash();pressSlash();thresherSlash();loomSlash();dyevatSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();marionetteSlash();knightSlash();metronomeSlash();topSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();shuttleSlash();potterSlash();crucibleSlash();pressSlash();thresherSlash();loomSlash();dyevatSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();marionetteSlash();knightSlash();metronomeSlash();topSlash();anchorSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -7733,7 +7846,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();shuttleDashPass();potterDashPass();crucibleDashPass();pressDashPass();thresherDashPass();loomDashPass();dyevatDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();marionetteDashPass();knightDashPass();metronomeDashPass();topDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();shuttleDashPass();potterDashPass();crucibleDashPass();pressDashPass();thresherDashPass();loomDashPass();dyevatDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();marionetteDashPass();knightDashPass();metronomeDashPass();topDashPass();anchorDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -7786,7 +7899,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);shuttleUpdate(dt);potterUpdate(dt);crucibleUpdate(dt);pressUpdate(dt);thresherUpdate(dt);loomUpdate(dt);dyevatUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);marionetteUpdate(dt);knightUpdate(dt);metronomeUpdate(dt);topUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);shuttleUpdate(dt);potterUpdate(dt);crucibleUpdate(dt);pressUpdate(dt);thresherUpdate(dt);loomUpdate(dt);dyevatUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);marionetteUpdate(dt);knightUpdate(dt);metronomeUpdate(dt);topUpdate(dt);anchorUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -8607,7 +8720,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawShuttles();drawPotters();drawCrucibles();drawPresses();drawThreshers();drawRoseLooms();drawDyevats();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();drawMarionettes();drawKnights();drawMetronomes();drawTops();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawShuttles();drawPotters();drawCrucibles();drawPresses();drawThreshers();drawRoseLooms();drawDyevats();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();drawMarionettes();drawKnights();drawMetronomes();drawTops();drawAnchors();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -12702,6 +12815,58 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     tpr.seen=tps.seen;tpr.props=tps.props;
     tpr.savedPickups=tps.savedPickups;tpr.kind=tps.kind;
     tpr.layout=tps.layout}
+  }
+
+  {const svAn={room,enemies,anchors,score,life,x:P.x,z:P.z,
+    vx:P.vx,vz:P.vz,face:P.face};
+   const anr=rooms.find(r=>r.on&&r.kind==='fight')||
+    rooms.find(r=>r.on);
+   const ans=anr&&{spawned:anr.spawned,cleared:anr.cleared,
+    seen:anr.seen,props:anr.props,
+    savedPickups:anr.savedPickups,kind:anr.kind,
+    layout:anr.layout};
+   if(anr){room=anr;anr.kind='fight';anr.layout=7;
+    anr.spawned=false;anr.cleared=false;spawnRoom(anr)}
+   ok('anchor-spawn-seven',anchors.length===1&&
+    anchors[0].out===false);
+   if(anr){anr.layout=2;anr.spawned=false;spawnRoom(anr)}
+   ok('anchor-spawn-two',anchors.length===1);
+   if(anr){anr.layout=20;anr.spawned=false;spawnRoom(anr)}
+   ok('anchor-no-other-layout',anchors.length===0);
+   anchors=[{x:0,z:0,ax:0,az:0,out:false,cd:0,dashCd:0,
+    throwT:0,ph:0}];
+   P.x=0;P.z=-1;P.face=0;enemies=[];score=0;
+   ok('anchor-throw',anchorSlash()===true&&
+    anchors[0].out===true&&anchors[0].az>3&&score>0);
+   ok('anchor-throw-cooldown',anchorSlash()===false);
+   const anFoe={x:anchors[0].ax,z:anchors[0].az,r:.35,
+    hp:9,vx:0,vz:0,vy:0,stun:0,ph:0,cd:1};
+   const anFar={x:-3.5,z:-3.5,r:.35,hp:9,vx:0,vz:0,vy:0,
+    stun:0,ph:0,cd:1};
+   enemies=[anFoe,anFar];anchors[0].cd=0;score=0;life=4;
+   ok('anchor-reel-drags',anchorSlash()===true&&
+    anchors[0].out===false&&anFoe.hp<9&&anFoe.stun>0&&
+    anFoe.vz<-4&&anFar.hp===9&&score>0&&life>4);
+   anchors[0].out=true;anchors[0].ax=3;anchors[0].az=0;
+   const anCross={x:1.5,z:0,r:.35,hp:9,vx:4,vz:0,vy:0,
+    stun:0,ph:0,cd:1};
+   enemies=[anCross];anchorUpdate(.01);
+   ok('anchor-chain-slows',anCross.vx<4&&anCross.hp===9);
+   P.x=0;P.z=0;P.vx=0;P.vz=0;score=0;life=4;
+   ok('anchor-dash-slide',anchorDashPass()===true&&
+    P.vx>4&&score>0&&life>4);
+   ok('anchor-dash-cooldown',anchorDashPass()===false);
+   anchors[0].dashCd=0;anchors[0].out=false;
+   ok('anchor-dash-needs-out',anchorDashPass()===false);
+   V=[];drawAnchors();
+   ok('anchor-drawn',V.length>200);V=[];
+   room=svAn.room;enemies=svAn.enemies;anchors=svAn.anchors;
+   score=svAn.score;life=svAn.life;P.face=svAn.face;
+   P.x=svAn.x;P.z=svAn.z;P.vx=svAn.vx;P.vz=svAn.vz;
+   if(ans){anr.spawned=ans.spawned;anr.cleared=ans.cleared;
+    anr.seen=ans.seen;anr.props=ans.props;
+    anr.savedPickups=ans.savedPickups;anr.kind=ans.kind;
+    anr.layout=ans.layout}
   }
 
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
