@@ -2731,6 +2731,107 @@ function drawShuttles(){
   if(o.activeT>0)
    ell(o.x,.1,o.z,3.3,.05,3.3,0xc25a8a,0,0,o.activeT*.4,20,5)}}
 
+
+/* SAINT POTTER'S WHEEL (pedal): layouts 15 and 40, corner wheel.
+   Slash beside it to kick the treadle: spin builds and decays with
+   real friction, and while it turns fast the clay vessel grows on
+   its own. Slash again when the painted spoke sweeps past you
+   (|sin(ang)| small) to centre the clay: centred hits raise quality
+   (three floor studs) and grow the vessel faster, off-centre kicks
+   just add spin. At full height the next slash lifts the finished
+   vessel and shatters it over the room: guardians in the shard ring
+   are wounded and stunned, harder with more quality, paying
+   score/life. Guardians crowding a fast wheel get slip-splashed and
+   slowed. Dash past a spinning wheel to steal its momentum.
+   Wheel, vessel and studs are the interface, zero HUD. pex i senis */
+let potters=[];
+const POTTER_MAX_SPIN=9,POTTER_CENTRE=.35;
+function potterSlash(){
+ let hit=false;
+ for(const o of potters){
+  if(o.cd>0||Math.hypot(P.x-o.x,P.z-o.z)>2.1)continue;
+  o.cd=.3;hit=true;
+  if(o.clay>=1){
+   const q=o.quality;o.clay=0;o.quality=0;o.spin*=.4;o.splashT=.8;
+   shake=Math.max(shake,.2+q*.06);
+   burst(o.x,1.3,o.z,0xc96f4a,26+q*10,4.2);
+   burst(o.x,1.5,o.z,0xe8b07d,14+q*6,3.2);
+   let n=0;
+   for(const e of enemies){
+    if(e.dead||e.wisp||e.boss)continue;
+    const dx=e.x-o.x,dz=e.z-o.z,d=Math.hypot(dx,dz);
+    if(d>3.2)continue;
+    e.stun=Math.max(e.stun||0,.8+q*.35);
+    e.vx+=(dx/(d||1))*(3+q);e.vz+=(dz/(d||1))*(3+q);
+    damageEnemy(e,1.2+q*.7,(dx/(d||1))*2,(dz/(d||1))*2);n++}
+   addScore(60+q*45+n*20);
+   if(n)life=Math.min(maxLife,life+.25+q*.12);
+   beep(196,.24,'sawtooth');beep(660+q*110,.16,'triangle');
+   continue}
+  const centred=o.spin>3&&Math.abs(Math.sin(o.ang))<POTTER_CENTRE;
+  o.spin=Math.min(POTTER_MAX_SPIN,o.spin+2.2);
+  if(centred){
+   o.quality=Math.min(3,o.quality+1);o.clay=Math.min(1,o.clay+.2);
+   burst(o.x,1.1,o.z,0xe8b07d,16,2.6);
+   beep(520+o.quality*140,.14,'sine');
+   if(o.clay>=1)beep(1046,.2,'triangle')}
+  else{
+   o.clay=Math.min(1,o.clay+.07);
+   burst(o.x,.8,o.z,0x9a6a4a,9,2);
+   beep(180+o.spin*22,.1,'triangle')}}
+ return hit}
+function potterDashPass(){
+ let hit=false;
+ for(const o of potters){
+  if(o.dashCd>0||o.spin<2||Math.hypot(P.x-o.x,P.z-o.z)>1.8)continue;
+  o.dashCd=1.2;o.spin=Math.max(0,o.spin-1.5);
+  P.vx+=Math.sin(P.face)*4.4;P.vz+=Math.cos(P.face)*4.4;
+  addScore(30);life=Math.min(maxLife,life+.18);
+  burst(P.x,.7,P.z,0xc96f4a,15,3);
+  beep(587,.12,'sine');hit=true}
+ return hit}
+function potterUpdate(dt){
+ for(const o of potters){
+  o.cd=Math.max(0,o.cd-dt);
+  o.dashCd=Math.max(0,o.dashCd-dt);
+  o.splashT=Math.max(0,o.splashT-dt);
+  o.ang+=o.spin*dt;
+  o.spin=Math.max(0,o.spin-dt*(.55+o.spin*.16));
+  if(o.spin>2.5&&o.clay<1)
+   o.clay=Math.min(1,o.clay+dt*.045*(o.spin/POTTER_MAX_SPIN));
+  if(o.spin>4)for(const e of enemies){
+   if(e.dead||e.wisp||e.boss)continue;
+   if(Math.hypot(e.x-o.x,e.z-o.z)<1.55){e.vx*=.95;e.vz*=.95}}}}
+function drawPotters(){
+ for(const o of potters){
+  ell(o.x,.05,o.z,1.25,.04,1.25,0x5a4632,0,0,.45,16,5);
+  cyl(o.x,.32,o.z,.52,.64,0x6b4a2f,0,0,.96);
+  cyl(o.x,.68,o.z,.78,.14,0x8a6238,0,0,.98);
+  for(let i=0;i<4;i++){
+   const a=o.ang+i*Math.PI/2;
+   tube([o.x,.76,o.z],[o.x+Math.sin(a)*.72,.76,o.z+Math.cos(a)*.72],
+    .035,.035,i===0?0xffd166:0x5a3d24,.95,5)}
+  const vh=.18+o.clay*.95;
+  for(let i=0;i<6;i++){
+   const f=i/5,rr=.34+Math.sin(f*2.6)*.13-o.clay*.05*f;
+   ell(o.x,.78+vh*f,o.z,rr,.11,rr,
+    i%2?0xc96f4a:0xb85c38,0,0,.97,14,6)}
+  ell(o.x,.8+vh,o.z,.2,.07,.2,0x7a4028,0,0,.97,12,5);
+  if(o.clay>=1)ell(o.x,.85+vh,o.z,.42,.05,.42,0xffd166,0,0,.55,16,5);
+  cyl(o.x+1.05,.18,o.z+.55,.34,.36,0x4a6a7a,0,0,.94);
+  ell(o.x+1.05,.38,o.z+.55,.29,.05,.29,0x7ab8cc,0,0,.8,12,5);
+  for(let i=0;i<3;i++)
+   ell(o.x-.75+i*.32,.22,o.z+.95,.17,.2,.17,0x9a6a4a,0,0,.95,9,6);
+  box(o.x-.95,.1,o.z-.7,.7,.12,.45,0x6b4a2f,.4,0,.94);
+  for(let i=0;i<3;i++){
+   const a=o.ph+i*2.1;
+   cyl(o.x+Math.sin(a)*1.35,.07,o.z+Math.cos(a)*1.35,
+    .1,.09,i<o.quality?0xffd166:0x695744,0,0,.92)}
+  if(o.spin>4)ell(o.x,.09,o.z,1.55,.04,1.55,0xc96f4a,0,0,
+   .18+o.spin*.02,18,5);
+  if(o.splashT>0)ell(o.x,.1,o.z,3.2,.05,3.2,0xe8b07d,0,0,
+   o.splashT*.45,20,5)}}
+
 /* ROSE LOCOMOTIVE (debil): a little steam engine circles a ring
    track in layouts 13 and 25. Slash beside the rails from inside
    the ring to stoke the boiler: steam and speed build together.
@@ -5981,7 +6082,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];sundials=[];fountains=[];apiarys=[];semaphores=[];icehouses=[];astrolabes=[];shuttles=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];sundials=[];fountains=[];apiarys=[];semaphores=[];icehouses=[];astrolabes=[];shuttles=[];potters=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -6103,6 +6204,8 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
    ()=>({side:0,count:0})),cd:0,dashCd:0,flash:0,ring:0,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[11,32].includes(r.layout||0))
   shuttles.push({x:0,z:-3.2,charge:0,cd:0,dashCd:0,activeT:0,ang:rnd()*6,ph:rnd()*6});
+ if((r.kind==='fight'||r.kind==='key')&&[15,40].includes(r.layout||0))
+  potters.push({x:-2.7,z:2.6,spin:0,ang:rnd()*6,clay:0,quality:0,cd:0,dashCd:0,splashT:0,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[16,41].includes(r.layout||0))
   astrolabes.push({x:2.7,z:2.7,charge:0,cd:0,dashCd:0,activeT:0,ang:rnd()*6,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[18,38].includes(r.layout||0))
@@ -6503,7 +6606,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();shuttleSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();shuttleSlash();potterSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -6533,7 +6636,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();shuttleDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();shuttleDashPass();potterDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -6586,7 +6689,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);shuttleUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);shuttleUpdate(dt);potterUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -7407,7 +7510,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawShuttles();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawShuttles();drawPotters();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -10436,6 +10539,50 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    ok('shuttle-dash-cooldown',shuttleDashPass()===false);
    V=[];drawShuttles();ok('shuttle-drawn',V.length>50);V=[];
    room=sv.room;enemies=sv.enemies;shuttles=sv.shuttles;
+   score=sv.score;life=sv.life;
+   P.x=sv.x;P.z=sv.z;P.vx=sv.vx;P.vz=sv.vz;
+   if(rs){rr.spawned=rs.spawned;rr.cleared=rs.cleared;
+    rr.seen=rs.seen;rr.props=rs.props;
+    rr.savedPickups=rs.savedPickups;rr.kind=rs.kind;
+    rr.layout=rs.layout}
+  }
+
+  {const sv={room,enemies,potters,score,life,x:P.x,z:P.z,vx:P.vx,vz:P.vz};
+   const rr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const rs=rr&&{spawned:rr.spawned,cleared:rr.cleared,seen:rr.seen,
+    props:rr.props,savedPickups:rr.savedPickups,kind:rr.kind,
+    layout:rr.layout};
+   if(rr){room=rr;rr.kind='fight';rr.layout=15;rr.spawned=false;
+    rr.cleared=false;spawnRoom(rr)}
+   ok('potter-spawn-a',potters.length===1&&potters[0].clay===0);
+   if(rr){rr.layout=40;rr.spawned=false;spawnRoom(rr)}
+   ok('potter-spawn-b',potters.length===1);
+   if(rr){rr.layout=20;rr.spawned=false;spawnRoom(rr)}
+   ok('potter-no-other-layout',potters.length===0);
+   potters=[{x:-2.7,z:2.6,spin:0,ang:1.2,clay:0,quality:0,cd:0,
+    dashCd:0,splashT:0,ph:0}];
+   P.x=-2.7;P.z=2.6;P.face=0;enemies=[];
+   ok('potter-kick-spins',potterSlash()===true&&potters[0].spin>2);
+   ok('potter-slash-cooldown',potterSlash()===false);
+   potters[0].cd=0;potters[0].spin=5;potters[0].ang=0;
+   ok('potter-centred-hit',potterSlash()===true&&
+    potters[0].quality===1&&potters[0].clay>.2);
+   const spinBefore=potters[0].spin;potterUpdate(.5);
+   ok('potter-friction-and-growth',potters[0].spin<spinBefore&&
+    potters[0].ang!==0);
+   const foe={x:-1.7,z:2.6,r:.35,hp:8,vx:0,vz:0,vy:0,stun:0,ph:0,cd:1};
+   enemies=[foe];potters[0].clay=1;potters[0].quality=3;
+   potters[0].cd=0;score=0;life=4;
+   ok('potter-shatter-release',potterSlash()===true&&
+    potters[0].clay===0&&potters[0].quality===0&&
+    foe.hp<8&&foe.stun>0&&score>0&&life>4);
+   potters[0].spin=6;P.x=-2.7;P.z=2.6;P.face=0;P.vx=0;P.vz=0;
+   score=0;life=4;
+   ok('potter-dash-steals-spin',potterDashPass()===true&&
+    P.vz>4&&potters[0].spin<6&&score>0&&life>4);
+   ok('potter-dash-cooldown',potterDashPass()===false);
+   V=[];drawPotters();ok('potter-drawn',V.length>50);V=[];
+   room=sv.room;enemies=sv.enemies;potters=sv.potters;
    score=sv.score;life=sv.life;
    P.x=sv.x;P.z=sv.z;P.vx=sv.vx;P.vz=sv.vz;
    if(rs){rr.spawned=rs.spawned;rr.cleared=rs.cleared;
