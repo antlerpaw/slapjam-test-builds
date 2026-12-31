@@ -13944,6 +13944,7 @@ const CREDITS_LINE_FIT={maxW:680};
 const BEST_CHIP_FIT={maxW:388};
 const TITLE_SECONDS_FIT={maxW:62,size:10,y:129};
 const ESSENCE_BANK_FIT={eshop:340,card:130,shop:100,title:88};
+const HUD_ESSENCE_FIT={ess:52,rose:100};
 const SAINT_LINE_FIT={maxW:680,hintW:468};
 const MENU_LINE_FIT={kickerW:620,cardW:680};
 const SETTINGS_LINE_FIT={labelW:408,footW:680};
@@ -14283,11 +14284,11 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
  roseIcon(628,46,.72);x.fillStyle='#ffb3c6';x.textAlign='right';
  const essTxt=''+(essence+SAVE.essenceBank);
  hudFont(800,essTxt.length>4?19:essTxt.length>3?23:27,0);
- x.fillText(essTxt,688,60);
+ x.fillText(essTxt,688,60,HUD_ESSENCE_FIT.ess);
  x.textAlign='center';
  if(state==='play'&&life<=7){x.fillStyle=life<=3?'#ff8fab':'#ffd166';
   hudFont(700,16,1.2);
-  x.fillText('ROSE x'+pulseMul()+(life<=3?' +DMG':''),645,79)}
+  x.fillText('ROSE x'+pulseMul()+(life<=3?' +DMG':''),645,79,HUD_ESSENCE_FIT.rose)}
  glassDisc(360,54,UI_GRID_C11.timerR);
  const tr=timerPulse(life,t)-2;
  x.lineWidth=7;x.strokeStyle='rgba(255,255,255,.18)';x.lineCap='round';
@@ -15086,6 +15087,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('sin-line-fit',SIN_LINE_FIT.maxW===680&&(hud.toString().match(/SIN_LINE_FIT\./g)||[]).length===3);
   ok('credits-line-fit',CREDITS_LINE_FIT.maxW===680&&(hud.toString().match(/CREDITS_LINE_FIT\./g)||[]).length===4);
   ok('best-chip-fit',BEST_CHIP_FIT.maxW===388&&(hud.toString().match(/BEST_CHIP_FIT\./g)||[]).length===2);
+  ok('hud-essence-fit',HUD_ESSENCE_FIT.ess===52&&HUD_ESSENCE_FIT.rose===100&&(hud.toString().match(/HUD_ESSENCE_FIT\./g)||[]).length===2);
   ok('essence-bank-fit',ESSENCE_BANK_FIT.eshop===340&&ESSENCE_BANK_FIT.card===130&&ESSENCE_BANK_FIT.shop===100&&ESSENCE_BANK_FIT.title===88&&(hud.toString().match(/ESSENCE_BANK_FIT\./g)||[]).length===4);
   ok('title-seconds-fit',TITLE_SECONDS_FIT.maxW===62&&TITLE_SECONDS_FIT.size===10&&(hud.toString().match(/TITLE_SECONDS_FIT\./g)||[]).length===3);
   ok('saint-line-fit',SAINT_LINE_FIT.maxW===680&&SAINT_LINE_FIT.hintW===468&&(hud.toString().match(/SAINT_LINE_FIT\./g)||[]).length===3);
