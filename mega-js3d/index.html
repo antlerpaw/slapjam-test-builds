@@ -3959,7 +3959,7 @@ function drawRoseCroquets(){for(const o of roseCroquets){
    through a charged stage to steal its tempo: speed, score and a
    little life, at the cost of one bar. Stage, drum, horns, marker
    and floor studs are the whole interface, zero HUD. pex i senis */
-let roseBandstands=[];saintRoundabouts=[];
+let roseBandstands=[];
 const BAND_CLEAN=.34,BAND_DASH_CD=1.1,BAND_RING=1.35;
 function bandstandSlash(){let hit=false;
  for(const o of roseBandstands){if(o.cd>0||Math.hypot(P.x-o.x,P.z-o.z)>2.4)continue;
@@ -12683,7 +12683,7 @@ function drawSaintFishingReels(){for(const o of saintFishingReels){
    there, scaled by quality. Dash near the cauldron to float
    inside a bubble for speed, score and life, spending one
    stage. Cauldron, bubble, bead and studs show state; no HUD. */
-let roseBubbleCauldrons=[];roseBandstands=[];
+let roseBubbleCauldrons=[];
 const BUBL_CLEAN=.33,BUBL_DASH_CD=1.1,BUBL_MAX=4;
 function bubblePos(o){const reach=.75+o.stage*.62;
  return[o.x+Math.sin(o.ang)*reach,o.z+Math.sin(o.ang*2)*.4]}
@@ -12755,7 +12755,7 @@ function drawRoseBubbleCauldrons(){for(const o of roseBubbleCauldrons){
   if(o.burstT>0)ell(o.burstX,.4,o.burstZ,1.7,.2,1.7,0xb8f1ff,0,0,
    o.burstT*.6,18,5)}}
 
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];sundials=[];fountains=[];apiarys=[];semaphores=[];icehouses=[];astrolabes=[];shuttles=[];potters=[];crucibles=[];presses=[];threshers=[];roseLooms=[];breadOvens=[];dominoRuns=[];maypoles=[];roseSwings=[];hammocks=[];saintWeathervanes=[];dyevats=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];marionettes=[];knights=[];metronomes=[];tops=[];anchors=[];lofts=[];jacks=[];crystals=[];scarecrows=[];greenhouses=[];tidepools=[];fireflyJars=[];waterwheels=[];telescopes=[];rainBarrels=[];wishWells=[];echoBells=[];compassRoses=[];kaleidoscopes=[];snowGlobes=[];thornCrowns=[];pergolas=[];saintLanternRings=[];roseCords=[];quiltFrames=[];roseBirdBaths=[];winnowFans=[];roseSkipRopes=[];roseCroquets=[];saintTeaTrolleys=[];plumbLines=[];roseHarpsichords=[];saintJugglePins=[];boss=null;r.seen=true;saintBowlingLanes=[];roseLockGates=[];rosePunts=[];saintGliders=[];roseTrampolines=[];saintZiplines=[];roseClepsydras=[];saintEscalators=[];roseIceRinks=[];saintTightropes=[];saintGyroscopes=[];roseCalliopes=[];saintBoomerangs=[];roseMusicBoxes=[];saintArcheryButts=[];roseFireworkMortars=[];saintFishingReels=[];roseBubbleCauldrons=[];
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];sundials=[];fountains=[];apiarys=[];semaphores=[];icehouses=[];astrolabes=[];shuttles=[];potters=[];crucibles=[];presses=[];threshers=[];roseLooms=[];breadOvens=[];dominoRuns=[];maypoles=[];roseSwings=[];hammocks=[];saintWeathervanes=[];dyevats=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];marionettes=[];knights=[];metronomes=[];tops=[];anchors=[];lofts=[];jacks=[];crystals=[];scarecrows=[];greenhouses=[];tidepools=[];fireflyJars=[];waterwheels=[];telescopes=[];rainBarrels=[];wishWells=[];echoBells=[];compassRoses=[];kaleidoscopes=[];snowGlobes=[];thornCrowns=[];pergolas=[];saintLanternRings=[];roseCords=[];quiltFrames=[];roseBirdBaths=[];winnowFans=[];roseSkipRopes=[];roseCroquets=[];saintTeaTrolleys=[];plumbLines=[];roseHarpsichords=[];saintJugglePins=[];boss=null;r.seen=true;saintBowlingLanes=[];roseLockGates=[];rosePunts=[];saintGliders=[];roseTrampolines=[];saintZiplines=[];roseClepsydras=[];saintEscalators=[];roseIceRinks=[];saintTightropes=[];saintGyroscopes=[];roseCalliopes=[];saintBoomerangs=[];roseMusicBoxes=[];saintArcheryButts=[];roseFireworkMortars=[];saintFishingReels=[];roseBubbleCauldrons=[];roseBandstands=[];saintRoundabouts=[];
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
