@@ -10853,7 +10853,7 @@ function saintBowlingUpdate(dt){for(const o of saintBowlingLanes){
   o.ang+=dt*(1.7+o.stage*.28);o.rollT=Math.max(0,o.rollT-dt);
   if(o.stage>0)for(const e of enemies)
    if(!e.dead&&!e.wisp&&!e.boss&&Math.abs(e.x-o.x)<2.1&&
-      Math.abs(e.z-o.z)<2.5)e.vz+=(o.z-e.z+1.2)*dt*.8}}
+      Math.abs(e.z-o.z)<2.5)e.vz+=(1.2+o.stage*.4)*dt}}
 function drawSaintBowlingLanes(){for(const o of saintBowlingLanes){
   ell(o.x,.045,o.z,2.5,.05,5.2,0x342d32,0,0,.62,18,5);
   for(let i=0;i<5;i++){
