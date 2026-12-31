@@ -11914,6 +11914,7 @@ const SHOP_LABEL_FIT={nameW:236,descW:250,tapW:128,tapH:44};
 const SIN_LINE_FIT={maxW:680};
 const CREDITS_LINE_FIT={maxW:680};
 const BEST_CHIP_FIT={maxW:388};
+const SAINT_LINE_FIT={maxW:680,hintW:468};
 const COMBO_PILL={w:txt=>Math.min(224,132+Math.max(0,txt.length-2)*20)};
 const HUD_RELICS_C10=true;const HUD_TOAST_PILL={maxW:452,left:134};
 const HUD_STATUS_WRAP={pill:88,plain:196};
@@ -12432,7 +12433,7 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
  if(state==='play'&&!paused&&tutorialTime>0){const elapsed=8-tutorialTime,alpha=Math.min(1,(elapsed%2)*4,(2-elapsed%2)*4);
   x.save();x.globalAlpha=alpha;glass(360,856,500,48,24);x.fillStyle='#fff';
   hudFont(700,22,1.6);x.textAlign='center';
-  x.fillText(TUTORIAL_HINTS[tutorialStep(elapsed,TUTORIAL_HINTS.length)],360,864);
+  x.fillText(TUTORIAL_HINTS[tutorialStep(elapsed,TUTORIAL_HINTS.length)],360,864,SAINT_LINE_FIT.hintW);
   for(let i=0;i<TUTORIAL_HINTS.length;i++){x.beginPath();
    x.arc(360+(i-(TUTORIAL_HINTS.length-1)/2)*22,892,5,0,6.29);
    x.fillStyle=i===tutorialStep(elapsed,TUTORIAL_HINTS.length)?'#ffd166':'rgba(255,255,255,.35)';x.fill()}
@@ -12440,7 +12441,7 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
  if(state==='card'){x.fillStyle='rgba(16,6,30,.72)';x.fillRect(0,0,W,H);
   x.textAlign='center';
   if(cardPhase==='choose'){
-   x.fillStyle='#fff';x.font='800 25px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.fillText(deathLine,360,220);
+   x.fillStyle='#fff';x.font='800 25px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.fillText(deathLine,360,220,SAINT_LINE_FIT.maxW);
    skullIcon(268,318,1.9,'#fff');clockIcon(368,312,1.6);
    x.fillStyle='#ffd166';x.font='800 62px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
    x.fillText('10s',472,340);
@@ -12491,7 +12492,7 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
   x.fillStyle='#ffd166';x.beginPath();
   x.moveTo(270,430);x.lineTo(300,330);x.lineTo(360,410);x.lineTo(420,330);
   x.lineTo(450,430);x.closePath();x.fill();x.fillRect(270,430,180,34);
-  x.fillStyle='#fff';x.font='800 25px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.fillText(winLine,360,275);
+  x.fillStyle='#fff';x.font='800 25px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.fillText(winLine,360,275,SAINT_LINE_FIT.maxW);
   pawIcon(360,560,1.7,'#ff5d8f');
   x.fillStyle='#fff';x.font='800 64px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.fillText(score,360,700);
   heart(292,772,1.25,'#ff3b5c');x.font='800 46px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
@@ -13052,6 +13053,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('sin-line-fit',SIN_LINE_FIT.maxW===680&&(hud.toString().match(/SIN_LINE_FIT\./g)||[]).length===3);
   ok('credits-line-fit',CREDITS_LINE_FIT.maxW===680&&(hud.toString().match(/CREDITS_LINE_FIT\./g)||[]).length===4);
   ok('best-chip-fit',BEST_CHIP_FIT.maxW===388&&(hud.toString().match(/BEST_CHIP_FIT\./g)||[]).length===2);
+  ok('saint-line-fit',SAINT_LINE_FIT.maxW===680&&SAINT_LINE_FIT.hintW===468&&(hud.toString().match(/SAINT_LINE_FIT\./g)||[]).length===3);
   {life=5;maxLife=10;pickups=[];enemies=[];magnetT=0;applyReward('freeze',false);const l0=life;step(30);ok('gift-freeze-clock',fxT.freeze>0&&life===l0)}
   {fxT.freeze=0;life=.05;bellArmed=true;step(10);ok('gift-last-bell',life>3&&!bellArmed)}
   {const sk0=smallKeys;applyReward('keyring',false);ok('gift-keyring',smallKeys===sk0+2)}
