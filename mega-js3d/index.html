@@ -12037,6 +12037,7 @@ const SIN_LINE_FIT={maxW:680};
 const CREDITS_LINE_FIT={maxW:680};
 const BEST_CHIP_FIT={maxW:388};
 const SAINT_LINE_FIT={maxW:680,hintW:468};
+const MENU_LINE_FIT={kickerW:620,cardW:680};
 const COMBO_PILL={w:txt=>Math.min(224,132+Math.max(0,txt.length-2)*20)};
 const HUD_RELICS_C10=true;const HUD_TOAST_PILL={maxW:452,left:134};
 const HUD_STATUS_WRAP={pill:88,plain:196};
@@ -12185,7 +12186,7 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
    x.fillStyle='#ffd166';hudFont(800,13,1.5);x.fillText('SECONDS',642,132);
    x.restore();
    x.fillStyle='#ffd166';hudFont(800,20,4);
-   x.fillText('ANTLER & PAW LABS - SLAPJAM #4',330,66);
+   x.fillText('ANTLER & PAW LABS - SLAPJAM #4',330,66,MENU_LINE_FIT.kickerW);
    x.fillStyle='#fff';hudFont(800,78,1);x.fillText('DIE AGAIN,',360,168);
    const sg=x.createLinearGradient(0,190,0,320);
    sg.addColorStop(0,'#ffe29a');sg.addColorStop(.55,'#ffd166');sg.addColorStop(1,'#ff8fab');
@@ -12594,7 +12595,7 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
     x.fillStyle='#ff5d8f';x.font='800 36px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
     x.fillText('x'+SAVE.perm[c.k]+' \u2192 x'+(SAVE.perm[c.k]+1),cx,cy+146);
     c.cx=cx;c.cy=cy});window.__cards=cards;
-   x.fillStyle='rgba(255,255,255,.85)';x.font='800 26px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.fillText('TAP A CARD - OR ARROWS + ENTER',360,1112);return}
+   x.fillStyle='rgba(255,255,255,.85)';x.font='800 26px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.fillText('TAP A CARD - OR ARROWS + ENTER',360,1112,MENU_LINE_FIT.cardW);return}
   /* shop phase: spend banked essence on more permanent boosts */
   skullIcon(180,238,1.5,'#fff');
   x.fillStyle='#fff';x.font='800 48px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
@@ -13176,6 +13177,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('credits-line-fit',CREDITS_LINE_FIT.maxW===680&&(hud.toString().match(/CREDITS_LINE_FIT\./g)||[]).length===4);
   ok('best-chip-fit',BEST_CHIP_FIT.maxW===388&&(hud.toString().match(/BEST_CHIP_FIT\./g)||[]).length===2);
   ok('saint-line-fit',SAINT_LINE_FIT.maxW===680&&SAINT_LINE_FIT.hintW===468&&(hud.toString().match(/SAINT_LINE_FIT\./g)||[]).length===3);
+  ok('menu-line-fit',MENU_LINE_FIT.kickerW===620&&MENU_LINE_FIT.cardW===680&&(hud.toString().match(/MENU_LINE_FIT\./g)||[]).length===2);
   {life=5;maxLife=10;pickups=[];enemies=[];magnetT=0;applyReward('freeze',false);const l0=life;step(30);ok('gift-freeze-clock',fxT.freeze>0&&life===l0)}
   {fxT.freeze=0;life=.05;bellArmed=true;step(10);ok('gift-last-bell',life>3&&!bellArmed)}
   {const sk0=smallKeys;applyReward('keyring',false);ok('gift-keyring',smallKeys===sk0+2)}
