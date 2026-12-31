@@ -3246,6 +3246,86 @@ function drawBreadOvens(){for(const o of breadOvens){
   if(o.steamT>0)ell(o.x,.12,o.z,3.3,.05,3.3,0xffe3c2,0,0,
    o.steamT*.5,20,5)}}
 
+/* SAINT DOMINO RUN (pedal, Codex cheap): layouts 31 and 5. A rose-painted
+   row of standing dominoes; slash beside the row sends a precise
+   topple down the lane toward player facing. Each falling tile
+   wounds and stuns guardians in order. Timing studs reward a slash
+   aligned with the rose pulse. After the full run, slash resets the
+   row upright and sends a score wave. Dash through fallen tiles to
+   steal speed and life; standing tiles drag nearby guardians.
+   Dominoes, studs and pulse are the whole interface, zero HUD.
+   pex i senis
+
+*/
+let dominoRuns=[];
+const DOMINO_N=8,DOMINO_STEP=.48,DOMINO_CLEAN=.30;
+function dominoRunMake(x,z,axis=0){return{x,z,axis,n:DOMINO_N,fallen:0,
+ cd:0,dashCd:0,runT:0,hitMask:0,quality:0,ph:Math.random()*6,
+ waveT:0,resetGlow:0,reset:false}}
+function dominoXY(o,i){const q=(i-(o.n-1)/2)*DOMINO_STEP;
+ return[o.x+Math.cos(o.axis)*q,o.z+Math.sin(o.axis)*q]}
+function dominoSlash(){let hit=false;
+ for(const o of dominoRuns){if(o.cd>0||Math.hypot(P.x-o.x,P.z-o.z)>2.25)continue;
+  o.cd=.34;hit=true;
+  if(o.fallen>=o.n){o.fallen=0;o.runT=0;o.hitMask=0;o.reset=true;
+   o.resetGlow=.8;o.waveT=.7;const q=o.quality;o.quality=0;
+   burst(o.x,.8,o.z,0xff7398,26+q*8,4.2);burst(o.x,1,o.z,0xffd166,16,3.2);
+   let n=0;for(const e of enemies){if(e.dead||e.wisp||e.boss)continue;
+    const dx=e.x-o.x,dz=e.z-o.z,d=Math.hypot(dx,dz);if(d>3.5)continue;
+    e.stun=Math.max(e.stun||0,.55+q*.2);e.vx+=(dx/(d||1))*2.4;e.vz+=(dz/(d||1))*2.4;n++}
+   addScore(80+q*35+n*16);if(n)life=Math.min(maxLife,life+.2+q*.08);
+   beep(196,.23,'sawtooth');beep(740+q*90,.15,'triangle');continue}
+  if(o.runT>0)continue;
+  o.dir=Math.sin(P.face)>=0?1:-1; /* facing east/west sets topple dir */
+  o.runT=.01;o.fallen=0;o.hitMask=0;o.reset=false;
+  o.clean=Math.abs(Math.sin(o.ph*2.4))<DOMINO_CLEAN;
+  if(o.clean)o.quality=Math.min(3,o.quality+1);
+  burst(o.x,.55,o.z,o.clean?0xffd166:0xc7446f,o.clean?16:9,2.7);
+  beep(o.clean?660+o.quality*120:250,.12,o.clean?'sine':'triangle')}
+ return hit}
+function dominoDashPass(){let hit=false;
+ for(const o of dominoRuns){if(o.dashCd>0||o.fallen===0||Math.hypot(P.x-o.x,P.z-o.z)>2.3)continue;
+  o.dashCd=1.15;P.vx+=Math.sin(P.face||0)*4.7;P.vz+=Math.cos(P.face||0)*4.7;
+  addScore(26+o.fallen*2);life=Math.min(maxLife,life+.16);
+  burst(P.x,.65,P.z,0xff7398,15,3);beep(610,.12,'sine');hit=true}
+ return hit}
+function dominoUpdate(dt){for(const o of dominoRuns){
+  o.cd=Math.max(0,o.cd-dt);o.dashCd=Math.max(0,o.dashCd-dt);
+  o.ph+=dt;o.waveT=Math.max(0,o.waveT-dt);o.resetGlow=Math.max(0,o.resetGlow-dt);
+  if(o.runT>0){o.runT+=dt;const step=Math.floor(o.runT/.16);
+   const target=Math.min(o.n,step);
+   while(o.fallen<target){const i=o.dir>0?o.fallen:o.n-1-o.fallen;
+    const [x,z]=dominoXY(o,i);burst(x,.32,z,0xffa1b5,7,1.7);
+    for(const e of enemies){if(e.dead||e.wisp||e.boss)continue;
+     const along=(e.x-x)*Math.cos(o.axis)+(e.z-z)*Math.sin(o.axis);
+     const side=Math.abs(-(e.x-x)*Math.sin(o.axis)+(e.z-z)*Math.cos(o.axis));
+     if(along*o.dir<-.2||along*o.dir>.72||side>e.r+.3)continue;
+     const bit=1<<i;if(o.hitMask&bit)continue;o.hitMask|=bit;
+     e.stun=Math.max(e.stun||0,.7);damageEnemy(e,1.15+o.quality*.18,
+      Math.cos(o.axis)*o.dir*2.8,Math.sin(o.axis)*o.dir*2.8);
+     burst(e.x,.8,e.z,0xffd166,10,2.2);beep(360+i*35,.07,'triangle')}
+    o.fallen++}
+   if(o.fallen>=o.n)o.runT=0}
+  if(o.fallen===0)for(const e of enemies)if(!e.dead&&!e.wisp&&!e.boss&&
+   Math.hypot(e.x-o.x,e.z-o.z)<1.55){e.vx*=.90;e.vz*=.90}
+ }}
+function drawDominoRuns(){for(const o of dominoRuns){
+  const ux=Math.cos(o.axis),uz=Math.sin(o.axis),vx=-uz,vz=ux;
+  box(o.x,.08,o.z,4.4,.12,.75,0x4b2c43,0,0,.65);
+  for(let i=0;i<o.n;i++){const [x,z]=dominoXY(o,i),down=i<o.fallen;
+   const tip=down?.82:.0,ang=down?o.dir*.92:0;
+   box(x,.48-tip*.35,z,.30,.92-tip*.45,.18,
+    down?0xc7446f:(i%2?0xf08aa6:0xffc0ca),0,ang,.98);
+   box(x,.54-tip*.35,z+uz*.101,.10,.10,.025,0xffd166,0,ang,.96);
+   if(i===o.fallen&&o.fallen<o.n)ell(x,.075,z,.16,.035,.16,
+    Math.sin(o.ph*5)>0?0xffd166:0xfff0c2,0,0,.94,10,5);
+   if(down){tube([x-ux*.16,.12-vx*.16,z-uz*.16],
+    [x+ux*.16,.12+vx*.16,z+uz*.16],.025,.025,0xffd166,.85,4)}}
+  if(o.waveT>0)ell(o.x,.07,o.z,1+(1-o.waveT)*3,.04,1+(1-o.waveT)*3,
+   0xff8da8,0,0,o.waveT*.55,24,5);
+  if(o.resetGlow>0)ell(o.x,.09,o.z,1.2,.04,1.2,0xffd166,0,0,o.resetGlow*.5,18,5)}}
+
+
 /* ROSE WOOL LOOM (pedal): layouts 10 and 15, corner loom. Slash
    beside it throws the shuttle through four warp passes; aligned
    painted marker hits raise quality studs. At full weave the next
@@ -7732,7 +7812,7 @@ function drawCrystals(){
    cyl(c.x+Math.sin(a)*.85,.08,c.z+Math.cos(a)*.85,
     .11,.1,i===c.omen?CRYSTAL_COLOURS[i]:0x594a66,0,0,.94)}}}
 
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];sundials=[];fountains=[];apiarys=[];semaphores=[];icehouses=[];astrolabes=[];shuttles=[];potters=[];crucibles=[];presses=[];threshers=[];roseLooms=[];breadOvens=[];dyevats=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];marionettes=[];knights=[];metronomes=[];tops=[];anchors=[];lofts=[];jacks=[];crystals=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];sundials=[];fountains=[];apiarys=[];semaphores=[];icehouses=[];astrolabes=[];shuttles=[];potters=[];crucibles=[];presses=[];threshers=[];roseLooms=[];breadOvens=[];dominoRuns=[];dyevats=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];marionettes=[];knights=[];metronomes=[];tops=[];anchors=[];lofts=[];jacks=[];crystals=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -7917,6 +7997,8 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
  if((r.kind==='fight'||r.kind==='key')&&[27,8].includes(r.layout||0))
   breadOvens.push({x:-2.7,z:2.6,loaves:0,quality:0,ang:rnd()*6,
    cd:0,dashCd:0,steamT:0,ph:rnd()*6});
+ if((r.kind==='fight'||r.kind==='key')&&[31,5].includes(r.layout||0))
+  dominoRuns.push(dominoRunMake(0,-2.9,0));
  if((r.kind==='fight'||r.kind==='key')&&[4,26].includes(r.layout||0))
   knights.push({x:r.layout===4?-2.6:2.6,z:2.6,fx:0,fz:0,tx:0,tz:0,
    hop:0,y:0,chain:0,cd:0,dashCd:0,ringT:0,face:Math.PI,ph:rnd()*6});
@@ -8294,7 +8376,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();shuttleSlash();potterSlash();crucibleSlash();pressSlash();thresherSlash();loomSlash();dyevatSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();marionetteSlash();knightSlash();metronomeSlash();topSlash();anchorSlash();loftSlash();jackSlash();crystalSlash();ovenSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();shuttleSlash();potterSlash();crucibleSlash();pressSlash();thresherSlash();loomSlash();dyevatSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();marionetteSlash();knightSlash();metronomeSlash();topSlash();anchorSlash();loftSlash();jackSlash();crystalSlash();ovenSlash();dominoSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -8324,7 +8406,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();shuttleDashPass();potterDashPass();crucibleDashPass();pressDashPass();thresherDashPass();loomDashPass();dyevatDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();marionetteDashPass();knightDashPass();metronomeDashPass();topDashPass();anchorDashPass();loftDashPass();jackDashPass();crystalDashPass();ovenDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();shuttleDashPass();potterDashPass();crucibleDashPass();pressDashPass();thresherDashPass();loomDashPass();dyevatDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();marionetteDashPass();knightDashPass();metronomeDashPass();topDashPass();anchorDashPass();loftDashPass();jackDashPass();crystalDashPass();ovenDashPass();dominoDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -8377,7 +8459,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);shuttleUpdate(dt);potterUpdate(dt);crucibleUpdate(dt);pressUpdate(dt);thresherUpdate(dt);loomUpdate(dt);dyevatUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);marionetteUpdate(dt);knightUpdate(dt);metronomeUpdate(dt);topUpdate(dt);anchorUpdate(dt);loftUpdate(dt);jackUpdate(dt);crystalUpdate(dt);ovenUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);shuttleUpdate(dt);potterUpdate(dt);crucibleUpdate(dt);pressUpdate(dt);thresherUpdate(dt);loomUpdate(dt);dyevatUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);marionetteUpdate(dt);knightUpdate(dt);metronomeUpdate(dt);topUpdate(dt);anchorUpdate(dt);loftUpdate(dt);jackUpdate(dt);crystalUpdate(dt);ovenUpdate(dt);dominoUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -9198,7 +9280,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawShuttles();drawPotters();drawCrucibles();drawPresses();drawThreshers();drawRoseLooms();drawDyevats();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();drawMarionettes();drawKnights();drawMetronomes();drawTops();drawAnchors();drawLofts();drawJacks();drawCrystals();drawBreadOvens();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawShuttles();drawPotters();drawCrucibles();drawPresses();drawThreshers();drawRoseLooms();drawDyevats();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();drawMarionettes();drawKnights();drawMetronomes();drawTops();drawAnchors();drawLofts();drawJacks();drawCrystals();drawBreadOvens();drawDominoRuns();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -12479,6 +12561,41 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
      rr.props=rs.props;rr.savedPickups=rs.savedPickups;rr.kind=rs.kind;rr.layout=rs.layout}
    }
   }
+
+  {
+ const sv={dominoRuns,enemies,score,life,x:P.x,z:P.z,vx:P.vx,vz:P.vz,face:P.face};
+ const rr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+ const rs=rr&&{spawned:rr.spawned,cleared:rr.cleared,seen:rr.seen,props:rr.props,
+  savedPickups:rr.savedPickups,kind:rr.kind,layout:rr.layout};
+ if(rr){room=rr;rr.kind='fight';rr.layout=31;rr.spawned=false;spawnRoom(rr)}
+ ok('domino-spawn-31',dominoRuns.length===1&&dominoRuns[0].fallen===0);
+ if(rr){rr.layout=5;rr.spawned=false;spawnRoom(rr)}
+ ok('domino-spawn-5',dominoRuns.length===1);
+ if(rr){rr.layout=20;rr.spawned=false;spawnRoom(rr)}
+ ok('domino-no-other-layout',dominoRuns.length===0);
+ dominoRuns=[dominoRunMake(0,0,0)];P.x=0;P.z=0;P.face=0;P.vx=0;P.vz=0;enemies=[];
+ ok('domino-slash-starts',dominoSlash()===true&&dominoRuns[0].runT>0);
+ ok('domino-slash-cooldown',dominoSlash()===false);
+ dominoRuns[0].runT=0;dominoRuns[0].cd=0;dominoRuns[0].fallen=8;
+ enemies=[{x:1,z:0,r:.35,hp:8,vx:0,vz:0,vy:0,stun:0,ph:0,cd:1}];score=0;life=4;
+ ok('domino-reset-wave',dominoSlash()===true&&dominoRuns[0].fallen===0&&
+  dominoRuns[0].waveT>0&&score>0&&life>4);
+ dominoRuns[0]=dominoRunMake(0,0,0);dominoRuns[0].runT=.15;
+ const foe={x:-1.4,z:0,r:.35,hp:8,vx:0,vz:0,vy:0,stun:0,ph:0,cd:1};enemies=[foe];
+ dominoUpdate(.18);
+ ok('domino-chain-hits-sequence',dominoRuns[0].fallen>=1&&foe.hp<8&&foe.stun>0);
+ dominoRuns[0].fallen=3;dominoRuns[0].dashCd=0;P.x=0;P.z=0;P.face=0;P.vx=0;P.vz=0;score=0;life=4;
+ ok('domino-dash-steals',dominoDashPass()===true&&P.vz>4&&score>0&&life>4);
+ ok('domino-dash-cooldown',dominoDashPass()===false);
+ dominoRuns[0].fallen=0;dominoRuns[0].runT=0;enemies=[{x:.2,z:.2,r:.3,hp:5,vx:2,vz:2,dead:false}];
+ dominoUpdate(.01);
+ ok('domino-standing-drags',enemies[0].vx<2&&enemies[0].vz<2);
+ V=[];drawDominoRuns();ok('domino-drawn',V.length>50);V=[];
+ dominoRuns=sv.dominoRuns;enemies=sv.enemies;score=sv.score;life=sv.life;
+ P.x=sv.x;P.z=sv.z;P.vx=sv.vx;P.vz=sv.vz;P.face=sv.face;
+ if(rr&&rs){rr.spawned=rs.spawned;rr.cleared=rs.cleared;rr.seen=rs.seen;rr.props=rs.props;
+  rr.savedPickups=rs.savedPickups;rr.kind=rs.kind;rr.layout=rs.layout}
+}
 
   {const sv={room,enemies,crucibles,score,life,x:P.x,z:P.z,vx:P.vx,vz:P.vz,face:P.face};
    const rr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
