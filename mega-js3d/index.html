@@ -8747,7 +8747,303 @@ function drawTidepools(){
      t.z+Math.cos(a)*w.r,.13,.09,.1,0xffffff,a,0,
      .35+fade*.5,8,5)}}}}
 
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];sundials=[];fountains=[];apiarys=[];semaphores=[];icehouses=[];astrolabes=[];shuttles=[];potters=[];crucibles=[];presses=[];threshers=[];roseLooms=[];breadOvens=[];dominoRuns=[];maypoles=[];roseSwings=[];hammocks=[];saintWeathervanes=[];dyevats=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];marionettes=[];knights=[];metronomes=[];tops=[];anchors=[];lofts=[];jacks=[];crystals=[];scarecrows=[];greenhouses=[];tidepools=[];boss=null;r.seen=true;
+/* ROSE FIREFLY JAR (debil): layouts 24 and 34, a glass jar of
+   five fireflies on a stone plinth in the north-west corner.
+   Slash beside it to shake the jar: each shake wakes the
+   swarm a stage, and shaking as the glow-moth marker swings
+   through centre is a clean shake that raises a quality
+   stud. From stage two the jar sends seekers out on its own:
+   a firefly picks a guardian nobody else is chasing, dives
+   in to wound, stun and shove it, then flutters home to be
+   sent again, sooner the brighter the jar. The glow dazzles
+   guardians crowding the plinth. Slash a fully woken jar to
+   lift the lid: all five fireflies swarm out at once, one
+   per guardian where it can, and as many of them burn bright
+   as you have quality studs; a bright firefly chains its
+   sting to a second guardian nearby. Dash through the glow
+   beside a woken jar to steal a companion light that orbits
+   you, dazzling what crowds you, for speed, score and life
+   at the cost of one stage. Jar, moth and studs are the
+   whole interface. */
+let fireflyJars=[];
+const FF_MAX=4,FF_CLEAN=.34,FF_FLIES=5;
+function fireflyLaunch(j,pow,bright){
+ /* one seeker per guardian where possible, else nearest */
+ let best=null,bd=1e9,fallback=null,fd=1e9;
+ for(const e of enemies){
+  if(e.dead||e.wisp||e.boss)continue;
+  const d=Math.hypot(e.x-j.x,e.z-j.z);
+  if(d<fd){fd=d;fallback=e}
+  if(j.flies.some(f=>f.state==='out'&&f.target===e))
+   continue;
+  if(d<bd){bd=d;best=e}}
+ const target=best||fallback;
+ if(!target)return false;
+ const a=rnd()*6.283;
+ j.flies.push({x:j.x+Math.sin(a)*.3,z:j.z+Math.cos(a)*.3,
+  y:1.15,target:target,state:'out',pow:pow,
+  bright:!!bright,ph:rnd()*6});
+ burst(j.x,1.2,j.z,bright?0xffd166:0xc8f878,
+  bright?14:8,2.2);
+ return true}
+function fireflySlash(){
+ let hit=false;
+ for(const j of fireflyJars){
+  if(j.cd>0||Math.hypot(P.x-j.x,P.z-j.z)>2.15)continue;
+  j.cd=.4;hit=true;
+  if(j.charge>=FF_MAX){
+   const q=j.quality;
+   j.charge=0;j.quality=0;j.swarmT=.9;j.shakeT=.6;
+   shake=Math.max(shake,.16+q*.05);
+   let sent=0;
+   for(let i=0;i<FF_FLIES;i++)
+    if(fireflyLaunch(j,.75+q*.3,i<q))sent++;
+   burst(j.x,1.3,j.z,0xffd166,26+q*8,4.0);
+   burst(j.x,1.0,j.z,0xc8f878,18,3.0);
+   addScore(60+q*45+sent*10);
+   life=Math.min(maxLife,life+.15+q*.08);
+   beep(659,.14,'sine');beep(880,.14,'sine');
+   beep(1318,.2,'triangle');continue}
+  const clean=Math.abs(Math.sin(j.ang))<FF_CLEAN;
+  j.charge++;j.shakeT=.55;
+  if(clean)j.quality=Math.min(3,j.quality+1);
+  if(j.charge===2)j.seekT=Math.min(j.seekT,.8);
+  addScore(clean?35:20);
+  burst(j.x,1.1,j.z,clean?0xffd166:0xc8f878,
+   clean?16:10,clean?2.8:2.1);
+  beep(clean?784+j.quality*120:440+j.charge*80,
+   .12,clean?'sine':'triangle');
+  beep(1175,.09,'sine')}
+ return hit}
+function fireflyDashPass(){
+ let hit=false;
+ for(const j of fireflyJars){
+  if(j.dashCd>0||j.charge<1||
+   Math.hypot(P.x-j.x,P.z-j.z)>1.95)continue;
+  j.dashCd=1.2;j.charge--;j.companionT=3;
+  P.vx+=Math.sin(P.face||0)*5.4;
+  P.vz+=Math.cos(P.face||0)*5.4;
+  invuln=Math.max(invuln,.45);
+  addScore(30);
+  life=Math.min(maxLife,life+.16);
+  burst(P.x,.9,P.z,0xffd166,16,3.1);
+  burst(P.x,.7,P.z,0xc8f878,10,2.6);
+  beep(988,.1,'sine');beep(1480,.1,'triangle');
+  hit=true}
+ return hit}
+function fireflyUpdate(dt){
+ for(const j of fireflyJars){
+  j.cd=Math.max(0,j.cd-dt);
+  j.dashCd=Math.max(0,j.dashCd-dt);
+  j.shakeT=Math.max(0,j.shakeT-dt);
+  j.swarmT=Math.max(0,j.swarmT-dt);
+  j.chainT=Math.max(0,j.chainT-dt);
+  j.companionT=Math.max(0,j.companionT-dt);
+  j.ang+=dt*(1.7+j.charge*.25);
+  j.ph+=dt*(.8+j.charge*.15);
+  /* the glow dazzles guardians crowding the plinth, and
+     a stolen companion dazzles whatever crowds the saint */
+  if(j.charge>0)for(const e of enemies){
+   if(e.dead||e.wisp||e.boss)continue;
+   if(Math.hypot(e.x-j.x,e.z-j.z)<1.7){
+    const drag=Math.max(0,1-dt*(.6+j.charge*.22));
+    e.vx*=drag;e.vz*=drag}}
+  if(j.companionT>0)for(const e of enemies){
+   if(e.dead||e.wisp||e.boss)continue;
+   if(Math.hypot(e.x-P.x,e.z-P.z)<1.45){
+    const drag=Math.max(0,1-dt*.9);
+    e.vx*=drag;e.vz*=drag}}
+  /* a woken jar sends a seeker out on its own */
+  if(j.charge>=2){
+   j.seekT-=dt;
+   if(j.seekT<=0){
+    const sent=fireflyLaunch(j,.45+j.charge*.12,
+     j.quality>=3);
+    j.seekT=sent?Math.max(1.5,3.0-j.charge*.3):.7;
+    if(sent)beep(1047,.08,'sine')}}
+  /* seekers dive in, sting, chain if bright, flutter home */
+  for(let i=j.flies.length-1;i>=0;i--){
+   const f=j.flies[i];f.ph+=dt*9;
+   if(f.state==='out'&&(!f.target||f.target.dead))
+    f.state='back';
+   const tx=f.state==='out'?f.target.x:j.x;
+   const tz=f.state==='out'?f.target.z:j.z;
+   const dx=tx-f.x,dz=tz-f.z,d=Math.hypot(dx,dz);
+   const speed=f.state==='out'?5.6:4.4;
+   if(d>.01){
+    const step=Math.min(d,speed*dt);
+    f.x+=dx/d*step;f.z+=dz/d*step}
+   f.y+=( (f.state==='out'?.95:1.15)+
+    Math.sin(f.ph)*.12-f.y)*Math.min(1,dt*6);
+   const nd=Math.hypot(tx-f.x,tz-f.z);
+   if(f.state==='out'&&nd<.5){
+    const e=f.target,ux=(e.x-j.x)/(Math.hypot(e.x-j.x,
+     e.z-j.z)||1),uz=(e.z-j.z)/(Math.hypot(e.x-j.x,
+     e.z-j.z)||1);
+    e.stun=Math.max(e.stun||0,.4+f.pow*.3);
+    e.vx+=ux*(2.0+f.pow*1.2);
+    e.vz+=uz*(2.0+f.pow*1.2);
+    burst(e.x,.9,e.z,f.bright?0xffd166:0xc8f878,
+     f.bright?18:12,2.8);
+    damageEnemy(e,f.pow,ux*1.4,uz*1.4);
+    if(f.bright){
+     let other=null,od=2.3;
+     for(const o of enemies){
+      if(o===e||o.dead||o.wisp||o.boss)continue;
+      const dd=Math.hypot(o.x-e.x,o.z-e.z);
+      if(dd<od){od=dd;other=o}}
+     if(other){
+      j.chainT=.45;j.chainX=e.x;j.chainZ=e.z;
+      j.chainX2=other.x;j.chainZ2=other.z;
+      other.stun=Math.max(other.stun||0,.35);
+      burst(other.x,.9,other.z,0xffd166,14,2.6);
+      damageEnemy(other,f.pow*.6,
+       (other.x-e.x)*.9,(other.z-e.z)*.9);
+      beep(1568,.1,'sine')}}
+    beep(f.bright?1318:988,.08,'triangle');
+    f.state='back'}
+   else if(f.state==='back'&&nd<.35){
+    j.flies.splice(i,1);
+    burst(j.x,1.2,j.z,0xc8f878,6,1.6)}}}}
+function drawFirefly(x,y,z,ph,bright,face){
+ /* glowing abdomen, dark head, two fluttering wings */
+ const fx=Math.sin(face),fz=Math.cos(face);
+ const sx=fz,sz=-fx;
+ const flap=Math.sin(ph*3)*.5;
+ ell(x,y,z,bright?.15:.12,bright?.13:.1,bright?.15:.12,
+  bright?0xffd166:0xc8f878,0,0,.97,10,7);
+ ell(x,y+.06,z,.2,.16,.2,bright?0xffd166:0xc8f878,
+  0,0,bright?.4:.28,12,7);
+ ell(x+fx*.14,y+.05,z+fz*.14,.075,.07,.075,
+  0x3a2a3a,0,0,.97,8,6);
+ for(const side of[-1,1]){
+  ell(x+sx*side*.16,y+.13+flap*.05,z+sz*side*.16,
+   .16,.03,.08,0xffffff,face+side*(.7+flap*.4),
+   side*.4,.55,9,5);
+  tube([x+fx*.1+sx*side*.05,y+.1,z+fz*.1+sz*side*.05],
+   [x+fx*.24+sx*side*.13,y+.24,z+fz*.24+sz*side*.13],
+   .015,.01,0x3a2a3a,.9,4);
+  ell(x+fx*.25+sx*side*.14,y+.26,z+fz*.25+sz*side*.14,
+   .03,.03,.03,0xffd166,0,0,.95,6,5)}}
+function drawFireflyJars(){
+ for(const j of fireflyJars){
+  const full=j.charge>=FF_MAX;
+  const wob=j.shakeT>0?Math.sin(j.ph*22)*.05*j.shakeT:0;
+  const jx=j.x+wob;
+  /* mossy ground, stone plinth and its chiselled rim */
+  ell(j.x,.04,j.z,1.5,.045,1.5,0x4a6a3a,0,0,.6,28,5);
+  ell(j.x,.05,j.z,1.25,.04,1.25,0x5a7a44,0,0,.55,26,5);
+  cyl(j.x,.22,j.z,.78,.44,0x8a7a72,0,0,.97);
+  cyl(j.x,.46,j.z,.88,.1,0x9a8a80,0,0,.97);
+  cyl(j.x,.1,j.z,.92,.12,0x77665e,0,0,.97);
+  for(let i=0;i<8;i++){
+   const a=i/8*6.283+.4;
+   ell(j.x+Math.sin(a)*.82,.3,j.z+Math.cos(a)*.82,
+    .13,.17,.1,i%2?0x9a8a80:0x847468,a,0,.95,8,6)}
+  /* grass tufts and roses round the plinth foot */
+  for(let i=0;i<9;i++){
+   const a=i*1.37+.6,gx=j.x+Math.sin(a)*1.18,
+    gz=j.z+Math.cos(a)*1.18,sw=Math.sin(j.ph*2+i*1.8)*.08;
+   tube([gx,.05,gz],[gx+sw,.42,gz],.03,.012,0x4a8a3a,.95,5);
+   tube([gx,.05,gz],[gx-sw,.34,gz+.08],.025,.01,
+    0x5aa04a,.95,5);
+   if(i%3===0){
+    ell(gx+sw,.48,gz,.09,.08,.09,0xff5d8f,0,0,.96,9,6);
+    ell(gx+sw,.53,gz,.05,.045,.05,0xff8fab,0,0,.95,7,5)}}
+  /* the glass jar, brighter and wider-lit with every stage */
+  ell(jx,.52,j.z,.62,.08,.62,0x6a5a4a,0,0,.95,24,6);
+  ell(jx,.95,j.z,.58,.48,.58,0xbfe8d8,0,0,
+   .22+j.charge*.05,26,10);
+  ell(jx,.95,j.z,.5,.42,.5,0xe8fff2,0,0,
+   .14+j.charge*.04,24,9);
+  if(full)ell(j.x,.08,j.z,3.4,.035,3.4,0xc8f878,
+   0,0,.15+.1*Math.sin(j.ph*6),38,5);
+  if(j.swarmT>0)ell(j.x,.1,j.z,4.0,.05,4.0,0xffd166,
+   0,0,j.swarmT*.45,38,5);
+  /* twigs and leaves the fireflies rest on inside */
+  tube([jx-.3,.55,j.z+.15],[jx+.25,1.25,j.z-.1],
+   .035,.02,0x7a5a3a,.96,6);
+  tube([jx+.3,.55,j.z-.2],[jx-.2,1.15,j.z+.2],
+   .03,.018,0x8a6a44,.96,6);
+  for(let i=0;i<5;i++){
+   const a=i*1.9+j.ph*.4;
+   ell(jx+Math.sin(a)*.3,.8+((i*37)%3)*.18,
+    j.z+Math.cos(a)*.3,.11,.04,.07,0x5aa04a,a,.4,.94,8,5)}
+  /* the fireflies still home, orbiting faster as they wake */
+  const home=Math.max(0,FF_FLIES-j.flies.length);
+  for(let i=0;i<home;i++){
+   const a=j.ph*(1.1+j.charge*.35)+i*1.257;
+   const rr=.3+((i*53)%3)*.09;
+   drawFirefly(jx+Math.sin(a)*rr,
+    .85+Math.sin(j.ph*3+i*2.1)*.16+
+    j.charge*.05,j.z+Math.cos(a)*rr,
+    j.ph*2+i*1.7,j.charge>=3,a+Math.PI/2)}
+  /* cork lid, wire handle and the lid lifting on a swarm */
+  const lidY=1.48+(j.swarmT>0?.55*j.swarmT:0)+
+   (full?.08*Math.sin(j.ph*8):0);
+  cyl(jx,lidY,j.z,.44,.16,0xc8a878,0,0,.97);
+  cyl(jx,lidY+.1,j.z,.36,.07,0xb8945a,0,0,.96);
+  for(let i=0;i<6;i++){
+   const a=i/6*6.283;
+   ell(jx+Math.sin(a)*.3,lidY+.02,j.z+Math.cos(a)*.3,
+    .045,.045,.045,0x8a6a44,0,0,.94,6,5)}
+  tube([jx-.4,lidY+.05,j.z],[jx,lidY+.48,j.z],
+   .025,.025,0x9a9aa8,.95,5);
+  tube([jx,lidY+.48,j.z],[jx+.4,lidY+.05,j.z],
+   .025,.025,0x9a9aa8,.95,5);
+  /* seekers out in the arena, with fading light trails */
+  for(const f of j.flies){
+   const face=f.state==='out'&&f.target?
+    Math.atan2(f.target.x-f.x,f.target.z-f.z):
+    Math.atan2(j.x-f.x,j.z-f.z);
+   for(let i=1;i<=3;i++)
+    ell(f.x-Math.sin(face)*i*.22,f.y-i*.03,
+     f.z-Math.cos(face)*i*.22,.09-i*.02,.07-i*.015,
+     .09-i*.02,f.bright?0xffd166:0xc8f878,0,0,
+     .4-i*.1,9,6);
+   drawFirefly(f.x,f.y,f.z,f.ph,f.bright,face)}
+  /* the bright chain sting, drawn as a crackling arc */
+  if(j.chainT>0){
+   const mx=(j.chainX+j.chainX2)/2,
+    mz=(j.chainZ+j.chainZ2)/2;
+   tube([j.chainX,.95,j.chainZ],[mx,1.45,mz],
+    .035,.035,0xffd166,j.chainT*1.8,6);
+   tube([mx,1.45,mz],[j.chainX2,.95,j.chainZ2],
+    .035,.035,0xfff2b8,j.chainT*1.8,6);
+   ell(mx,1.45,mz,.13,.13,.13,0xffffff,0,0,
+    j.chainT*1.6,10,7)}
+  /* the stolen companion orbiting the saint */
+  if(j.companionT>0){
+   const a=j.ph*3.2;
+   drawFirefly(P.x+Math.sin(a)*.85,1.35+
+    Math.sin(j.ph*5)*.14,P.z+Math.cos(a)*.85,
+    j.ph*3,true,a+Math.PI/2);
+   ell(P.x,.07,P.z,1.45,.035,1.45,0xc8f878,
+    0,0,.12+.08*Math.sin(j.ph*6),32,5)}
+  /* twig post with the swinging glow-moth marker */
+  tube([j.x+1.35,0,j.z-.95],[j.x+1.28,1.75,j.z-.9],
+   .06,.045,0x7a5a3a,.97,7);
+  tube([j.x+1.28,1.75,j.z-.9],[j.x+.55,1.95,j.z-.75],
+   .04,.03,0x7a5a3a,.96,6);
+  const mx=j.x+.55+Math.sin(j.ang)*.7;
+  const clean=Math.abs(Math.sin(j.ang))<FF_CLEAN;
+  tube([j.x+.55,1.95,j.z-.75],[mx,1.4,j.z-.75],
+   .018,.018,0xd8c8a8,.9,4);
+  ell(mx,1.3,j.z-.75,.11,.09,.11,
+   clean?0xffd166:0xe8e0c8,0,0,.97,10,7);
+  for(const side of[-1,1])
+   ell(mx+side*.17,1.38+Math.sin(j.ph*6)*.03,j.z-.75,
+    .17,.03,.1,clean?0xffd166:0xd8d0b8,
+    side*.6,side*.35,.7,9,5);
+  /* wake studs in front, quality studs behind */
+  for(let i=0;i<FF_MAX;i++)
+   cyl(j.x-.55+i*.37,.09,j.z+1.7,.11,.11,
+    i<j.charge?0xc8f878:0x55424a,0,0,.94);
+  for(let i=0;i<3;i++)
+   cyl(j.x-.37+i*.37,.09,j.z-1.65,.1,.1,
+    i<j.quality?0xffd166:0x695744,0,0,.94)}}
+
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];sundials=[];fountains=[];apiarys=[];semaphores=[];icehouses=[];astrolabes=[];shuttles=[];potters=[];crucibles=[];presses=[];threshers=[];roseLooms=[];breadOvens=[];dominoRuns=[];maypoles=[];roseSwings=[];hammocks=[];saintWeathervanes=[];dyevats=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];marionettes=[];knights=[];metronomes=[];tops=[];anchors=[];lofts=[];jacks=[];crystals=[];scarecrows=[];greenhouses=[];tidepools=[];fireflyJars=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -8957,6 +9253,11 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
   tidepools.push({x:0,z:3.0,tide:0,quality:0,ang:rnd()*6,cd:0,
    dashCd:0,stirT:0,kingT:0,waveT:2.2,waves:[],pinchCd:0,
    pinchT:0,pinchX:0,pinchZ:0,ph:rnd()*6});
+ if((r.kind==='fight'||r.kind==='key')&&[24,34].includes(r.layout||0))
+  fireflyJars.push({x:-2.7,z:-2.7,charge:0,quality:0,
+   ang:rnd()*6,cd:0,dashCd:0,shakeT:0,swarmT:0,seekT:2.4,
+   flies:[],chainT:0,chainX:0,chainZ:0,chainX2:0,
+   chainZ2:0,companionT:0,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[4,26].includes(r.layout||0))
   knights.push({x:r.layout===4?-2.6:2.6,z:2.6,fx:0,fz:0,tx:0,tz:0,
    hop:0,y:0,chain:0,cd:0,dashCd:0,ringT:0,face:Math.PI,ph:rnd()*6});
@@ -9334,7 +9635,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();shuttleSlash();potterSlash();crucibleSlash();pressSlash();thresherSlash();loomSlash();dyevatSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();marionetteSlash();knightSlash();metronomeSlash();topSlash();anchorSlash();loftSlash();jackSlash();crystalSlash();ovenSlash();dominoSlash();maypoleSlash();swingSlash();hammockSlash();scarecrowSlash();vaneSlash();greenhouseSlash();tidepoolSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();shuttleSlash();potterSlash();crucibleSlash();pressSlash();thresherSlash();loomSlash();dyevatSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();marionetteSlash();knightSlash();metronomeSlash();topSlash();anchorSlash();loftSlash();jackSlash();crystalSlash();ovenSlash();dominoSlash();maypoleSlash();swingSlash();hammockSlash();scarecrowSlash();vaneSlash();greenhouseSlash();tidepoolSlash();fireflySlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -9364,7 +9665,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();shuttleDashPass();potterDashPass();crucibleDashPass();pressDashPass();thresherDashPass();loomDashPass();dyevatDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();marionetteDashPass();knightDashPass();metronomeDashPass();topDashPass();anchorDashPass();loftDashPass();jackDashPass();crystalDashPass();ovenDashPass();dominoDashPass();maypoleDashPass();swingDashPass();hammockDashPass();scarecrowDashPass();vaneDashPass();greenhouseDashPass();tidepoolDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();shuttleDashPass();potterDashPass();crucibleDashPass();pressDashPass();thresherDashPass();loomDashPass();dyevatDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();marionetteDashPass();knightDashPass();metronomeDashPass();topDashPass();anchorDashPass();loftDashPass();jackDashPass();crystalDashPass();ovenDashPass();dominoDashPass();maypoleDashPass();swingDashPass();hammockDashPass();scarecrowDashPass();vaneDashPass();greenhouseDashPass();tidepoolDashPass();fireflyDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -9417,7 +9718,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);shuttleUpdate(dt);potterUpdate(dt);crucibleUpdate(dt);pressUpdate(dt);thresherUpdate(dt);loomUpdate(dt);dyevatUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);marionetteUpdate(dt);knightUpdate(dt);metronomeUpdate(dt);topUpdate(dt);anchorUpdate(dt);loftUpdate(dt);jackUpdate(dt);crystalUpdate(dt);ovenUpdate(dt);dominoUpdate(dt);maypoleUpdate(dt);swingUpdate(dt);hammockUpdate(dt);scarecrowUpdate(dt);vaneUpdate(dt);greenhouseUpdate(dt);tidepoolUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);shuttleUpdate(dt);potterUpdate(dt);crucibleUpdate(dt);pressUpdate(dt);thresherUpdate(dt);loomUpdate(dt);dyevatUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);marionetteUpdate(dt);knightUpdate(dt);metronomeUpdate(dt);topUpdate(dt);anchorUpdate(dt);loftUpdate(dt);jackUpdate(dt);crystalUpdate(dt);ovenUpdate(dt);dominoUpdate(dt);maypoleUpdate(dt);swingUpdate(dt);hammockUpdate(dt);scarecrowUpdate(dt);vaneUpdate(dt);greenhouseUpdate(dt);tidepoolUpdate(dt);fireflyUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -10238,7 +10539,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawShuttles();drawPotters();drawCrucibles();drawPresses();drawThreshers();drawRoseLooms();drawDyevats();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();drawMarionettes();drawKnights();drawMetronomes();drawTops();drawAnchors();drawLofts();drawJacks();drawCrystals();drawBreadOvens();drawDominoRuns();drawMaypoles();drawRoseSwings();drawHammocks();drawSaintWeathervanes();drawScarecrows();drawGreenhouses();drawTidepools();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawShuttles();drawPotters();drawCrucibles();drawPresses();drawThreshers();drawRoseLooms();drawDyevats();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();drawMarionettes();drawKnights();drawMetronomes();drawTops();drawAnchors();drawLofts();drawJacks();drawCrystals();drawBreadOvens();drawDominoRuns();drawMaypoles();drawRoseSwings();drawHammocks();drawSaintWeathervanes();drawScarecrows();drawGreenhouses();drawTidepools();drawFireflyJars();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -14974,6 +15275,91 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     tpr.seen=tps.seen;tpr.props=tps.props;
     tpr.savedPickups=tps.savedPickups;tpr.kind=tps.kind;
     tpr.layout=tps.layout}
+  }
+
+
+  {const svFf={room,enemies,fireflyJars,score,life,x:P.x,z:P.z,
+    vx:P.vx,vz:P.vz,face:P.face};
+   const ffr=rooms.find(r=>r.on&&r.kind==='fight')||
+    rooms.find(r=>r.on);
+   const ffs=ffr&&{spawned:ffr.spawned,cleared:ffr.cleared,
+    seen:ffr.seen,props:ffr.props,
+    savedPickups:ffr.savedPickups,kind:ffr.kind,
+    layout:ffr.layout};
+   if(ffr){room=ffr;ffr.kind='fight';ffr.layout=24;
+    ffr.spawned=false;ffr.cleared=false;spawnRoom(ffr)}
+   ok('firefly-spawn-24',fireflyJars.length===1&&
+    fireflyJars[0].charge===0&&fireflyJars[0].x===-2.7);
+   if(ffr){ffr.layout=34;ffr.spawned=false;spawnRoom(ffr)}
+   ok('firefly-spawn-34',fireflyJars.length===1);
+   if(ffr){ffr.layout=20;ffr.spawned=false;spawnRoom(ffr)}
+   ok('firefly-no-other-layout',fireflyJars.length===0);
+   fireflyJars=[{x:0,z:0,charge:0,quality:0,ang:1.2,cd:0,
+    dashCd:0,shakeT:0,swarmT:0,seekT:99,flies:[],chainT:0,
+    chainX:0,chainZ:0,chainX2:0,chainZ2:0,companionT:0,
+    ph:0}];
+   const ffFoe={x:2.5,z:0,r:.35,hp:9,vx:0,vz:0,vy:0,
+    stun:0,ph:0,cd:1};
+   const ffFoe2={x:3.4,z:.6,r:.35,hp:9,vx:0,vz:0,vy:0,
+    stun:0,ph:0,cd:1};
+   enemies=[ffFoe,ffFoe2];P.x=0;P.z=1;P.face=0;
+   score=0;life=4;
+   ok('firefly-shake',fireflySlash()===true&&
+    fireflyJars[0].charge===1&&score>0);
+   ok('firefly-shake-cooldown',fireflySlash()===false);
+   fireflyJars[0].cd=0;fireflyJars[0].ang=0;
+   ok('firefly-clean-shake',fireflySlash()===true&&
+    fireflyJars[0].charge===2&&
+    fireflyJars[0].quality===1);
+   fireflyJars[0].seekT=0;fireflyUpdate(.01);
+   ok('firefly-seeker-sent',fireflyJars[0].flies.length===1&&
+    fireflyJars[0].flies[0].target===ffFoe);
+   fireflyUpdate(.45);
+   ok('firefly-seeker-stings',ffFoe.hp<9&&ffFoe.vx>0&&
+    ffFoe.stun>0&&
+    fireflyJars[0].flies[0].state==='back');
+   for(let i=0;i<12;i++)fireflyUpdate(.1);
+   ok('firefly-seeker-homes',
+    fireflyJars[0].flies.length===0);
+   fireflyJars[0].seekT=99;
+   ffFoe.x=1;ffFoe.z=0;ffFoe.vx=4;ffFoe.vz=0;
+   fireflyUpdate(.5);
+   ok('firefly-dazzle-drag',ffFoe.vx<4&&ffFoe.vx>0);
+   fireflyJars[0].charge=4;fireflyJars[0].quality=2;
+   fireflyJars[0].cd=0;
+   ffFoe.x=2.2;ffFoe.z=0;ffFoe.hp=9;ffFoe.vx=0;
+   ffFoe2.x=2.9;ffFoe2.z=.5;ffFoe2.hp=9;ffFoe2.vx=0;
+   score=0;life=4;
+   ok('firefly-swarm',fireflySlash()===true&&
+    fireflyJars[0].charge===0&&
+    fireflyJars[0].swarmT>0&&
+    fireflyJars[0].flies.length===5&&
+    fireflyJars[0].flies.filter(f=>f.bright).length===2&&
+    score>0&&life>4);
+   ok('firefly-swarm-distinct',
+    fireflyJars[0].flies.some(f=>f.target===ffFoe)&&
+    fireflyJars[0].flies.some(f=>f.target===ffFoe2));
+   fireflyUpdate(.42);
+   ok('firefly-swarm-lands',ffFoe.hp<9&&ffFoe2.hp<9);
+   ok('firefly-bright-chain',fireflyJars[0].chainT>0);
+   fireflyJars[0].charge=2;P.x=0;P.z=0;P.vx=0;P.vz=0;
+   P.face=0;score=0;life=4;
+   ok('firefly-dash-companion',
+    fireflyDashPass()===true&&P.vz>4&&
+    fireflyJars[0].charge===1&&
+    fireflyJars[0].companionT>0&&score>0&&life>4);
+   ok('firefly-dash-cooldown',
+    fireflyDashPass()===false);
+   V=[];drawFireflyJars();
+   ok('firefly-drawn',V.length>200);V=[];
+   room=svFf.room;enemies=svFf.enemies;
+   fireflyJars=svFf.fireflyJars;
+   score=svFf.score;life=svFf.life;P.face=svFf.face;
+   P.x=svFf.x;P.z=svFf.z;P.vx=svFf.vx;P.vz=svFf.vz;
+   if(ffs){ffr.spawned=ffs.spawned;ffr.cleared=ffs.cleared;
+    ffr.seen=ffs.seen;ffr.props=ffs.props;
+    ffr.savedPickups=ffs.savedPickups;ffr.kind=ffs.kind;
+    ffr.layout=ffs.layout}
   }
 
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
