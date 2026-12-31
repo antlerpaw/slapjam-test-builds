@@ -13945,6 +13945,7 @@ const BEST_CHIP_FIT={maxW:388};
 const TITLE_SECONDS_FIT={maxW:62,size:10,y:129};
 const ESSENCE_BANK_FIT={eshop:340,card:130,shop:100,title:88};
 const HUD_ESSENCE_FIT={ess:52,rose:100};
+const DAILY_BEST_FIT={daily:172,level:56};
 const SAINT_LINE_FIT={maxW:680,hintW:468};
 const MENU_LINE_FIT={kickerW:620,cardW:680};
 const SETTINGS_LINE_FIT={labelW:408,footW:680};
@@ -14146,7 +14147,7 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
     x.fillStyle='#fff';hudFont(800,30,.5);
     x.fillText(b.label,b.cx,b.cy+(b.id==='daily'?28:46));
     if(b.id==='daily'){x.fillStyle='#ffd166';hudFont(700,18,.4);
-     x.fillText(dailyKey().slice(5)+(SAVE.daily[dailyKey()]?' BEST '+SAVE.daily[dailyKey()]:''),b.cx,b.cy+55)}}
+     x.fillText(dailyKey().slice(5)+(SAVE.daily[dailyKey()]?' BEST '+SAVE.daily[dailyKey()]:''),b.cx,b.cy+55,DAILY_BEST_FIT.daily)}}
    /* tools progression, quiet row below buttons, nothing overlaps it */
    const trow=[['sword',1],['shield',1],['bomb',hasTool('bomb')],
     ['boom',hasTool('boom')],['bow',hasTool('bow')],['hook',hasTool('hook')]];
@@ -14274,7 +14275,7 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
  x.fillText(mode==='daily'?'DAILY':mode==='arcade'?'FLOOR':'LEVEL',205,47);
  x.fillStyle='#fff';hudFont(800,mode==='daily'?21:27,0);
  x.fillText(mode==='daily'?dailyKey().slice(5):mode==='arcade'?floorN:
-  ng?'NG+'+level:level,205,74);
+  ng?'NG+'+level:level,205,74,DAILY_BEST_FIT.level);
  glass(590,54,212,64,32);
  keyIcon(522,50,.78,keys>=2?'#ffd166':'rgba(255,255,255,.5)');
  x.fillStyle=keys>=2?'#ffd166':'rgba(255,255,255,.78)';hudFont(800,27,0);
@@ -15087,6 +15088,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('sin-line-fit',SIN_LINE_FIT.maxW===680&&(hud.toString().match(/SIN_LINE_FIT\./g)||[]).length===3);
   ok('credits-line-fit',CREDITS_LINE_FIT.maxW===680&&(hud.toString().match(/CREDITS_LINE_FIT\./g)||[]).length===4);
   ok('best-chip-fit',BEST_CHIP_FIT.maxW===388&&(hud.toString().match(/BEST_CHIP_FIT\./g)||[]).length===2);
+  ok('daily-best-fit',DAILY_BEST_FIT.daily===172&&DAILY_BEST_FIT.level===56&&(hud.toString().match(/DAILY_BEST_FIT\./g)||[]).length===2);
   ok('hud-essence-fit',HUD_ESSENCE_FIT.ess===52&&HUD_ESSENCE_FIT.rose===100&&(hud.toString().match(/HUD_ESSENCE_FIT\./g)||[]).length===2);
   ok('essence-bank-fit',ESSENCE_BANK_FIT.eshop===340&&ESSENCE_BANK_FIT.card===130&&ESSENCE_BANK_FIT.shop===100&&ESSENCE_BANK_FIT.title===88&&(hud.toString().match(/ESSENCE_BANK_FIT\./g)||[]).length===4);
   ok('title-seconds-fit',TITLE_SECONDS_FIT.maxW===62&&TITLE_SECONDS_FIT.size===10&&(hud.toString().match(/TITLE_SECONDS_FIT\./g)||[]).length===3);
