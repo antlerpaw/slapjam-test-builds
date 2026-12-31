@@ -10738,7 +10738,7 @@ function plumbSlash(){let hit=false;
     if(d>reach)continue;
     e.stun=Math.max(e.stun||0,.7+q*.32);
     e.vx*=.12;e.vz*=.12;
-    damageEnemy(e,.9+q*.5,dx*.35,dz*.35);n++}
+    damageEnemy(e,.9+q*.5,0,0);n++} /* pin: no knockback */
    addScore(48+q*40+n*18);if(n)life=Math.min(maxLife,life+.2+q*.1);
    beep(132,.24,'sawtooth');beep(880+q*140,.16,'triangle');continue}
   const clean=Math.abs(Math.sin(o.ang))<PLUMB_CLEAN;o.stage++;
