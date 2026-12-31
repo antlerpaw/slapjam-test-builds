@@ -10661,6 +10661,7 @@ const ESHOP_MSG_PILL={h:54,maxW:648,eshopY:1074,cardY:1056};
 const ESHOP_TITLE_FIT={maxW:664};
 const SHOP_LABEL_FIT={nameW:236,descW:250,tapW:128,tapH:44};
 const SIN_LINE_FIT={maxW:680};
+const CREDITS_LINE_FIT={maxW:680};
 const COMBO_PILL={w:txt=>Math.min(224,132+Math.max(0,txt.length-2)*20)};
 const HUD_RELICS_C10=true;const HUD_TOAST_PILL={maxW:452,left:134};
 const HUD_STATUS_WRAP={pill:88,plain:196};
@@ -10874,9 +10875,9 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
     x.fillStyle=tr[1]?'#ffd166':'rgba(255,255,255,.5)';hudFont(800,UI_GRID_C11.toolLabel,.4);
     x.fillText(tr[0]==='boom'?'BOOM':tr[0].toUpperCase(),cx,cy+54)});
    x.fillStyle='rgba(255,255,255,.86)';hudFont(700,22,.3);
-   x.fillText('cwel build - Osaka assets - Eryksiu UX',360,1146);
+   x.fillText('cwel build - Osaka assets - Eryksiu UX',360,1146,CREDITS_LINE_FIT.maxW);
    x.fillStyle='rgba(255,255,255,.58)';hudFont(600,20,.3);
-   x.fillText('debil playtest - peda\u0142 lore - AI assets disclosed',360,1182);return}
+   x.fillText('debil playtest - peda\u0142 lore - AI assets disclosed',360,1182,CREDITS_LINE_FIT.maxW);return}
   if(state==='bestiary'||state==='credits'||state==='settings'){
    sparkles(10,110,1120);
    const head=state==='bestiary'?'BESTIARY':state==='credits'?'CREDITS':'SETTINGS';
@@ -11158,8 +11159,8 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
    x.strokeStyle='#ffd166';x.lineWidth=4;x.stroke();
    x.fillStyle='#fff';x.font='800 40px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.fillText(b.label,b.cx,b.cy+15)}
   x.fillStyle='rgba(255,255,255,.75)';x.font='700 24px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
-  x.fillText('ANTLER & PAW LABS - SLAPJAM #4',360,1136);
-  hudFont(600,21,.4);x.fillText('cwel build - debil playtest - peda\u0142 lore - Osaka assets - Eryksiu UX',360,1170);
+  x.fillText('ANTLER & PAW LABS - SLAPJAM #4',360,1136,CREDITS_LINE_FIT.maxW);
+  hudFont(600,21,.4);x.fillText('cwel build - debil playtest - peda\u0142 lore - Osaka assets - Eryksiu UX',360,1170,CREDITS_LINE_FIT.maxW);
   x.textAlign='left'}
  if(bossOn&&!paused&&state==='play'){glass(247,114,HUD.bossW,36,18);
   skullIcon(52,114,.62,'#fff');
@@ -11797,6 +11798,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('card-pool-14',CARD_POOL.length===14&&CARD_POOL.every(k=>PERM_INFO[k]&&PERM_COST[k]>0));
   {const e0=essence;applyReward('essence',true);ok('gift-jackpot-exact',essence===e0+11+(up.luck||0)&&toast.label.includes('ROSE JACKPOT'))}
   ok('sin-line-fit',SIN_LINE_FIT.maxW===680&&(hud.toString().match(/SIN_LINE_FIT\./g)||[]).length===3);
+  ok('credits-line-fit',CREDITS_LINE_FIT.maxW===680&&(hud.toString().match(/CREDITS_LINE_FIT\./g)||[]).length===4);
   {life=5;maxLife=10;pickups=[];enemies=[];magnetT=0;applyReward('freeze',false);const l0=life;step(30);ok('gift-freeze-clock',fxT.freeze>0&&life===l0)}
   {fxT.freeze=0;life=.05;bellArmed=true;step(10);ok('gift-last-bell',life>3&&!bellArmed)}
   {const sk0=smallKeys;applyReward('keyring',false);ok('gift-keyring',smallKeys===sk0+2)}
