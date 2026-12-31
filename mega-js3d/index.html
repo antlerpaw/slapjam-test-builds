@@ -12936,7 +12936,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     ok('vane-spawn-19',saintWeathervanes.length===1&&saintWeathervanes[0].wind===0);
     if(rr){rr.layout=20;rr.spawned=false;spawnRoom(rr)}
     ok('vane-no-other-layout',saintWeathervanes.length===0);
-    saintWeathervanes=[{x:0,z:0,dir:0,wind:0,quality:0,ang:0,cd:0,dashCd:0,gustT:0,ph:0}];
+    saintWeathervanes=[{x:0,z:0,dir:0,wind:0,quality:0,ang:1.2,cd:0,dashCd:0,gustT:0,ph:0}];
     P.x=0;P.z=0;P.face=0;P.vx=0;P.vz=0;enemies=[];
     ok('vane-turn-builds-wind',vaneSlash()===true&&saintWeathervanes[0].wind===1&&saintWeathervanes[0].dir===0);
     ok('vane-slash-cooldown',vaneSlash()===false);
@@ -12945,7 +12945,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     const foe={x:1.4,z:0,r:.35,hp:8,vx:1,vz:0,vy:0,stun:0,ph:0,cd:1};
     enemies=[foe];saintWeathervanes[0].wind=1;vaneUpdate(.1);
     ok('vane-breeze-slows',foe.vx<1&&foe.vx>0);
-    saintWeathervanes[0].wind=4;saintWeathervanes[0].quality=3;saintWeathervanes[0].cd=0;
+    foe.x=0;foe.z=1.4;saintWeathervanes[0].wind=4;saintWeathervanes[0].quality=3;saintWeathervanes[0].cd=0;
     score=0;life=4;
     ok('vane-gust-lane',vaneSlash()===true&&saintWeathervanes[0].wind===0&&
      foe.hp<8&&foe.stun>0&&score>0&&life>4);
