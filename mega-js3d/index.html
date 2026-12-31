@@ -6631,17 +6631,17 @@ function toastCullLabel(label){
   const cut=out.lastIndexOf(' ',44);
   out=out.slice(0,cut>24?cut:44).trim()+'\u2026'}
  return out}
-function toastAdmit(entry){
+function toastAdmit(entry,resume){
  if(!entry||!entry.label)return null;
  const label=toastCullLabel(entry.label);
  const pri=toastPriority(entry.kind,label);
  if(pri===0)return null;
  const now=typeof t==='number'?t:0;
  const lastShown=toastHist.get(label);
- if(lastShown!==undefined&&now-lastShown<4)return null;
+ if(!resume&&lastShown!==undefined&&now-lastShown<4)return null;
  if(typeof life==='number'&&life<=3&&pri<2&&
     typeof state==='string'&&state==='play')return null;
- toastHist.set(label,now);
+ if(!resume)toastHist.set(label,now);
  if(toastHist.size>40){
   for(const[k,v]of toastHist)if(now-v>30)toastHist.delete(k)}
  return{kind:entry.kind,t:Math.min(entry.t||2,2.6),label,pri}}
@@ -6655,7 +6655,7 @@ function toastTick(dt){
       prev.label!==admitted.label&&
       !toastQ.some(q=>q.label===prev.label)){
     const kept=toastAdmit({kind:prev.kind,
-     t:Math.min(prev.t,2),label:prev.label});
+     t:Math.min(prev.t,2),label:prev.label},true);
     if(kept)toastQ.push(kept)}}
   else toast=toastQ.shift()||null;
   toastQ.sort((a,b)=>(b.pri||1)-(a.pri||1));
@@ -11795,7 +11795,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('item-info-all',GIFT_POOL.length>=16&&GIFT_POOL.every(k=>ITEM_INFO[k]&&ITEM_INFO[k][0]&&ITEM_INFO[k][1])&&RELIC_POOL.length===10&&RELIC_POOL.every(k=>RELIC_INFO[k][1]));
   ok('card-pool-14',CARD_POOL.length===14&&CARD_POOL.every(k=>PERM_INFO[k]&&PERM_COST[k]>0));
   {const e0=essence;applyReward('essence',true);ok('gift-jackpot-exact',essence===e0+11+(up.luck||0)&&toast.label.includes('ROSE JACKPOT'))}
-  {life=5;maxLife=10;applyReward('freeze',false);const l0=life;step(30);ok('gift-freeze-clock',fxT.freeze>0&&life===l0)}
+  {life=5;maxLife=10;pickups=[];enemies=[];magnetT=0;applyReward('freeze',false);const l0=life;step(30);ok('gift-freeze-clock',fxT.freeze>0&&life===l0)}
   {fxT.freeze=0;life=.05;bellArmed=true;step(10);ok('gift-last-bell',life>3&&!bellArmed)}
   {const sk0=smallKeys;applyReward('keyring',false);ok('gift-keyring',smallKeys===sk0+2)}
   {applyReward('mirror',false);ok('gift-mirror-decoy',!!decoy&&fxT.mirror>0);fxT.mirror=0;decoy=null}
