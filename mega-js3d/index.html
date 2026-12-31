@@ -15446,7 +15446,7 @@ const ACH_CARD_FIT={title:620,name:216,hint:216};
 const LEVELS_TILE_FIT={title:620,biome:148};
 const PERM_CARD_FIT={name:182,desc:110};
 const SAINT_LINE_FIT={maxW:680,hintW:468};
-const MENU_LINE_FIT={kickerW:620,cardW:680};
+const MENU_LINE_FIT={kickerW:620,cardW:680,subW:640};
 const SETTINGS_LINE_FIT={labelW:408,footW:680};
 const PANEL_LINE_FIT={rowW:584,howW:600};
 const COMBO_PILL={w:txt=>Math.min(224,132+Math.max(0,txt.length-2)*20)};
@@ -15603,7 +15603,7 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
    sg.addColorStop(0,'#ffe29a');sg.addColorStop(.55,'#ffd166');sg.addColorStop(1,'#ff8fab');
    x.fillStyle=sg;hudFont(800,128,4);x.fillText('SAINT',360,302);
    x.fillStyle='rgba(255,255,255,.92)';hudFont(600,27,.4);
-   x.fillText('10 seconds to die. Your ghost sins for you.',360,356);
+   x.fillText('10 seconds to die. Your ghost sins for you.',360,356,MENU_LINE_FIT.subW);
    /* BEST is its own chip, never behind the title */
    pill(360,410,420,62);starIcon(192,398,.72);
    x.fillStyle='#ffd166';hudFont(800,22,1.6);
@@ -16595,7 +16595,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('essence-bank-fit',ESSENCE_BANK_FIT.eshop===340&&ESSENCE_BANK_FIT.card===130&&ESSENCE_BANK_FIT.shop===100&&ESSENCE_BANK_FIT.title===88&&(hud.toString().match(/ESSENCE_BANK_FIT\./g)||[]).length===4);
   ok('title-seconds-fit',TITLE_SECONDS_FIT.maxW===62&&TITLE_SECONDS_FIT.size===10&&(hud.toString().match(/TITLE_SECONDS_FIT\./g)||[]).length===3);
   ok('saint-line-fit',SAINT_LINE_FIT.maxW===680&&SAINT_LINE_FIT.hintW===468&&(hud.toString().match(/SAINT_LINE_FIT\./g)||[]).length===3);
-  ok('menu-line-fit',MENU_LINE_FIT.kickerW===620&&MENU_LINE_FIT.cardW===680&&(hud.toString().match(/MENU_LINE_FIT\./g)||[]).length===2);
+  ok('menu-line-fit',MENU_LINE_FIT.kickerW===620&&MENU_LINE_FIT.cardW===680&&MENU_LINE_FIT.subW===640&&(hud.toString().match(/MENU_LINE_FIT\./g)||[]).length===3);
   ok('settings-line-fit',SETTINGS_LINE_FIT.labelW===408&&SETTINGS_LINE_FIT.footW===680&&(hud.toString().match(/SETTINGS_LINE_FIT\./g)||[]).length===8);
   ok('panel-line-fit',PANEL_LINE_FIT.rowW===584&&PANEL_LINE_FIT.howW===600&&(hud.toString().match(/PANEL_LINE_FIT\./g)||[]).length===6);
   ok('fallback-line-fit',FALLBACK_LINE_FIT.headW===640&&FALLBACK_LINE_FIT.bodyW===640&&(hud.toString().match(/FALLBACK_LINE_FIT\./g)||[]).length===3);
