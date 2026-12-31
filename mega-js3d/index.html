@@ -14187,6 +14187,7 @@ const TITLE_SECONDS_FIT={maxW:62,size:10,y:129};
 const ESSENCE_BANK_FIT={eshop:340,card:130,shop:100,title:88};
 const HUD_ESSENCE_FIT={ess:52,rose:100};
 const DAILY_BEST_FIT={daily:172,level:56};
+const ACH_CARD_FIT={title:620,name:216,hint:216};
 const SAINT_LINE_FIT={maxW:680,hintW:468};
 const MENU_LINE_FIT={kickerW:620,cardW:680};
 const SETTINGS_LINE_FIT={labelW:408,footW:680};
@@ -14471,14 +14472,14 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
    drawBack();return}
   if(state==='ach'){sparkles(14,130,1100);
    x.fillStyle='#ffd166';x.font='800 60px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
-   x.fillText('TROPHIES '+achCount()+'/12',360,180);
+   x.fillText('TROPHIES '+achCount()+'/12',360,180,ACH_CARD_FIT.title);
    ACHS.forEach((a,i)=>{const cx=190+(i%2)*340,cy=300+((i/2)|0)*140,got=!!SAVE.ach[a[0]];
     panel(cx,cy,320,118,26,got?'rgba(255,209,102,.92)':'rgba(70,55,95,.85)',got?'#fff':'rgba(255,209,102,.6)');
     if(got)starIcon(cx-118,cy-8,.95);else lockIcon(cx-118,cy-8,.85);
     x.fillStyle=got?'#241428':'#fff';x.font='800 '+(a[1].length>12?24:29)+'px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';x.textAlign='left';
-    x.fillText(a[1],cx-72,cy-2);
+    x.fillText(a[1],cx-72,cy-2,ACH_CARD_FIT.name);
     x.fillStyle=got?'rgba(36,20,40,.75)':'rgba(255,255,255,.7)';x.font='700 23px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
-    x.fillText(ACH_HINT[a[0]],cx-72,cy+36);x.textAlign='center'});
+    x.fillText(ACH_HINT[a[0]],cx-72,cy+36,ACH_CARD_FIT.hint);x.textAlign='center'});
    drawBack();return}
   if(state==='eshop'){sparkles(14,130,1100);
    x.fillStyle='#ffd166';x.font='800 62px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
@@ -15329,6 +15330,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('sin-line-fit',SIN_LINE_FIT.maxW===680&&(hud.toString().match(/SIN_LINE_FIT\./g)||[]).length===3);
   ok('credits-line-fit',CREDITS_LINE_FIT.maxW===680&&(hud.toString().match(/CREDITS_LINE_FIT\./g)||[]).length===4);
   ok('best-chip-fit',BEST_CHIP_FIT.maxW===388&&(hud.toString().match(/BEST_CHIP_FIT\./g)||[]).length===2);
+  ok('ach-card-fit',ACH_CARD_FIT.title===620&&ACH_CARD_FIT.name===216&&ACH_CARD_FIT.hint===216&&(hud.toString().match(/ACH_CARD_FIT\./g)||[]).length===3);
   ok('daily-best-fit',DAILY_BEST_FIT.daily===172&&DAILY_BEST_FIT.level===56&&(hud.toString().match(/DAILY_BEST_FIT\./g)||[]).length===2);
   ok('hud-essence-fit',HUD_ESSENCE_FIT.ess===52&&HUD_ESSENCE_FIT.rose===100&&(hud.toString().match(/HUD_ESSENCE_FIT\./g)||[]).length===2);
   ok('essence-bank-fit',ESSENCE_BANK_FIT.eshop===340&&ESSENCE_BANK_FIT.card===130&&ESSENCE_BANK_FIT.shop===100&&ESSENCE_BANK_FIT.title===88&&(hud.toString().match(/ESSENCE_BANK_FIT\./g)||[]).length===4);
