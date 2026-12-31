@@ -15,6 +15,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
    blocks/switches/cracked walls/small-key doors), icon-only HUD, mobile
    portrait 720x1280 design space. */
 const W=720,H=1280,clamp=(v,a,b)=>v<a?a:v>b?b:v,lerp=(a,b,t)=>a+(b-a)*t;
+const FALLBACK_LINE_FIT={headW:640,bodyW:640};
 let seed=11;const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff};
 /* ---------- WebGL ---------- */
 const glCanvas=document.getElementById('gl');
@@ -23,10 +24,10 @@ const gl=glCanvas.getContext('webgl',{antialias:true})||
 if(!gl){const hx=document.getElementById('hud').getContext('2d');
  hx.fillStyle='#160a2a';hx.fillRect(0,0,W,H);hx.textAlign='center';
  hx.fillStyle='#ffd166';hx.font='800 44px sans-serif';
- hx.fillText('WEBGL UNAVAILABLE',360,590);
+ hx.fillText('WEBGL UNAVAILABLE',360,590,FALLBACK_LINE_FIT.headW);
  hx.fillStyle='#fff';hx.font='600 28px sans-serif';
- hx.fillText('DIE AGAIN, SAINT needs WebGL.',360,650);
- hx.fillText('Try another browser or device.',360,700);
+ hx.fillText('DIE AGAIN, SAINT needs WebGL.',360,650,FALLBACK_LINE_FIT.bodyW);
+ hx.fillText('Try another browser or device.',360,700,FALLBACK_LINE_FIT.bodyW);
  throw new Error('webgl unavailable')}
 const GFX2026=true;const RESPAWN_REFILL=true;const GL_GUARD=true;const MOBILE_GUARD=true;const GHOST_SIN=true;const PENANCE=true;const ABSOLUTION=true;let glLost=false;
 const VS=`attribute vec3 p;attribute vec3 n;attribute vec4 c;uniform mat4 m;
@@ -12636,10 +12637,10 @@ function permShopGrid(y0){window.__eshop=[];
    x.fillText(cost,cx+40,cy+58);x.textAlign='center'}})}
 function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W,H);
  if(glLost){x.fillStyle='#160a2a';x.fillRect(0,0,W,H);x.textAlign='center';
-  x.fillStyle='#ffd166';hudFont(800,44,1);x.fillText('GRAPHICS RESET',360,590);
+  x.fillStyle='#ffd166';hudFont(800,44,1);x.fillText('GRAPHICS RESET',360,590,FALLBACK_LINE_FIT.headW);
   x.fillStyle='#fff';hudFont(600,28,.4);
-  x.fillText('Your progress is saved.',360,650);
-  x.fillText('Reloading the shrine...',360,700);return}
+  x.fillText('Your progress is saved.',360,650,FALLBACK_LINE_FIT.bodyW);
+  x.fillText('Reloading the shrine...',360,700,FALLBACK_LINE_FIT.bodyW);return}
  if(state==='title'||state==='levels'||state==='eshop'||state==='how'||state==='ach'||state==='bestiary'||state==='credits'||state==='settings'){
   x.fillStyle='rgba(16,6,30,.52)';x.fillRect(0,0,W,H);x.textAlign='center';
   if(state==='title'){ /* TITLE2026 clean hierarchy, no overlaps */
@@ -13653,6 +13654,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('menu-line-fit',MENU_LINE_FIT.kickerW===620&&MENU_LINE_FIT.cardW===680&&(hud.toString().match(/MENU_LINE_FIT\./g)||[]).length===2);
   ok('settings-line-fit',SETTINGS_LINE_FIT.labelW===408&&SETTINGS_LINE_FIT.footW===680&&(hud.toString().match(/SETTINGS_LINE_FIT\./g)||[]).length===8);
   ok('panel-line-fit',PANEL_LINE_FIT.rowW===584&&PANEL_LINE_FIT.howW===600&&(hud.toString().match(/PANEL_LINE_FIT\./g)||[]).length===6);
+  ok('fallback-line-fit',FALLBACK_LINE_FIT.headW===640&&FALLBACK_LINE_FIT.bodyW===640&&(hud.toString().match(/FALLBACK_LINE_FIT\./g)||[]).length===3);
   {life=5;maxLife=10;pickups=[];enemies=[];magnetT=0;applyReward('freeze',false);const l0=life;step(30);ok('gift-freeze-clock',fxT.freeze>0&&life===l0)}
   {fxT.freeze=0;life=.05;bellArmed=true;step(10);ok('gift-last-bell',life>3&&!bellArmed)}
   {const sk0=smallKeys;applyReward('keyring',false);ok('gift-keyring',smallKeys===sk0+2)}
