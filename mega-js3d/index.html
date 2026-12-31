@@ -13539,6 +13539,7 @@ const SIN_LINE_FIT={maxW:680};
 const CREDITS_LINE_FIT={maxW:680};
 const BEST_CHIP_FIT={maxW:388};
 const TITLE_SECONDS_FIT={maxW:62,size:10,y:129};
+const ESSENCE_BANK_FIT={eshop:340,card:130,shop:100,title:88};
 const SAINT_LINE_FIT={maxW:680,hintW:468};
 const MENU_LINE_FIT={kickerW:620,cardW:680};
 const SETTINGS_LINE_FIT={labelW:408,footW:680};
@@ -13733,7 +13734,7 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
      x.fillStyle='#fff';hudFont(800,33,.4);x.fillText(b.label,b.cx-6,b.cy+4);
      x.fillStyle='rgba(255,255,255,.72)';hudFont(600,20,.3);
      x.fillText('spend essence - upgrades stay forever',b.cx-6,b.cy+36);
-     x.fillStyle='#ff8fab';hudFont(800,42,0);x.fillText(SAVE.essenceBank,b.cx+252,b.cy+15);continue}
+     x.fillStyle='#ff8fab';hudFont(800,42,0);x.fillText(SAVE.essenceBank,b.cx+252,b.cy+15,ESSENCE_BANK_FIT.title);continue}
     if(b.id==='levels')starIcon(b.cx,iy,1.05);
     else if(b.id==='arcade'){x.fillStyle='#fff';hudFont(800,64,0);x.fillText('\u221e',b.cx,iy+24)}
     else calIcon(b.cx,iy,1.05);
@@ -13836,7 +13837,7 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
    x.fillStyle='#ffd166';x.font='800 62px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
    x.fillText('PERMANENT UPGRADES',360,196,ESHOP_TITLE_FIT.maxW);
    roseIcon(292,262,1.15);x.fillStyle='#ff8fab';x.font='800 52px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
-   x.textAlign='left';x.fillText(SAVE.essenceBank,332,280);x.textAlign='center';
+   x.textAlign='left';x.fillText(SAVE.essenceBank,332,280,ESSENCE_BANK_FIT.eshop);x.textAlign='center';
    permShopGrid(372);
    drawPermMsg(ESHOP_MSG_PILL.eshopY);
    drawBack();return}
@@ -14077,7 +14078,7 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
    x.fillText('+1 \u221e',360,462);
    pill(360,530,240,64);roseIcon(292,526,.95);
    x.fillStyle='#ff8fab';x.font='800 40px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
-   x.textAlign='left';x.fillText(SAVE.essenceBank,330,545);x.textAlign='center';
+   x.textAlign='left';x.fillText(SAVE.essenceBank,330,545,ESSENCE_BANK_FIT.card);x.textAlign='center';
    const cards=(cardChoices.length?cardChoices:['speed','slash','heart'])
     .map(k=>({k}));
    cards.forEach((c,i)=>{const cx=138+i*222,cy=836;
@@ -14106,7 +14107,7 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
   x.fillStyle='#fff';x.font='800 48px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
   x.fillText('\u221e SHOP',360,256);
   roseIcon(560,240,1.05);x.fillStyle='#ff8fab';x.font='800 46px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
-  x.textAlign='left';x.fillText(SAVE.essenceBank,600,256);x.textAlign='center';
+  x.textAlign='left';x.fillText(SAVE.essenceBank,600,256,ESSENCE_BANK_FIT.shop);x.textAlign='center';
   permShopGrid(352);
   drawPermMsg(ESHOP_MSG_PILL.cardY);
   const rb={cx:360,cy:1146};window.__respawn=rb;
@@ -14681,6 +14682,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('sin-line-fit',SIN_LINE_FIT.maxW===680&&(hud.toString().match(/SIN_LINE_FIT\./g)||[]).length===3);
   ok('credits-line-fit',CREDITS_LINE_FIT.maxW===680&&(hud.toString().match(/CREDITS_LINE_FIT\./g)||[]).length===4);
   ok('best-chip-fit',BEST_CHIP_FIT.maxW===388&&(hud.toString().match(/BEST_CHIP_FIT\./g)||[]).length===2);
+  ok('essence-bank-fit',ESSENCE_BANK_FIT.eshop===340&&ESSENCE_BANK_FIT.card===130&&ESSENCE_BANK_FIT.shop===100&&ESSENCE_BANK_FIT.title===88&&(hud.toString().match(/ESSENCE_BANK_FIT\./g)||[]).length===4);
   ok('title-seconds-fit',TITLE_SECONDS_FIT.maxW===62&&TITLE_SECONDS_FIT.size===10&&(hud.toString().match(/TITLE_SECONDS_FIT\./g)||[]).length===3);
   ok('saint-line-fit',SAINT_LINE_FIT.maxW===680&&SAINT_LINE_FIT.hintW===468&&(hud.toString().match(/SAINT_LINE_FIT\./g)||[]).length===3);
   ok('menu-line-fit',MENU_LINE_FIT.kickerW===620&&MENU_LINE_FIT.cardW===680&&(hud.toString().match(/MENU_LINE_FIT\./g)||[]).length===2);
