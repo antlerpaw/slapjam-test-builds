@@ -2040,6 +2040,145 @@ function drawHourglasses(){
   ell(h.x,.13,h.z,1.13,.045,.46,0xb88749,0,0,.42,14,5);
   if(h.flipT>0)ell(h.x,y+1.38,h.z,.88,.07,.5,0xffe5a0,tilt,0,h.flipT*.8,12,5)}}
 
+/* ROSE CANNON: a brass siege cannon squats in layouts 17 and 39,
+   its barrel slowly tracking the nearest guardian. Slash beside
+   the breech to ram a rose shell home; three shells stacked by
+   the wheel mean she is loaded, and the next slash fires her in a
+   high arc onto the marked ring, splashing thorns over every
+   guardian caught inside. Dash through the muzzle smoke while it
+   still hangs to steal the recoil for speed, score and life.
+   Barrel, wheels, shell stack, target ring and floor studs are
+   the whole interface, zero HUD.
+   pex i senis */
+let cannons=[];
+function cannonAimPoint(c){
+ let best=null,bd=1e9;
+ for(const e of enemies){
+  if(e.dead||e.wisp||e.boss)continue;
+  const d=Math.hypot(e.x-c.x,e.z-c.z);
+  if(d<bd){bd=d;best=e}}
+ if(best)return{x:best.x,z:best.z};
+ return{x:c.x+Math.sin(c.aim)*4.2,z:c.z+Math.cos(c.aim)*4.2}}
+function cannonSlash(){
+ let hit=false;
+ for(const c of cannons){
+  if(c.cd>0||c.shell||
+   Math.hypot(P.x-c.x,P.z-c.z)>1.9)continue;
+  c.cd=.34;hit=true;
+  if(c.charge<3){
+   c.charge++;
+   burst(c.x,.7,c.z,0xff9dbb,12+c.charge*4,2.6);
+   beep(180+c.charge*90,.13,'square');
+   if(c.charge===3)beep(659,.16,'triangle');
+  }else{
+   const t=cannonAimPoint(c);
+   c.shell={x0:c.x+Math.sin(c.aim)*.9,z0:c.z+Math.cos(c.aim)*.9,
+    x1:t.x,z1:t.z,t:0};
+   c.charge=0;c.recoil=1;c.smokeT=1.6;
+   shake=Math.max(shake,.3);
+   burst(c.shell.x0,1.05,c.shell.z0,0xffe5a0,30,4.4);
+   burst(c.shell.x0,1.05,c.shell.z0,0xcfd8dc,18,2.4);
+   beep(98,.3,'sawtooth');beep(392,.18,'triangle')}}
+ return hit}
+function cannonDashPass(){
+ let hit=false;
+ for(const c of cannons){
+  if(c.dashCd>0||c.smokeT<=0||
+   Math.hypot(P.x-c.x,P.z-c.z)>1.5)continue;
+  c.dashCd=1.2;
+  P.vx+=Math.sin(P.face)*4.4;P.vz+=Math.cos(P.face)*4.4;
+  addScore(34);life=Math.min(maxLife,life+.2);
+  burst(P.x,.7,P.z,0xcfd8dc,16,3);
+  beep(523,.12,'sine');hit=true}
+ return hit}
+function cannonUpdate(dt){
+ for(const c of cannons){
+  c.cd=Math.max(0,c.cd-dt);
+  c.dashCd=Math.max(0,c.dashCd-dt);
+  c.smokeT=Math.max(0,c.smokeT-dt);
+  c.recoil=Math.max(0,c.recoil-dt*2.2);
+  const t=cannonAimPoint(c);
+  const want=Math.atan2(t.x-c.x,t.z-c.z);
+  let da=want-c.aim;
+  while(da>Math.PI)da-=Math.PI*2;
+  while(da<-Math.PI)da+=Math.PI*2;
+  c.aim+=Math.max(-dt*.9,Math.min(dt*.9,da));
+  if(c.shell){
+   c.shell.t+=dt/.72;
+   if(c.shell.t>=1){
+    const sx=c.shell.x1,sz=c.shell.z1;c.shell=null;
+    burst(sx,.5,sz,0xff5c8a,34,4.6);
+    burst(sx,.9,sz,0xffd166,20,3.4);
+    shake=Math.max(shake,.26);
+    let n=0;
+    for(const e of enemies){
+     if(e.dead||e.wisp||e.boss)continue;
+     const dx=e.x-sx,dz=e.z-sz,d=Math.hypot(dx,dz);
+     if(d>1.65)continue;
+     e.stun=Math.max(e.stun||0,1.15);
+     e.vx+=(dx/(d||1))*4.8;e.vz+=(dz/(d||1))*4.8;
+     damageEnemy(e,1.6,(dx/(d||1))*2.4,(dz/(d||1))*2.4);n++}
+    addScore(60+n*22);
+    if(n)life=Math.min(maxLife,life+.3);
+    beep(147,.24,'sawtooth');beep(880,.16,'triangle')}}}}
+function drawCannons(){
+ for(const c of cannons){
+  const wood=0x7a4a2b,dark=0x4a2f1d,brass=0xc7974e,iron=0x3d4451;
+  const fx=Math.sin(c.aim),fz=Math.cos(c.aim);
+  const px=-fz,pz=fx,back=c.recoil*.34;
+  const bx=c.x-fx*back,bz=c.z-fz*back;
+  ell(c.x,.07,c.z,1.25,.05,1.25,0x5d4037,0,0,.5,14,5);
+  for(const side of[-1,1]){
+   const wx=bx+px*side*.52,wz=bz+pz*side*.52;
+   cyl(wx,.46,wz,.46,.13,wood,c.aim,Math.PI/2,.98);
+   cyl(wx,.46,wz,.15,.17,brass,c.aim,Math.PI/2,.98);
+   for(let i=0;i<6;i++){
+    const a=i*Math.PI/3;
+    tube([wx,.46,wz],
+     [wx+fx*Math.cos(a)*.42,.46+Math.sin(a)*.42,
+      wz+fz*Math.cos(a)*.42],.035,.035,dark,.95,5)}}
+  box(bx,.62,bz,.62,.34,1.15,wood,c.aim,0,.98);
+  box(bx-fx*.72,.34,bz-fz*.72,.4,.5,.95,dark,c.aim,0,.98);
+  tube([bx-fx*.55,.86,bz-fz*.55],[bx+fx*.95,1.18,bz+fz*.95],
+   .3,.21,iron,.98,12);
+  tube([bx+fx*.78,1.13,bz+fz*.78],[bx+fx*1.02,1.21,bz+fz*1.02],
+   .27,.27,brass,.98,12);
+  ell(bx-fx*.62,.84,bz-fz*.62,.24,.24,.24,brass,0,0,.98,10,7);
+  for(const f of[-.25,.15,.5])
+   tube([bx+fx*f,.9+f*.32,bz+fz*f],
+    [bx+fx*(f+.09),.93+f*.32,bz+fz*(f+.09)],
+    .315-f*.09,.315-f*.09,brass,.98,12);
+  for(let i=0;i<3;i++){
+   const sx=c.x+px*1.05+fx*(i-.85)*.42;
+   const sz=c.z+pz*1.05+fz*(i-.85)*.42;
+   const lit=i<c.charge;
+   ell(sx,.24,sz,.21,.24,.21,lit?0xff5c8a:0x6b5a4a,0,0,.98,10,7);
+   if(lit)ell(sx,.47,sz,.09,.07,.09,0xffd166,0,0,.95,8,5)}
+  for(let i=0;i<3;i++){
+   const a=c.aim+(i-1)*.55;
+   cyl(c.x+Math.sin(a)*1.45,.07,c.z+Math.cos(a)*1.45,
+    .1,.09,i<c.charge?0xffd166:0x695744,0,0,.92)}
+  if(c.charge===3&&!c.shell){
+   const t=cannonAimPoint(c);
+   ell(t.x,.09,t.z,1.65,.045,1.65,0xff5c8a,0,0,.34,18,5);
+   ell(t.x,.1,t.z,.3,.05,.3,0xffd166,0,0,.8,10,5)}
+  if(c.smokeT>0){
+   const mx=bx+fx*1.25,mz=bz+fz*1.25;
+   for(let i=0;i<5;i++){
+    const drift=(1.6-c.smokeT)*(.5+i*.22);
+    ell(mx+fx*drift,.95+i*.24,mz+fz*drift,
+     .3+i*.13,.24+i*.08,.3+i*.13,0xcfd8dc,0,0,
+     Math.min(.55,c.smokeT*.4),10,6)}}
+  if(c.shell){
+   const sh=c.shell,t=Math.min(1,sh.t);
+   const sx=sh.x0+(sh.x1-sh.x0)*t;
+   const sz=sh.z0+(sh.z1-sh.z0)*t;
+   const sy=1.1+Math.sin(t*Math.PI)*2.3;
+   ell(sx,sy,sz,.24,.27,.24,0xff5c8a,0,0,.98,10,7);
+   ell(sx,sy+.26,sz,.1,.08,.1,0xffd166,0,0,.95,8,5);
+   ell(sh.x1,.09,sh.z1,1.65,.045,1.65,0xff5c8a,0,0,
+    .25+t*.45,18,5)}}}
+
 /* ROSE LOCOMOTIVE (debil): a little steam engine circles a ring
    track in layouts 13 and 25. Slash beside the rails from inside
    the ring to stoke the boiler: steam and speed build together.
@@ -5290,7 +5429,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -5404,6 +5543,9 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
  if((r.kind==='fight'||r.kind==='key')&&[16,28].includes(r.layout||0))
   hourglasses.push({x:0,z:-.8,sand:.5,dir:(r.gx+r.gy)%2?1:-1,
    cd:0,dashCd:0,flipT:0,lastEnd:-1,ph:rnd()*6});
+ if((r.kind==='fight'||r.kind==='key')&&[17,39].includes(r.layout||0))
+  cannons.push({x:2.85,z:-2.6,aim:Math.PI,charge:0,cd:0,dashCd:0,
+   recoil:0,smokeT:0,shell:null,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[13,25].includes(r.layout||0))
   locos.push({ang:rnd()*6.28,vel:(r.gx+r.gy)%2?LOCO_IDLE:-LOCO_IDLE,steam:0,lap:0,cd:0,dashCd:0,whistleT:0,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[9,23].includes(r.layout||0))
@@ -5792,7 +5934,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -5822,7 +5964,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -5875,7 +6017,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -6696,7 +6838,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -9381,6 +9523,52 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     hgr.seen=hgs.seen;hgr.props=hgs.props;
     hgr.savedPickups=hgs.savedPickups;hgr.kind=hgs.kind;
     hgr.layout=hgs.layout}
+  }
+  {const svCn={room,enemies,cannons,score,life,x:P.x,z:P.z,vx:P.vx,vz:P.vz};
+   const cnr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const cns=cnr&&{spawned:cnr.spawned,cleared:cnr.cleared,seen:cnr.seen,
+    props:cnr.props,savedPickups:cnr.savedPickups,kind:cnr.kind,
+    layout:cnr.layout};
+   if(cnr){room=cnr;cnr.kind='fight';cnr.layout=17;cnr.spawned=false;
+    cnr.cleared=false;spawnRoom(cnr)}
+   ok('cannon-spawn-seventeen',cannons.length===1&&
+    cannons[0].charge===0);
+   if(cnr){cnr.layout=39;cnr.spawned=false;spawnRoom(cnr)}
+   ok('cannon-spawn-thirtynine',cannons.length===1);
+   if(cnr){cnr.layout=20;cnr.spawned=false;spawnRoom(cnr)}
+   ok('cannon-no-other-layout',cannons.length===0);
+   cannons=[{x:2.85,z:-2.6,aim:Math.PI,charge:0,cd:0,dashCd:0,
+    recoil:0,smokeT:0,shell:null,ph:0}];
+   P.x=1.8;P.z=-2.6;enemies=[];
+   ok('cannon-slash-loads',cannonSlash()===true&&
+    cannons[0].charge===1);
+   ok('cannon-slash-cooldown',cannonSlash()===false);
+   cannons[0].cd=0;cannonSlash();cannons[0].cd=0;
+   ok('cannon-loaded-three',cannonSlash()===true&&
+    cannons[0].charge===3);
+   const foe={x:2.85,z:1.4,r:.35,hp:8,vx:0,vz:0,vy:0,stun:0,ph:0,cd:1};
+   enemies=[foe];cannons[0].cd=0;
+   ok('cannon-slash-fires',cannonSlash()===true&&
+    cannons[0].charge===0&&cannons[0].shell!==null&&
+    Math.abs(cannons[0].shell.x1-2.85)<.01);
+   score=0;life=4;
+   for(let i=0;i<10;i++)cannonUpdate(.1);
+   ok('cannon-shell-splashes',cannons[0].shell===null&&
+    foe.hp<8&&foe.stun>0&&score>0&&life>4);
+   cannons[0].smokeT=1;P.x=2.2;P.z=-2.6;P.face=0;
+   P.vx=0;P.vz=0;score=0;life=4;
+   ok('cannon-dash-smoke-pays',cannonDashPass()===true&&
+    P.vz>4&&score>0&&life>4);
+   ok('cannon-dash-cooldown',cannonDashPass()===false);
+   cannons[0].charge=3;V=[];drawCannons();
+   ok('cannon-drawn',V.length>600);V=[];
+   room=svCn.room;enemies=svCn.enemies;cannons=svCn.cannons;
+   score=svCn.score;life=svCn.life;
+   P.x=svCn.x;P.z=svCn.z;P.vx=svCn.vx;P.vz=svCn.vz;
+   if(cns){cnr.spawned=cns.spawned;cnr.cleared=cns.cleared;
+    cnr.seen=cns.seen;cnr.props=cns.props;
+    cnr.savedPickups=cns.savedPickups;cnr.kind=cns.kind;
+    cnr.layout=cns.layout}
   }
   {const svLo={room,enemies,locos,score,life,x:P.x,z:P.z,vx:P.vx,vz:P.vz};
    const lor=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
