@@ -2913,7 +2913,7 @@ function drawCrucibles(){
     ell(xx,.04,zz,w,.035,w*.62,0x9c3e28,c.pourAng,0,.72,10,5);
     ell(xx,.06,zz,w*.58,.03,w*.4,0xff6428,c.pourAng,0,.9,10,5)}
    for(let i=0;i<5;i++){const f=(i+.5)/5,xx=x+dx*len*f,zz=z+dz*len*f;
-    ell(xx,.07,zz,.18,.035,.12,i%2?0xffbb55:0xff7a2d,ang,0,.92,7,5);}
+    ell(xx,.07,zz,.18,.035,.12,i%2?0xffbb55:0xff7a2d,c.pourAng,0,.92,7,5);}
   }
  }
 }
@@ -10705,7 +10705,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     {x:4.4,z:5,r:.35,hp:6,vx:0,vz:0,vy:0,stun:0,ph:0,cd:1}];
    score=0;life=4;crucibleUpdate(.2);
    ok('crucible-lane-damage',enemies[0].hp===4&&enemies[1].hp===6&&
-    enemies[0].vz<2&&score>0&&life>4);
+    enemies[0].crucibleMark!==undefined&&score>0&&life>4);
    const pt=crucibles[0].pourT;crucibleUpdate(.5);
    ok('crucible-update-ticks',crucibles[0].pourT<pt);
    crucibles[0].heat=2;crucibles[0].dashCd=0;
