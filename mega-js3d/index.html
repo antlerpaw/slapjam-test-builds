@@ -2956,6 +2956,136 @@ function drawPresses(){
    o.waveT*.5,20,5)}}
 
 
+/* SAINT THRESHING SLEDGE (pedal): layouts 8 and 9, the first two
+   fight rooms of every dungeon, south-east corner opposite the
+   vine press. A broad wooden sledge studded with flint teeth sits
+   on a round floor of rose-gold grain. Slash beside it to drag
+   the sledge one pass across the grain: each pass loosens more
+   chaff, and the painted marker on the tow-pole sweeps past the
+   notch post -- slash while it aligns for a clean pass, which
+   raises quality (three floor studs) and shakes loose extra
+   grain. Guardians wading through the chaff are slowed and
+   blinded. After four passes the next slash winnows: you heave
+   the whole floor into the wind and a chaff gust rolls out in
+   the direction you face, wounding and stunning guardians in
+   its lane, harder with more quality, paying score and life.
+   Dash through loose chaff to steal its lift. Sledge, grain,
+   chaff and studs are the whole interface, zero HUD.
+   pex i senis */
+let threshers=[];
+const THRESH_MAX_PASS=4,THRESH_ALIGN=.38;
+function thresherSlash(){
+ let hit=false;
+ for(const o of threshers){
+  if(o.cd>0||Math.hypot(P.x-o.x,P.z-o.z)>2.15)continue;
+  o.cd=.32;hit=true;
+  if(o.pass>=THRESH_MAX_PASS){
+   const q=o.quality;o.pass=0;o.quality=0;o.chaff=0;
+   o.gustT=.8;o.gustAng=P.face;
+   shake=Math.max(shake,.18+q*.05);
+   burst(o.x,1.1,o.z,0xe8c46a,24+q*9,4.2);
+   burst(o.x,1.35,o.z,0xf2dc9a,13+q*5,3.2);
+   const fx=Math.sin(P.face),fz=Math.cos(P.face);let n=0;
+   for(const e of enemies){
+    if(e.dead||e.wisp||e.boss)continue;
+    const dx=e.x-o.x,dz=e.z-o.z;
+    const along=dx*fx+dz*fz,side=Math.abs(dx*fz-dz*fx);
+    if(along<-.4||along>4.6||side>1.25)continue;
+    e.stun=Math.max(e.stun||0,.8+q*.35);
+    e.vx+=fx*(3.4+q);e.vz+=fz*(3.4+q);
+    damageEnemy(e,1.2+q*.7,fx*2,fz*2);n++}
+   addScore(60+q*45+n*20);
+   if(n)life=Math.min(maxLife,life+.25+q*.12);
+   beep(392,.22,'triangle');beep(784+q*120,.16,'sine');
+   continue}
+  const clean=o.pass>0&&Math.abs(Math.sin(o.ang))<THRESH_ALIGN;
+  o.pass=Math.min(THRESH_MAX_PASS,o.pass+1);
+  o.ang+=Math.PI/2;
+  o.chaff=Math.min(1,o.chaff+.24+(clean?.14:0));
+  if(clean){
+   o.quality=Math.min(3,o.quality+1);
+   burst(o.x,1,o.z,0xe8c46a,15,2.7);
+   beep(659+o.quality*130,.13,'sine');
+   if(o.pass>=THRESH_MAX_PASS)beep(1318,.18,'triangle')}
+  else{
+   burst(o.x,.8,o.z,0xb08a3e,9,2);
+   beep(220+o.pass*40,.1,'triangle')}}
+ return hit}
+function thresherDashPass(){
+ let hit=false;
+ for(const o of threshers){
+  if(o.dashCd>0||o.chaff<.2||Math.hypot(P.x-o.x,P.z-o.z)>1.9)continue;
+  o.dashCd=1.2;o.chaff=Math.max(0,o.chaff-.18);
+  P.vx+=Math.sin(P.face)*4.4;P.vz+=Math.cos(P.face)*4.4;
+  addScore(30);life=Math.min(maxLife,life+.18);
+  burst(P.x,.65,P.z,0xe8c46a,14,2.9);
+  beep(740,.11,'sine');hit=true}
+ return hit}
+function thresherUpdate(dt){
+ for(const o of threshers){
+  o.cd=Math.max(0,o.cd-dt);
+  o.dashCd=Math.max(0,o.dashCd-dt);
+  o.gustT=Math.max(0,o.gustT-dt);
+  o.ang+=dt*(.55+o.pass*.22);
+  if(o.chaff>0)for(const e of enemies){
+   if(e.dead||e.wisp||e.boss)continue;
+   if(Math.hypot(e.x-o.x,e.z-o.z)<1.15+o.chaff*1.15){
+    e.vx*=.94;e.vz*=.94}}}}
+function drawThreshers(){
+ for(const o of threshers){
+  ell(o.x,.05,o.z,1.45,.04,1.45,0x4a3a22,0,0,.5,16,5);
+  ell(o.x,.07,o.z,1.2,.035,1.2,0xc9a24a,0,0,.75,18,5);
+  if(o.chaff>0)ell(o.x,.09,o.z,1+o.chaff*1.3,.035,
+   1+o.chaff*1.3,0xe8c46a,0,0,.3+o.chaff*.32,18,5);
+  for(let i=0;i<12;i++){
+   const a=i/12*6.283+o.ph;
+   ell(o.x+Math.sin(a)*.95,.12,o.z+Math.cos(a)*.95,.13,.07,.13,
+    i%2?0xd9b45c:0xb08a3e,0,0,.95,8,5)}
+  const slide=Math.sin(o.ang)*.28;
+  const sx=o.x+slide,sz=o.z+Math.cos(o.ang)*.18;
+  box(sx,.32,sz,1.7,.16,1.15,0x8a6238,.25,0,.97);
+  box(sx,.46,sz,1.5,.12,.95,0xa87948,.25,0,.97);
+  for(let i=0;i<5;i++)for(let j=0;j<3;j++)
+   ell(sx-.6+i*.3,.2,sz-.34+j*.34,.07,.09,.07,
+    0xd8d2c4,0,0,.95,6,4);
+  for(const px of[-.72,.72]){
+   box(sx+px,.78,sz-.42,.13,.85,.13,0x6b4a2f,0,0,.96);
+   box(sx+px,.78,sz+.42,.13,.85,.13,0x6b4a2f,0,0,.96)}
+  box(sx,1.22,sz-.42,1.6,.13,.13,0x7a5636,0,0,.96);
+  box(sx,1.22,sz+.42,1.6,.13,.13,0x7a5636,0,0,.96);
+  ell(sx,1.02,sz,.52,.3,.42,0xd9b45c,0,0,.97,11,6);
+  ell(sx,1.28,sz,.34,.16,.28,0xe8c46a,0,0,.97,10,5);
+  tube([sx-.8,.5,sz],[o.x-1.55,.95,o.z],.05,.05,0x5a3d24,.95,5);
+  tube([sx-.8,.5,sz+.3],[o.x-1.55,.95,o.z+.15],.04,.04,
+   0x8a6238,.95,5);
+  const ma=o.ang;
+  tube([o.x-1.55,.95,o.z],
+   [o.x-1.55+Math.sin(ma)*.8,1.5,o.z+Math.cos(ma)*.8],
+   .04,.04,0x5a3d24,.95,5);
+  ell(o.x-1.55+Math.sin(ma)*.8,1.5,o.z+Math.cos(ma)*.8,
+   .11,.11,.11,0xd94f70,0,0,.96,8,5);
+  box(o.x-1.55,.48,o.z,.15,.96,.15,0x5a3d24,0,0,.95);
+  ell(o.x-1.55,1.06,o.z,.12,.12,.12,
+   Math.abs(Math.sin(o.ang))<THRESH_ALIGN?0xffd166:0x695744,
+   0,0,.96,8,5);
+  for(let i=0;i<4;i++)
+   cyl(o.x+1.3,.08,o.z-.55+i*.36,.1,.1,
+    i<o.pass?0xe8c46a:0x554a3a,0,0,.93);
+  for(let i=0;i<3;i++)
+   cyl(o.x-.45+i*.45,.08,o.z-1.45,.11,.1,
+    i<o.quality?0xffd166:0x695744,0,0,.93);
+  cyl(o.x-1.25,.24,o.z+.95,.32,.48,0x6b4a2f,0,0,.95);
+  ell(o.x-1.25,.5,o.z+.95,.26,.05,.26,
+   o.chaff>.1?0xe8c46a:0x3a3226,0,0,.9,11,5);
+  if(o.pass>=THRESH_MAX_PASS)
+   ell(o.x,.1,o.z,1.75,.05,1.75,0xffd166,0,0,.4,18,5);
+  if(o.gustT>0){
+   const fx=Math.sin(o.gustAng),fz=Math.cos(o.gustAng);
+   for(let i=1;i<=4;i++)
+    ell(o.x+fx*i*1.05,.35+i*.12,o.z+fz*i*1.05,
+     .75+i*.22,.16,.75+i*.22,0xf2dc9a,0,0,
+     o.gustT*.42,14,5)}}}
+
 /* ROSE DYE VAT (pedal, Codex cheap): layouts 12 and 20, corner
    vat. Slash beside it to dip the cloth bundle through four dye
    stages; slash while the painted marker sweeps past the notch
@@ -6730,7 +6860,7 @@ function drawKnights(){
     .35+.2*Math.sin(k.ph*3),20,5)}}
 
 
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];sundials=[];fountains=[];apiarys=[];semaphores=[];icehouses=[];astrolabes=[];shuttles=[];potters=[];crucibles=[];presses=[];dyevats=[];dyevats=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];marionettes=[];knights=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];sundials=[];fountains=[];apiarys=[];semaphores=[];icehouses=[];astrolabes=[];shuttles=[];potters=[];crucibles=[];presses=[];threshers=[];dyevats=[];dyevats=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];marionettes=[];knights=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -6858,6 +6988,8 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
   crucibles.push({x:2.7,z:2.6,heat:0,cd:0,dashCd:0,pourT:0,pourAng:0,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[8,9].includes(r.layout||0))
   presses.push({x:-2.7,z:-2.6,step:0,quality:0,juice:0,ang:rnd()*6,cd:0,dashCd:0,waveT:0,ph:rnd()*6});
+ if((r.kind==='fight'||r.kind==='key')&&[8,9].includes(r.layout||0))
+  threshers.push({x:2.7,z:2.6,pass:0,quality:0,chaff:0,ang:rnd()*6,cd:0,dashCd:0,gustT:0,gustAng:0,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[12,20].includes(r.layout||0))
   dyevats.push({x:2.8,z:-2.7,stage:0,quality:0,cd:0,dashCd:0,ang:rnd()*6,splashT:0,ringT:0});
  if((r.kind==='fight'||r.kind==='key')&&[16,41].includes(r.layout||0))
@@ -7266,7 +7398,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();shuttleSlash();potterSlash();crucibleSlash();pressSlash();dyevatSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();marionetteSlash();knightSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();shuttleSlash();potterSlash();crucibleSlash();pressSlash();thresherSlash();dyevatSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();marionetteSlash();knightSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -7296,7 +7428,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();shuttleDashPass();potterDashPass();crucibleDashPass();pressDashPass();dyevatDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();marionetteDashPass();knightDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();shuttleDashPass();potterDashPass();crucibleDashPass();pressDashPass();thresherDashPass();dyevatDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();marionetteDashPass();knightDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -7349,7 +7481,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);shuttleUpdate(dt);potterUpdate(dt);crucibleUpdate(dt);pressUpdate(dt);dyevatUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);marionetteUpdate(dt);knightUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);shuttleUpdate(dt);potterUpdate(dt);crucibleUpdate(dt);pressUpdate(dt);thresherUpdate(dt);dyevatUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);marionetteUpdate(dt);knightUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -8170,7 +8302,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawShuttles();drawPotters();drawCrucibles();drawPresses();drawDyevats();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();drawMarionettes();drawKnights();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawShuttles();drawPotters();drawCrucibles();drawPresses();drawThreshers();drawDyevats();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();drawMarionettes();drawKnights();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -11289,6 +11421,50 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
    room=sv.room;enemies=sv.enemies;presses=sv.presses;
    score=sv.score;life=sv.life;
    P.x=sv.x;P.z=sv.z;P.vx=sv.vx;P.vz=sv.vz;
+   if(rs){rr.spawned=rs.spawned;rr.cleared=rs.cleared;
+    rr.seen=rs.seen;rr.props=rs.props;
+    rr.savedPickups=rs.savedPickups;rr.kind=rs.kind;
+    rr.layout=rs.layout}
+  }
+
+{const sv={room,enemies,threshers,score,life,x:P.x,z:P.z,vx:P.vx,vz:P.vz,face:P.face};
+   const rr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const rs=rr&&{spawned:rr.spawned,cleared:rr.cleared,seen:rr.seen,
+    props:rr.props,savedPickups:rr.savedPickups,kind:rr.kind,
+    layout:rr.layout};
+   if(rr){room=rr;rr.kind='fight';rr.layout=8;rr.spawned=false;
+    rr.cleared=false;spawnRoom(rr)}
+   ok('thresh-spawn-a',threshers.length===1&&threshers[0].pass===0);
+   if(rr){rr.layout=9;rr.spawned=false;spawnRoom(rr)}
+   ok('thresh-spawn-b',threshers.length===1);
+   if(rr){rr.layout=20;rr.spawned=false;spawnRoom(rr)}
+   ok('thresh-no-other-layout',threshers.length===0);
+   threshers=[{x:2.7,z:2.6,pass:0,quality:0,chaff:0,ang:1.2,cd:0,
+    dashCd:0,gustT:0,gustAng:0,ph:0}];
+   P.x=2.7;P.z=2.6;P.face=0;enemies=[];
+   ok('thresh-pass-steps',thresherSlash()===true&&
+    threshers[0].pass===1&&threshers[0].chaff>0);
+   ok('thresh-slash-cooldown',thresherSlash()===false);
+   threshers[0].cd=0;threshers[0].ang=0;
+   ok('thresh-clean-pass',thresherSlash()===true&&
+    threshers[0].quality===1&&threshers[0].pass===2);
+   const foe={x:2.7,z:4.1,r:.35,hp:8,vx:0,vz:1,vy:0,stun:0,ph:0,cd:1};
+   enemies=[foe];threshers[0].chaff=.8;thresherUpdate(.1);
+   ok('thresh-chaff-slows',foe.vz<1&&foe.vz>0);
+   threshers[0].pass=4;threshers[0].quality=3;threshers[0].cd=0;
+   score=0;life=4;P.face=0;
+   ok('thresh-winnow-gust',thresherSlash()===true&&
+    threshers[0].pass===0&&threshers[0].quality===0&&
+    foe.hp<8&&foe.stun>0&&score>0&&life>4);
+   threshers[0].chaff=.8;P.x=2.7;P.z=2.6;P.face=0;P.vx=0;P.vz=0;
+   score=0;life=4;
+   ok('thresh-dash-steals-lift',thresherDashPass()===true&&
+    P.vz>4&&threshers[0].chaff<.8&&score>0&&life>4);
+   ok('thresh-dash-cooldown',thresherDashPass()===false);
+   V=[];drawThreshers();ok('thresh-drawn',V.length>50);V=[];
+   room=sv.room;enemies=sv.enemies;threshers=sv.threshers;
+   score=sv.score;life=sv.life;
+   P.x=sv.x;P.z=sv.z;P.vx=sv.vx;P.vz=sv.vz;P.face=sv.face;
    if(rs){rr.spawned=rs.spawned;rr.cleared=rs.cleared;
     rr.seen=rs.seen;rr.props=rs.props;
     rr.savedPickups=rs.savedPickups;rr.kind=rs.kind;
