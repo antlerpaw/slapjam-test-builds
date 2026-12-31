@@ -1823,6 +1823,171 @@ function drawDrawbridges(){
   if(b.slam>0)
    ell(b.x,.19,b.z,3.5,.12,1.6,0x9bfaff,0,0,b.slam*.65,16,6)}}
 
+
+/* ROSE TREBUCHET (debil): a timber siege engine squats in throne
+   and jail layouts 19 and 38. Slash beside the frame to winch
+   the throwing arm down: each slash winds charge and slews the
+   aim toward the nearest guardian (slash from the other side to
+   slew it away). At full wind the next slash looses a rose
+   boulder that arcs onto the locked guardian and bursts in a
+   splash that wounds and stuns everyone around the crater for
+   score and life. The counterweight swing shoves guardians
+   crowding the frame. Dash past a wound engine to steal its
+   stored throw as speed, score and life. Frame, arm, sling,
+   boulder, crater ring and floor charge studs are the whole
+   interface, zero HUD. */
+let trebuchets=[];
+const TREB_WIND=.34,TREB_SPLASH=1.65,TREB_FLY=.85;
+function trebNearest(tr){
+ let best=null,bd=7;
+ for(const e of enemies){
+  if(e.dead||e.wisp||e.boss)continue;
+  const d=Math.hypot(e.x-tr.x,e.z-tr.z);
+  if(d<bd){bd=d;best=e}}
+ return best}
+function trebSlash(){
+ let hit=false;
+ for(const tr of trebuchets){
+  if(tr.cd>0||Math.hypot(P.x-tr.x,P.z-tr.z)>2.3)continue;
+  tr.cd=.3;hit=true;
+  const foe=trebNearest(tr);
+  if(tr.charge>=1&&!tr.shot){
+   /* loose: lock the nearest guardian, else throw where faced */
+   const tx=foe?foe.x:tr.x+Math.sin(P.face||0)*3.6;
+   const tz=foe?foe.z:tr.z+Math.cos(P.face||0)*3.6;
+   tr.shot={x0:tr.x,z0:tr.z,tx,tz,t:0};
+   tr.charge=0;tr.swingT=.45;
+   burst(tr.x,1.6,tr.z,0xff8fab,16,3);
+   beep(196,.22,'triangle');beep(523,.16,'sine');
+   continue}
+  tr.charge=Math.min(1,tr.charge+TREB_WIND);
+  if(foe){
+   const want=Math.atan2(foe.x-tr.x,foe.z-tr.z);
+   let d=want-tr.aim;
+   while(d>Math.PI)d-=Math.PI*2;
+   while(d<-Math.PI)d+=Math.PI*2;
+   /* standing east of the frame tracks the foe, west slews off */
+   tr.aim+=(P.x>=tr.x?1:-1)*Math.max(-.6,Math.min(.6,d))}
+  else tr.aim+=(P.x>=tr.x?.45:-.45);
+  addScore(tr.charge>=1?26:12);
+  burst(tr.x,.9,tr.z,0xffd166,10,2.2);
+  beep(150+tr.charge*220,.12,'triangle')}
+ return hit}
+function trebDashPass(){
+ let hit=false;
+ for(const tr of trebuchets){
+  if(tr.dashCd>0||tr.charge<=0)continue;
+  if(Math.hypot(P.x-tr.x,P.z-tr.z)>2.1)continue;
+  tr.dashCd=1.2;
+  const pow=2.2+tr.charge*3.2;
+  P.vx+=Math.sin(tr.aim)*pow;P.vz+=Math.cos(tr.aim)*pow;
+  addScore(20+Math.round(tr.charge*24));
+  life=Math.min(maxLife,life+.18+tr.charge*.2);
+  tr.charge=Math.max(0,tr.charge-.5);
+  burst(P.x,.7,P.z,0xff8fab,15,3);
+  beep(740,.12,'sine');hit=true}
+ return hit}
+function trebLand(tr){
+ const sh=tr.shot;tr.shot=null;let hitN=0;
+ for(const e of enemies){
+  if(e.dead||e.wisp||e.boss)continue;
+  const dx=e.x-sh.tx,dz=e.z-sh.tz,d=Math.hypot(dx,dz);
+  if(d>TREB_SPLASH)continue;
+  e.stun=Math.max(e.stun||0,1.05);
+  damageEnemy(e,d<.8?4:2,d>.01?dx/d*5.5:0,d>.01?dz/d*5.5:0);
+  addScore(30);hitN++}
+ if(hitN){addScore(70+hitN*14);
+  life=Math.min(maxLife,life+.4)}
+ shake=Math.max(shake,.2);
+ burst(sh.tx,.5,sh.tz,0xff5d8f,30,4.4);
+ burst(sh.tx,.9,sh.tz,0xffd166,20,3.4);
+ beep(110,.3,'triangle');beep(440,.18,'sine')}
+function trebUpdate(dt){
+ for(const tr of trebuchets){
+  tr.cd=Math.max(0,tr.cd-dt);
+  tr.dashCd=Math.max(0,tr.dashCd-dt);
+  tr.swingT=Math.max(0,tr.swingT-dt);
+  if(tr.swingT>0)for(const e of enemies){
+   if(e.dead||e.wisp||e.boss)continue;
+   const dx=e.x-tr.x,dz=e.z-tr.z,d=Math.hypot(dx,dz);
+   if(d<1.5&&d>.01){
+    e.vx+=dx/d*dt*9;e.vz+=dz/d*dt*9;
+    e.stun=Math.max(e.stun||0,.35)}}
+  if(tr.shot){
+   tr.shot.t+=dt/TREB_FLY;
+   if(tr.shot.t>=1)trebLand(tr)}}}
+function drawTrebuchets(){
+ for(const tr of trebuchets){
+  const dx=Math.sin(tr.aim),dz=Math.cos(tr.aim);
+  const px=dz,pz=-dx; /* frame side axis */
+  /* stone pad and timber sled rails */
+  cyl(tr.x,.05,tr.z,1.5,.1,0x5c5368,0,0,.95);
+  for(const q of[-1,1])
+   box(tr.x+px*q*.72,.16,tr.z+pz*q*.72,2.5,.16,.22,
+    0x714a32,tr.aim,0,.97);
+  /* A-frame cheeks rising to the axle */
+  for(const q of[-1,1])for(const f of[-1,1])
+   tube([tr.x+px*q*.72+dx*f*1.05,.2,tr.z+pz*q*.72+dz*f*1.05],
+    [tr.x+px*q*.72,1.85,tr.z+pz*q*.72],.09,.07,0x8a5a35,.97,6);
+  tube([tr.x-px*.85,1.85,tr.z-pz*.85],
+   [tr.x+px*.85,1.85,tr.z+pz*.85],.08,.08,0x605348,.97,7);
+  /* wheels on the sled */
+  for(const q of[-1,1])for(const f of[-1,1]){
+   const wx=tr.x+px*q*.82+dx*f*.95,wz=tr.z+pz*q*.82+dz*f*.95;
+   cyl(wx,.34,wz,.34,.14,0x997c45,tr.aim,Math.PI/2,.96);
+   sph(wx,.34,wz,.1,0xffd166,.95)}
+  /* throwing arm: wound down by charge, snapped up on swing */
+  const lift=tr.swingT>0?1.05:-.25-tr.charge*.55;
+  const ax=tr.x+dx*Math.cos(lift)*1.9;
+  const az=tr.z+dz*Math.cos(lift)*1.9;
+  const ay=1.85+Math.sin(lift)*1.9;
+  tube([tr.x-dx*.8,1.85-Math.sin(lift)*.8,tr.z-dz*.8],
+   [ax,ay,az],.075,.05,0xb27d45,.98,6);
+  /* counterweight box hanging off the short end */
+  const cx=tr.x-dx*.95,cz=tr.z-dz*.95;
+  const cy=1.45-Math.sin(lift)*.95;
+  box(cx,cy,cz,.62,.72,.62,0x4c4457,tr.aim,0,.97);
+  box(cx,cy+.1,cz,.68,.14,.68,0xff5d8f,tr.aim,0,.9);
+  /* sling ropes and the loaded rose boulder */
+  tube([ax,ay,az],[ax+dx*.45,ay-.5,az+dz*.45],
+   .025,.025,0xd8c9a8,.9,5);
+  if(!tr.shot)
+   sph(ax+dx*.5,ay-.62,az+dz*.5,.3+tr.charge*.08,
+    tr.charge>=1?0xff5d8f:0x8a7a8f,.96);
+  /* winch drum beside the frame: slash here */
+  const wx=tr.x+px*1.25,wz=tr.z+pz*1.25;
+  cyl(wx,.42,wz,.3,.55,0x605348,0,0,.97);
+  cyl(wx,.78,wz,.14,.16,0xd5a64e,0,0,.97);
+  for(let i=0;i<4;i++){
+   const sa=tr.charge*6+i*Math.PI/2;
+   tube([wx,.78,wz],
+    [wx+Math.cos(sa)*.42,.78+Math.sin(sa)*.42,wz],
+    .035,.035,0xb27d45,.95,5);
+   sph(wx+Math.cos(sa)*.45,.78+Math.sin(sa)*.45,wz,
+    .07,0xffd166,.95)}
+  /* aim studs marching out along the throw line */
+  for(let i=1;i<=5;i++)
+   cyl(tr.x+dx*i*.85,.05,tr.z+dz*i*.85,.09,.09,
+    tr.charge>=1?0xff5d8f:0x665d54,0,0,.85);
+  /* floor charge studs, gold as the wind builds */
+  for(let i=0;i<6;i++)
+   cyl(tr.x-px*1.3+dx*(i-2.5)*.34,.06,
+    tr.z-pz*1.3+dz*(i-2.5)*.34,.085,.1,
+    i/5<=tr.charge?0xffd166:0x554a3a,0,0,.9);
+  /* boulder in flight, crater ring on the target */
+  if(tr.shot){
+   const sh=tr.shot,u=Math.min(1,sh.t);
+   const bx=sh.x0+(sh.tx-sh.x0)*u;
+   const bz=sh.z0+(sh.tz-sh.z0)*u;
+   const by=.5+Math.sin(u*Math.PI)*2.6;
+   sph(bx,by,bz,.34,0xff5d8f,.97);
+   sph(bx,by+.12,bz,.16,0xffd166,.9);
+   for(let i=0;i<10;i++){
+    const a=i/10*6.283+u*3;
+    sph(sh.tx+Math.cos(a)*TREB_SPLASH*.8,.09,
+     sh.tz+Math.sin(a)*TREB_SPLASH*.8,.09,0xff5d8f,.9)}
+   cyl(sh.tx,.04,sh.tz,TREB_SPLASH*.8,.05,0xff8fab,0,0,.28)}}}
+
 /* pex i senis: petals mark the trellis wake. */
 const TRELLIS_RADIUS=1.6;
 function trellisShake(a,bloom=false){if(a.cd>0)return false;a.cd=1.1;a.petals=.55;
@@ -4500,7 +4665,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -4605,6 +4770,9 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
    cd:0,dashCd:0,rev:0,ringT:0,pumpT:0,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[11,34].includes(r.layout||0))
   drawbridges.push({x:0,z:0,angle:0,vel:0,cd:0,dashCd:0,slam:0});
+ if((r.kind==='fight'||r.kind==='key')&&[19,38].includes(r.layout||0))
+  trebuchets.push({x:0,z:-.6,charge:0,aim:(r.gx+r.gy)%2?.5:-.5,
+   cd:0,dashCd:0,swingT:0,shot:null,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[40,37].includes(r.layout||0))
   pendulums.push({x:0,z:-1.4,phase:rnd()*6,amp:.3,speed:1.15,ph:rnd()*6,dashCd:0,hurtCd:0});
  if((r.kind==='fight'||r.kind==='key')&&[33,6].includes(r.layout||0))
@@ -4987,7 +5155,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -5017,7 +5185,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -5070,7 +5238,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -5891,7 +6059,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -8494,6 +8662,53 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     dbr.seen=dbs.seen;dbr.props=dbs.props;
     dbr.savedPickups=dbs.savedPickups;dbr.kind=dbs.kind;
     dbr.layout=dbs.layout}
+  }
+  {const svTr={room,enemies,trebuchets,score,life,x:P.x,z:P.z,vx:P.vx,vz:P.vz};
+   const trr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const trs=trr&&{spawned:trr.spawned,cleared:trr.cleared,seen:trr.seen,
+    props:trr.props,savedPickups:trr.savedPickups,kind:trr.kind,
+    layout:trr.layout};
+   if(trr){room=trr;trr.kind='fight';trr.layout=19;trr.spawned=false;
+    trr.cleared=false;spawnRoom(trr)}
+   ok('treb-spawn-nineteen',trebuchets.length===1&&
+    trebuchets[0].charge===0);
+   if(trr){trr.layout=38;trr.spawned=false;spawnRoom(trr)}
+   ok('treb-spawn-thirtyeight',trebuchets.length===1);
+   if(trr){trr.layout=20;trr.spawned=false;spawnRoom(trr)}
+   ok('treb-no-other-layout',trebuchets.length===0);
+   trebuchets=[{x:0,z:0,charge:0,aim:0,cd:0,dashCd:0,swingT:0,
+    shot:null,ph:0}];
+   P.x=1;P.z=0;score=0;life=4;enemies=[];
+   ok('treb-slash-winds',trebSlash()===true&&
+    trebuchets[0].charge>.3&&score>0);
+   ok('treb-slash-cooldown',trebSlash()===false);
+   const foe={x:2.6,z:2.6,r:.35,hp:9,vx:0,vz:0,vy:0,stun:0,ph:0,cd:1};
+   enemies=[foe];trebuchets[0].cd=0;trebSlash();
+   ok('treb-aim-tracks-foe',trebuchets[0].aim>.3);
+   trebuchets[0].cd=0;trebSlash();
+   ok('treb-full-wind',trebuchets[0].charge===1);
+   trebuchets[0].cd=0;score=0;life=4;
+   ok('treb-loose-locks-foe',trebSlash()===true&&
+    trebuchets[0].shot&&trebuchets[0].shot.tx===foe.x&&
+    trebuchets[0].charge===0);
+   trebUpdate(TREB_FLY);
+   ok('treb-splash-hits',trebuchets[0].shot===null&&foe.hp<9&&
+    foe.stun>0&&score>0&&life>4);
+   trebuchets[0].charge=.8;P.x=.5;P.z=0;P.vx=0;P.vz=0;
+   score=0;life=4;
+   ok('treb-dash-steals-throw',trebDashPass()===true&&
+    Math.hypot(P.vx,P.vz)>2&&score>0&&life>4&&
+    trebuchets[0].charge<.8);
+   ok('treb-dash-cooldown',trebDashPass()===false);
+   trebuchets[0].shot={x0:0,z0:0,tx:2,tz:2,t:.5};
+   V=[];drawTrebuchets();ok('treb-drawn',V.length>400);V=[];
+   room=svTr.room;enemies=svTr.enemies;trebuchets=svTr.trebuchets;
+   score=svTr.score;life=svTr.life;
+   P.x=svTr.x;P.z=svTr.z;P.vx=svTr.vx;P.vz=svTr.vz;
+   if(trs){trr.spawned=trs.spawned;trr.cleared=trs.cleared;
+    trr.seen=trs.seen;trr.props=trs.props;
+    trr.savedPickups=trs.savedPickups;trr.kind=trs.kind;
+    trr.layout=trs.layout}
   }
   {const svPr={room,enemies,prisms,combo,score,life,x:P.x,z:P.z,vx:P.vx,vz:P.vz};
    const prr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
