@@ -7812,7 +7812,221 @@ function drawCrystals(){
    cyl(c.x+Math.sin(a)*.85,.08,c.z+Math.cos(a)*.85,
     .11,.1,i===c.omen?CRYSTAL_COLOURS[i]:0x594a66,0,0,.94)}}}
 
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];sundials=[];fountains=[];apiarys=[];semaphores=[];icehouses=[];astrolabes=[];shuttles=[];potters=[];crucibles=[];presses=[];threshers=[];roseLooms=[];breadOvens=[];dominoRuns=[];dyevats=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];marionettes=[];knights=[];metronomes=[];tops=[];anchors=[];lofts=[];jacks=[];crystals=[];boss=null;r.seen=true;
+/* SAINT SCARECROW (debil): layouts 6 and 0. A straw saint
+   on a post in the garden, five crows perched on his arms.
+   Slash beside him to stuff him with straw: every stuffing
+   makes him flap harder, shoving guardians back, and the
+   studs at his feet show how full he is. Slash a fully
+   stuffed scarecrow and the harvest scare bursts out: the
+   crows explode off his arms and every guardian in the
+   wide ring is wounded, stunned and sent fleeing while
+   the flock circles overhead. Between scares the crows
+   take turns diving to peck the nearest guardian, loose
+   straw drags at guardians crowding his post, and a dash
+   past him steals a handful of stuffing for speed and
+   life. Post, coat, hat, crows and studs are the whole
+   interface. */
+let scarecrows=[];
+const SCARE_MAX=4,SCARE_R=4.2,SCARE_PECK=3.4;
+function scarecrowFlee(s,radius,power,stun,dmg){
+ let n=0;
+ for(const e of enemies){
+  if(e.dead||e.wisp||e.boss)continue;
+  const dx=e.x-s.x,dz=e.z-s.z,d=Math.hypot(dx,dz);
+  if(d>radius)continue;
+  const ux=d>.01?dx/d:1,uz=d>.01?dz/d:0;
+  e.vx+=ux*power;e.vz+=uz*power;
+  e.stun=Math.max(e.stun||0,stun);
+  if(dmg>0)damageEnemy(e,dmg,ux*1.6,uz*1.6);
+  n++}
+ return n}
+function scarecrowSlash(){
+ let hit=false;
+ for(const s of scarecrows){
+  if(s.cd>0||Math.hypot(P.x-s.x,P.z-s.z)>2.1)continue;
+  s.cd=.45;s.flapT=.6;
+  if(s.stuffing>=SCARE_MAX){
+   const n=scarecrowFlee(s,SCARE_R,7,1.1,1.6);
+   s.stuffing=0;s.crowT=3.2;s.peckT=1.2;
+   addScore(90+n*35);
+   life=Math.min(maxLife,life+.25);
+   burst(s.x,1.8,s.z,0xe8c96a,26,4.2);
+   burst(s.x,2.2,s.z,0x2b2438,20,3.6);
+   beep(392,.16,'triangle');beep(587,.14,'triangle');
+   beep(880,.18,'sine');
+  }else{
+   s.stuffing++;
+   const n=scarecrowFlee(s,2.6,3+s.stuffing,
+    .35+.12*s.stuffing,0);
+   addScore(25+s.stuffing*10+n*15);
+   burst(s.x,1.4,s.z,0xe8c96a,14,2.8);
+   beep(523+s.stuffing*90,.11,'triangle');
+   beep(784+s.stuffing*90,.09,'sine')}
+  hit=true}
+ return hit}
+function scarecrowDashPass(){
+ let hit=false;
+ for(const s of scarecrows){
+  if(s.dashCd>0||Math.hypot(P.x-s.x,P.z-s.z)>1.9)continue;
+  s.dashCd=1.3;s.flapT=Math.max(s.flapT,.35);
+  let boost=4.2;
+  if(s.stuffing>0){
+   s.stuffing--;boost=6.2;
+   life=Math.min(maxLife,life+.18)}
+  P.vx+=Math.sin(P.face||0)*boost;
+  P.vz+=Math.cos(P.face||0)*boost;
+  invuln=Math.max(invuln,.45);
+  addScore(30);
+  burst(P.x,.9,P.z,0xe8c96a,16,3.2);
+  beep(988,.1,'sine');beep(1319,.09,'triangle');
+  hit=true}
+ return hit}
+function scarecrowUpdate(dt){
+ for(const s of scarecrows){
+  s.cd=Math.max(0,s.cd-dt);
+  s.dashCd=Math.max(0,s.dashCd-dt);
+  s.flapT=Math.max(0,s.flapT-dt);
+  s.crowT=Math.max(0,s.crowT-dt);
+  s.peckAnim=Math.max(0,s.peckAnim-dt);
+  s.ph+=dt*2;
+  /* loose straw drags at guardians crowding the post */
+  for(const e of enemies){
+   if(e.dead||e.wisp||e.boss)continue;
+   if(Math.hypot(e.x-s.x,e.z-s.z)<1.8){
+    const drag=Math.max(0,1-dt*1.4);
+    e.vx*=drag;e.vz*=drag}}
+  /* a perched crow dives to peck the nearest guardian */
+  s.peckT-=dt;
+  if(s.crowT<=0&&s.peckT<=0){
+   let best=null,bd=SCARE_PECK;
+   for(const e of enemies){
+    if(e.dead||e.wisp||e.boss)continue;
+    const d=Math.hypot(e.x-s.x,e.z-s.z);
+    if(d<bd){bd=d;best=e}}
+   if(best){
+    s.peckT=1.6;s.peckAnim=.55;
+    s.peckX=best.x;s.peckZ=best.z;
+    const dx=best.x-s.x,dz=best.z-s.z;
+    const d=Math.hypot(dx,dz)||1;
+    best.stun=Math.max(best.stun||0,.3);
+    damageEnemy(best,.7,dx/d*1.2,dz/d*1.2);
+    burst(best.x,1.2,best.z,0x2b2438,10,2.6);
+    beep(659,.08,'triangle');beep(494,.1,'triangle')}}}}
+function drawScareCrow(x,y,z,flap,face){
+ /* one crow: body, head, beak, tail and flapping wings */
+ ell(x,y,z,.17,.14,.24,0x2b2438,face,0,.97,10,7);
+ const hx=x+Math.sin(face)*.24,hz=z+Math.cos(face)*.24;
+ ell(hx,y+.1,hz,.11,.1,.11,0x38304a,0,0,.97,9,6);
+ cone(hx+Math.sin(face)*.14,y+.08,
+  hz+Math.cos(face)*.14,.045,.18,0xe8a33d,
+  face,1.45,.97,7);
+ ell(hx+Math.cos(face)*.07,y+.14,
+  hz-Math.sin(face)*.07,.025,.025,.025,0xffffff,0,0,.98,6,5);
+ ell(hx-Math.cos(face)*.07,y+.14,
+  hz+Math.sin(face)*.07,.025,.025,.025,0xffffff,0,0,.98,6,5);
+ box(x-Math.sin(face)*.3,y+.02,z-Math.cos(face)*.3,
+  .16,.04,.3,0x241e30,face,-.35,.97);
+ const wa=.25+flap*.75;
+ box(x+Math.cos(face)*.26,y+.1+flap*.12,
+  z-Math.sin(face)*.26,.42,.035,.24,0x332a44,
+  face,wa,.96);
+ box(x-Math.cos(face)*.26,y+.1+flap*.12,
+  z+Math.sin(face)*.26,.42,.035,.24,0x332a44,
+  face,-wa,.96)}
+function drawScarecrows(){
+ for(const s of scarecrows){
+  const sway=Math.sin(s.ph)*.05;
+  const full=s.stuffing>=SCARE_MAX;
+  /* straw ring at the feet, wide scare ring when full */
+  ell(s.x,.05,s.z,1.15,.04,1.15,0xe8c96a,0,0,.3,24,5);
+  if(full)ell(s.x,.06,s.z,SCARE_R,.035,SCARE_R,0xff5d8f,
+   0,0,.16+.1*Math.sin(s.ph*4),36,5);
+  for(let i=0;i<9;i++){
+   const a=i*.7+s.ph*.1;
+   tube([s.x+Math.sin(a)*.5,.05,s.z+Math.cos(a)*.5],
+    [s.x+Math.sin(a)*1.05,.09,s.z+Math.cos(a)*1.05],
+    .035,.02,0xd9b84f,.9,5)}
+  /* post and crossbar */
+  tube([s.x,0,s.z],[s.x+sway,2.5,s.z],.09,.07,0x7a5a34,.98,8);
+  const ay=2.05+Math.sin(s.ph*1.3)*.04;
+  tube([s.x-1.15,ay-sway*2,s.z],[s.x+1.15,ay+sway*2,s.z],
+   .055,.055,0x8a6a3a,.98,7);
+  /* coat: patched cone body, belt, buttons, sleeves */
+  cone(s.x+sway*.6,1.25,s.z,.58,1.25,0x9e4a5a,0,sway,.98,14);
+  cone(s.x+sway*.6,1.05,s.z,.5,.8,0x7a5a8a,0,sway,.55,12);
+  cyl(s.x+sway*.6,1.32,s.z,.4,.13,0x4a3428,0,sway,.98);
+  ell(s.x+sway*.6,1.32,s.z+.42,.09,.07,.04,0xffd166,0,0,.97,8,6);
+  for(let i=0;i<3;i++)
+   ell(s.x+sway*.6,1.62-i*.24,s.z+.4-i*.05,
+    .05,.05,.03,0xffd166,0,0,.97,7,5);
+  box(s.x-.34,1.05,s.z+.38,.24,.24,.05,0x5a8a6a,.3,0,.95);
+  box(s.x+.3,1.45,s.z+.36,.2,.2,.05,0xe8c96a,-.2,0,.95);
+  tube([s.x-.15,1.78,s.z],[s.x-1.12,ay-sway*2,s.z],
+   .13,.1,0x9e4a5a,.98,8);
+  tube([s.x+.15,1.78,s.z],[s.x+1.12,ay+sway*2,s.z],
+   .13,.1,0x9e4a5a,.98,8);
+  /* straw hands spilling from the sleeves */
+  for(const side of[-1,1])for(let i=0;i<4;i++){
+   const hx=s.x+side*1.15,hyy=ay+side*sway*2;
+   tube([hx,hyy,s.z],
+    [hx+side*(.22+i*.05),hyy-.18-i*.04,
+     s.z+(i-1.5)*.09],.03,.012,0xe8c96a,.95,5)}
+  /* dangling trouser legs and straw feet */
+  for(const side of[-1,1]){
+   tube([s.x+side*.2,.85,s.z],
+    [s.x+side*.3,.3,s.z+.08],.12,.09,0x4a5a7a,.98,8);
+   for(let i=0;i<3;i++)
+    tube([s.x+side*.3,.3,s.z+.08],
+     [s.x+side*.3+(i-1)*.1,.12,s.z+.3],
+     .028,.012,0xe8c96a,.95,5)}
+  /* burlap head, button eyes, stitched smile, straw hat */
+  const hx=s.x+sway,hyy=2.28;
+  ell(hx,hyy,s.z,.34,.36,.32,0xd9b87a,0,sway,.98,14,10);
+  ell(hx-.13,hyy+.08,s.z+.3,.05,.06,.03,0x2b2438,0,0,.98,7,5);
+  ell(hx+.13,hyy+.08,s.z+.3,.05,.06,.03,0x2b2438,0,0,.98,7,5);
+  ell(hx,hyy-.04,s.z+.33,.07,.09,.04,0xc98a4a,0,0,.97,8,6);
+  for(let i=0;i<5;i++)
+   box(hx-.16+i*.08,hyy-.2+Math.abs(i-2)*.025,s.z+.3,
+    .045,.09,.025,0x6a4a2a,0,(i-2)*.3,.97);
+  cyl(hx,hyy+.34,s.z,.52,.06,0xe8c96a,0,sway*1.4,.98);
+  cone(hx,hyy+.58,s.z,.34,.46,0xd9b84f,0,sway*1.4,.98,12);
+  cyl(hx,hyy+.4,s.z,.36,.09,0xff5d8f,0,sway*1.4,.97);
+  for(let i=0;i<5;i++){
+   const a=i*1.257;
+   ell(hx+.3+Math.sin(a)*.09,hyy+.44,
+    s.z+Math.cos(a)*.09,.07,.05,.07,0xff8fab,0,0,.96,8,5)}
+  ell(hx+.3,hyy+.47,s.z,.055,.05,.055,0xd94f70,0,0,.97,8,5);
+  /* stuffing studs in an arc at his feet */
+  for(let i=0;i<SCARE_MAX;i++){
+   const a=-.9+i*.6;
+   cyl(s.x+Math.sin(a)*1.35,.09,s.z+Math.cos(a)*1.35,
+    .12,.12,i<s.stuffing?0xffd166:0x594a66,0,0,.95)}
+  /* the flock: perched, circling after a scare, or pecking */
+  const flap=s.flapT>0?Math.sin(s.ph*14)*.9+.4:
+   Math.max(0,Math.sin(s.ph*1.7))*.15;
+  if(s.crowT>0){
+   for(let i=0;i<5;i++){
+    const a=s.ph*1.6+i*1.257;
+    const rr=1.7+(i%3)*.45;
+    drawScareCrow(s.x+Math.sin(a)*rr,
+     2.7+Math.sin(s.ph*3+i)*.35,s.z+Math.cos(a)*rr,
+     Math.sin(s.ph*12+i)*.8+.3,a+1.57)}
+  }else{
+   const perch=[[-.95,ay+.22],[.95,ay+.22],
+    [-.45,ay+.24],[.45,ay+.24],[0,hyy+.85]];
+   for(let i=0;i<5;i++){
+    if(i===0&&s.peckAnim>0)continue;
+    drawScareCrow(s.x+perch[i][0],perch[i][1],s.z,
+     flap,i%2?.5:-.5)}
+   if(s.peckAnim>0){
+    const f=Math.sin((1-s.peckAnim/.55)*Math.PI);
+    const px=s.x-.95+(s.peckX-(s.x-.95))*f;
+    const pz=s.z+(s.peckZ-s.z)*f;
+    drawScareCrow(px,ay+.22+(1.1-(ay+.22))*f,pz,
+     Math.sin(s.ph*16)*.9+.4,
+     Math.atan2(s.peckX-s.x,s.peckZ-s.z))}}}}
+
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];sundials=[];fountains=[];apiarys=[];semaphores=[];icehouses=[];astrolabes=[];shuttles=[];potters=[];crucibles=[];presses=[];threshers=[];roseLooms=[];breadOvens=[];dominoRuns=[];dyevats=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];marionettes=[];knights=[];metronomes=[];tops=[];anchors=[];lofts=[];jacks=[];crystals=[];scarecrows=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -7999,6 +8213,10 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
    cd:0,dashCd:0,steamT:0,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[31,5].includes(r.layout||0))
   dominoRuns.push(dominoRunMake(0,-2.9,0));
+ if((r.kind==='fight'||r.kind==='key')&&[6,0].includes(r.layout||0))
+  scarecrows.push({x:2.7,z:-2.7,stuffing:0,cd:0,dashCd:0,
+   flapT:0,crowT:0,peckT:1,peckAnim:0,peckX:0,peckZ:0,
+   ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[4,26].includes(r.layout||0))
   knights.push({x:r.layout===4?-2.6:2.6,z:2.6,fx:0,fz:0,tx:0,tz:0,
    hop:0,y:0,chain:0,cd:0,dashCd:0,ringT:0,face:Math.PI,ph:rnd()*6});
@@ -8376,7 +8594,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();shuttleSlash();potterSlash();crucibleSlash();pressSlash();thresherSlash();loomSlash();dyevatSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();marionetteSlash();knightSlash();metronomeSlash();topSlash();anchorSlash();loftSlash();jackSlash();crystalSlash();ovenSlash();dominoSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();shuttleSlash();potterSlash();crucibleSlash();pressSlash();thresherSlash();loomSlash();dyevatSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();marionetteSlash();knightSlash();metronomeSlash();topSlash();anchorSlash();loftSlash();jackSlash();crystalSlash();ovenSlash();dominoSlash();scarecrowSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -8406,7 +8624,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();shuttleDashPass();potterDashPass();crucibleDashPass();pressDashPass();thresherDashPass();loomDashPass();dyevatDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();marionetteDashPass();knightDashPass();metronomeDashPass();topDashPass();anchorDashPass();loftDashPass();jackDashPass();crystalDashPass();ovenDashPass();dominoDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();shuttleDashPass();potterDashPass();crucibleDashPass();pressDashPass();thresherDashPass();loomDashPass();dyevatDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();marionetteDashPass();knightDashPass();metronomeDashPass();topDashPass();anchorDashPass();loftDashPass();jackDashPass();crystalDashPass();ovenDashPass();dominoDashPass();scarecrowDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -8459,7 +8677,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);shuttleUpdate(dt);potterUpdate(dt);crucibleUpdate(dt);pressUpdate(dt);thresherUpdate(dt);loomUpdate(dt);dyevatUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);marionetteUpdate(dt);knightUpdate(dt);metronomeUpdate(dt);topUpdate(dt);anchorUpdate(dt);loftUpdate(dt);jackUpdate(dt);crystalUpdate(dt);ovenUpdate(dt);dominoUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);shuttleUpdate(dt);potterUpdate(dt);crucibleUpdate(dt);pressUpdate(dt);thresherUpdate(dt);loomUpdate(dt);dyevatUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);marionetteUpdate(dt);knightUpdate(dt);metronomeUpdate(dt);topUpdate(dt);anchorUpdate(dt);loftUpdate(dt);jackUpdate(dt);crystalUpdate(dt);ovenUpdate(dt);dominoUpdate(dt);scarecrowUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -9280,7 +9498,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawShuttles();drawPotters();drawCrucibles();drawPresses();drawThreshers();drawRoseLooms();drawDyevats();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();drawMarionettes();drawKnights();drawMetronomes();drawTops();drawAnchors();drawLofts();drawJacks();drawCrystals();drawBreadOvens();drawDominoRuns();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawShuttles();drawPotters();drawCrucibles();drawPresses();drawThreshers();drawRoseLooms();drawDyevats();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();drawMarionettes();drawKnights();drawMetronomes();drawTops();drawAnchors();drawLofts();drawJacks();drawCrystals();drawBreadOvens();drawDominoRuns();drawScarecrows();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -13668,6 +13886,67 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     crr.seen=crs.seen;crr.props=crs.props;
     crr.savedPickups=crs.savedPickups;crr.kind=crs.kind;
     crr.layout=crs.layout}
+  }
+
+  {const svSc={room,enemies,scarecrows,score,life,x:P.x,z:P.z,
+    vx:P.vx,vz:P.vz,face:P.face};
+   const scr=rooms.find(r=>r.on&&r.kind==='fight')||
+    rooms.find(r=>r.on);
+   const scs=scr&&{spawned:scr.spawned,cleared:scr.cleared,
+    seen:scr.seen,props:scr.props,
+    savedPickups:scr.savedPickups,kind:scr.kind,
+    layout:scr.layout};
+   if(scr){room=scr;scr.kind='fight';scr.layout=6;
+    scr.spawned=false;scr.cleared=false;spawnRoom(scr)}
+   ok('scarecrow-spawn-garden',scarecrows.length===1&&
+    scarecrows[0].stuffing===0);
+   if(scr){scr.layout=0;scr.spawned=false;spawnRoom(scr)}
+   ok('scarecrow-spawn-open',scarecrows.length===1);
+   if(scr){scr.layout=20;scr.spawned=false;spawnRoom(scr)}
+   ok('scarecrow-no-other-layout',scarecrows.length===0);
+   scarecrows=[{x:0,z:0,stuffing:0,cd:0,dashCd:0,flapT:0,
+    crowT:0,peckT:99,peckAnim:0,peckX:0,peckZ:0,ph:0}];
+   const scFoe={x:1.4,z:0,r:.35,hp:9,vx:0,vz:0,vy:0,
+    stun:0,ph:0,cd:1};
+   enemies=[scFoe];P.x=0;P.z=-1;P.face=0;score=0;life=4;
+   ok('scarecrow-stuff',scarecrowSlash()===true&&
+    scarecrows[0].stuffing===1&&score>0);
+   ok('scarecrow-stuff-cooldown',scarecrowSlash()===false);
+   ok('scarecrow-flap-flees',scFoe.vx>2&&scFoe.stun>0&&
+    scFoe.hp===9);
+   scarecrows[0].stuffing=4;scarecrows[0].cd=0;
+   scFoe.x=2;scFoe.vx=0;scFoe.hp=9;score=0;life=4;
+   ok('scarecrow-harvest-scare',scarecrowSlash()===true&&
+    scarecrows[0].stuffing===0&&scarecrows[0].crowT>0&&
+    scFoe.hp<9&&scFoe.vx>5&&score>0&&life>4);
+   scarecrows[0].crowT=0;scarecrows[0].peckT=0;
+   scFoe.x=2;scFoe.vx=0;scFoe.hp=9;
+   scarecrowUpdate(.01);
+   ok('scarecrow-crow-pecks',scFoe.hp<9&&
+    scarecrows[0].peckAnim>0);
+   const scHp=scFoe.hp;
+   scarecrowUpdate(.01);
+   ok('scarecrow-peck-cooldown',scFoe.hp===scHp);
+   scarecrows[0].peckT=99;scFoe.x=1;scFoe.vx=4;scFoe.vz=0;
+   scarecrowUpdate(.5);
+   ok('scarecrow-straw-drags',scFoe.vx<4&&scFoe.vx>0);
+   scarecrows[0].stuffing=2;P.x=0;P.z=0;P.vx=0;P.vz=0;
+   P.face=0;score=0;life=4;
+   ok('scarecrow-dash-steals-straw',
+    scarecrowDashPass()===true&&P.vz>5&&
+    scarecrows[0].stuffing===1&&score>0&&life>4);
+   ok('scarecrow-dash-cooldown',
+    scarecrowDashPass()===false);
+   V=[];drawScarecrows();
+   ok('scarecrow-drawn',V.length>200);V=[];
+   room=svSc.room;enemies=svSc.enemies;
+   scarecrows=svSc.scarecrows;
+   score=svSc.score;life=svSc.life;P.face=svSc.face;
+   P.x=svSc.x;P.z=svSc.z;P.vx=svSc.vx;P.vz=svSc.vz;
+   if(scs){scr.spawned=scs.spawned;scr.cleared=scs.cleared;
+    scr.seen=scs.seen;scr.props=scs.props;
+    scr.savedPickups=scs.savedPickups;scr.kind=scs.kind;
+    scr.layout=scs.layout}
   }
 
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
