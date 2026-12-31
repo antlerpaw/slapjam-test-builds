@@ -11687,7 +11687,87 @@ function drawRoseClepsydras(){for(const o of roseClepsydras){
   if(o.flushT>0)ell(o.x,.35,o.z,(0.85-o.flushT)*4.2,.18,
    (0.85-o.flushT)*4.2,0x9fe8ff,0,0,o.flushT*.6,22,5)}}
 
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];sundials=[];fountains=[];apiarys=[];semaphores=[];icehouses=[];astrolabes=[];shuttles=[];potters=[];crucibles=[];presses=[];threshers=[];roseLooms=[];breadOvens=[];dominoRuns=[];maypoles=[];roseSwings=[];hammocks=[];saintWeathervanes=[];dyevats=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];marionettes=[];knights=[];metronomes=[];tops=[];anchors=[];lofts=[];jacks=[];crystals=[];scarecrows=[];greenhouses=[];tidepools=[];fireflyJars=[];waterwheels=[];telescopes=[];rainBarrels=[];wishWells=[];echoBells=[];compassRoses=[];kaleidoscopes=[];snowGlobes=[];thornCrowns=[];pergolas=[];saintLanternRings=[];roseCords=[];quiltFrames=[];roseBirdBaths=[];winnowFans=[];roseSkipRopes=[];roseCroquets=[];saintTeaTrolleys=[];plumbLines=[];roseHarpsichords=[];saintJugglePins=[];boss=null;r.seen=true;saintBowlingLanes=[];roseLockGates=[];rosePunts=[];roseClepsydras=[];saintEscalators=[];roseIceRinks=[];saintTightropes=[];
+/* SAINT ZIPLINE: layouts 13 and 30. A cable spans the room with a
+   rose carriage riding it. Slash the cable to charge the winch a
+   stage; slash as the marker bead crosses centre for a clean charge
+   that banks quality. The carriage runs the cable back and forth,
+   faster with every stage, and its hanging hook drags any guardian
+   it passes over along with it. Slash at full charge to drop the
+   carriage payload where it hangs: the fall wounds, stuns and shoves
+   guardians under the cable, scaled by quality. Dash under the
+   moving carriage to grab the hook and ride its run for speed, score
+   and life, spending one stage. Towers, cable, carriage, bead and
+   floor studs show every state, zero HUD. */
+let saintZiplines=[];
+const ZIP_CLEAN=.34,ZIP_DASH_CD=1.1,ZIP_MAX=4;
+function ziplineSlash(){let hit=false;
+ for(const o of saintZiplines){
+  if(o.cd>0||Math.abs(P.z-o.z)>2.4||Math.abs(P.x-o.x)>3.6)continue;
+  o.cd=.32;hit=true;
+  if(o.stage>=ZIP_MAX){const q=o.quality,cx=o.x+o.carX;
+   o.stage=0;o.quality=0;o.dropT=.8;o.dropX=o.carX;
+   shake=Math.max(shake,.16+q*.06);
+   burst(cx,.8,o.z,0xffd166,20+q*7,4);
+   burst(cx,.4,o.z,0xffb3c8,12+q*5,3);
+   for(const e of enemies){if(e.dead||e.wisp||e.boss)continue;
+    const dx=e.x-cx,dz=e.z-o.z,d=Math.hypot(dx,dz);
+    if(d>2.3+q*.45||d<.01)continue;
+    e.stun=Math.max(e.stun||0,.65+q*.28);
+    e.vx+=dx/d*(2.8+q*.8);e.vz+=dz/d*(2.8+q*.8);
+    damageEnemy(e,.95+q*.45,dx/d*(2.4+q*.7),dz/d*(2.4+q*.7))}
+   addScore(54+q*38);life=Math.min(maxLife,life+.2+q*.08);
+   beep(150,.2,'sawtooth');continue}
+  const clean=Math.abs(Math.sin(o.ang))<ZIP_CLEAN;o.stage++;
+  if(clean)o.quality=Math.min(3,o.quality+1);
+  burst(o.x+o.carX,1.1,o.z,clean?0xffd166:0xd8f5e8,clean?12:7,2.4);
+  beep(clean?570+o.quality*100:260+o.stage*40,.1,clean?'sine':'triangle')}
+ return hit}
+function ziplineDashPass(){let hit=false;
+ for(const o of saintZiplines)if(o.dashCd<=0&&o.stage>=2&&
+   Math.abs(P.z-o.z)<1.8&&Math.abs(P.x-(o.x+o.carX))<2.4){
+  o.dashCd=ZIP_DASH_CD;o.stage--;
+  P.vx+=o.dir*(4.6+o.stage*.5);P.vz+=Math.cos(P.face)*1.4;
+  addScore(26);life=Math.min(maxLife,life+.15);
+  burst(P.x,.9,P.z,0xffd166,13,2.7);beep(640,.12,'sine');hit=true}
+ return hit}
+function ziplineUpdate(dt){for(const o of saintZiplines){
+  o.cd=Math.max(0,o.cd-dt);o.dashCd=Math.max(0,o.dashCd-dt);
+  o.dropT=Math.max(0,o.dropT-dt);
+  o.ang+=dt*(1.7+o.stage*.3);
+  if(!o.stage)continue;
+  o.carX+=o.dir*dt*(.9+o.stage*.75);
+  if(o.carX>2.8){o.carX=2.8;o.dir=-1}
+  if(o.carX<-2.8){o.carX=-2.8;o.dir=1}
+  const cx=o.x+o.carX;
+  for(const e of enemies)if(!e.dead&&!e.wisp&&!e.boss&&
+   Math.abs(e.x-cx)<.95&&Math.abs(e.z-o.z)<1.1){
+   e.x+=o.dir*dt*(.7+o.stage*.5);e.vx+=o.dir*dt*o.stage*.9}}}
+function drawSaintZiplines(){for(const o of saintZiplines){
+  ell(o.x,.04,o.z,3.6,.05,1.15,0x33262e,0,0,.6,20,5);
+  for(const end of[-1,1]){const x=o.x+end*2.95;
+   ell(x,.12,o.z,.36,.2,.36,0x8c6257,0,0,.95,10,6);
+   cyl(x,.85,o.z,.11,1.5,0xd5a75d,0,0,.96);
+   ell(x,1.68,o.z,.22,.16,.22,0xff5d8f,0,0,.96,12,5);
+   tube([x,.15,o.z-.55],[x,1.55,o.z],.04,.03,0x8c6257,.9,4);
+   tube([x,.15,o.z+.55],[x,1.55,o.z],.04,.03,0x8c6257,.9,4)}
+  const sag=.12+o.stage*.03,cx=o.x+o.carX;
+  tube([o.x-2.95,1.62,o.z],[cx,1.62-sag,o.z],.03,.025,0xffd8ed,.94,8);
+  tube([cx,1.62-sag,o.z],[o.x+2.95,1.62,o.z],.03,.025,0xffd8ed,.94,8);
+  ell(cx,1.5-sag,o.z,.3,.18,.3,o.stage?0xffd166:0x9f788f,0,0,.97,12,6);
+  tube([cx,1.42-sag,o.z],[cx,.85,o.z],.035,.025,0xd5a75d,.95,5);
+  ell(cx,.72,o.z,.34,.26,.34,0x6d2f45,0,0,.96,12,6);
+  ell(cx,.72,o.z,.2,.16,.2,0xffb3c8,0,0,.95,10,5);
+  const mx=o.x+Math.sin(o.ang)*2.2;
+  ell(mx,1.85,o.z,.15,.15,.15,
+   Math.abs(Math.sin(o.ang))<ZIP_CLEAN?0xffd166:0x695744,0,0,.98,10,6);
+  for(let i=0;i<4;i++)cyl(o.x-.48+i*.32,.08,o.z+1.35,.1,.1,
+   i<o.stage?0xffd8ed:0x55424a,0,0,.93);
+  for(let i=0;i<3;i++)cyl(o.x-.3+i*.3,.08,o.z+1.65,.1,.1,
+   i<o.quality?0xffd166:0x695744,0,0,.93);
+  if(o.dropT>0)ell(o.x+o.dropX,.3,o.z,1.5,.2,1.5,0xffd166,0,0,
+   o.dropT*.6,18,5)}}
+
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];sundials=[];fountains=[];apiarys=[];semaphores=[];icehouses=[];astrolabes=[];shuttles=[];potters=[];crucibles=[];presses=[];threshers=[];roseLooms=[];breadOvens=[];dominoRuns=[];maypoles=[];roseSwings=[];hammocks=[];saintWeathervanes=[];dyevats=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];marionettes=[];knights=[];metronomes=[];tops=[];anchors=[];lofts=[];jacks=[];crystals=[];scarecrows=[];greenhouses=[];tidepools=[];fireflyJars=[];waterwheels=[];telescopes=[];rainBarrels=[];wishWells=[];echoBells=[];compassRoses=[];kaleidoscopes=[];snowGlobes=[];thornCrowns=[];pergolas=[];saintLanternRings=[];roseCords=[];quiltFrames=[];roseBirdBaths=[];winnowFans=[];roseSkipRopes=[];roseCroquets=[];saintTeaTrolleys=[];plumbLines=[];roseHarpsichords=[];saintJugglePins=[];boss=null;r.seen=true;saintBowlingLanes=[];roseLockGates=[];rosePunts=[];saintZiplines=[];roseClepsydras=[];saintEscalators=[];roseIceRinks=[];saintTightropes=[];
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -11759,6 +11839,8 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
    dashCd:0,dropT:0,swing:rnd()*6,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[5,27].includes(r.layout||0))
   saintTightropes.push({x:r.layout===5?-1.1:1.1,z:r.layout===5?-.2:.35,stage:0,quality:0,ang:rnd()*6,cd:0,dashCd:0,snapT:0});
+ if((r.kind==='fight'||r.kind==='key')&&[13,30].includes(r.layout||0))
+  saintZiplines.push({x:0,z:r.layout===13?-.5:.5,carX:-2.4,dir:1,stage:0,quality:0,ang:rnd()*6,cd:0,dashCd:0,dropT:0,dropX:0});
  if((r.kind==='fight'||r.kind==='key')&&[9,24].includes(r.layout||0))
   roseClepsydras.push({x:r.layout===9?-1.6:1.6,z:r.layout===9?-.6:.6,stage:0,quality:0,ang:rnd()*6,cd:0,dashCd:0,flushT:0});
  if((r.kind==='fight'||r.kind==='key')&&[3,26].includes(r.layout||0))
@@ -12369,7 +12451,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
-fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();shuttleSlash();potterSlash();crucibleSlash();pressSlash();thresherSlash();loomSlash();dyevatSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();marionetteSlash();knightSlash();metronomeSlash();topSlash();anchorSlash();loftSlash();jackSlash();crystalSlash();ovenSlash();dominoSlash();maypoleSlash();swingSlash();hammockSlash();scarecrowSlash();vaneSlash();greenhouseSlash();tidepoolSlash();fireflySlash();waterwheelSlash();telescopeSlash();rainBarrelSlash();echoBellSlash();compassSlash();kaleidoSlash();snowGlobeSlash();thornCrownSlash();wishWellSlash();pergolaSlash();saintLanternSlash();cordSlash();quiltSlash();roseBirdBathSlash();winnowSlash();skipSlash();croquetSlash();saintTeaTrolleySlash();plumbSlash();harpSlash();juggleSlash();saintBowlingSlash();lockSlash();puntSlash();rinkSlash();saintTightropeSlash();clepsydraSlash();escalatorSlash();
+fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();shuttleSlash();potterSlash();crucibleSlash();pressSlash();thresherSlash();loomSlash();dyevatSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();marionetteSlash();knightSlash();metronomeSlash();topSlash();anchorSlash();loftSlash();jackSlash();crystalSlash();ovenSlash();dominoSlash();maypoleSlash();swingSlash();hammockSlash();scarecrowSlash();vaneSlash();greenhouseSlash();tidepoolSlash();fireflySlash();waterwheelSlash();telescopeSlash();rainBarrelSlash();echoBellSlash();compassSlash();kaleidoSlash();snowGlobeSlash();thornCrownSlash();wishWellSlash();pergolaSlash();saintLanternSlash();cordSlash();quiltSlash();roseBirdBathSlash();winnowSlash();skipSlash();croquetSlash();saintTeaTrolleySlash();plumbSlash();harpSlash();juggleSlash();saintBowlingSlash();lockSlash();puntSlash();rinkSlash();saintTightropeSlash();ziplineSlash();clepsydraSlash();escalatorSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -12399,7 +12481,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
-P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();shuttleDashPass();potterDashPass();crucibleDashPass();pressDashPass();thresherDashPass();loomDashPass();dyevatDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();marionetteDashPass();knightDashPass();metronomeDashPass();topDashPass();anchorDashPass();loftDashPass();jackDashPass();crystalDashPass();ovenDashPass();dominoDashPass();maypoleDashPass();swingDashPass();hammockDashPass();scarecrowDashPass();vaneDashPass();greenhouseDashPass();tidepoolDashPass();fireflyDashPass();waterwheelDashPass();telescopeDashPass();rainBarrelDashPass();echoBellDashPass();compassDashPass();kaleidoDashPass();snowGlobeDashPass();thornCrownDashPass();wishWellDashPass();pergolaDashPass();saintLanternDashPass();cordDashPass();quiltDashPass();roseBirdBathDashPass();winnowDashPass();skipDashPass();croquetDashPass();saintTeaTrolleyDashPass();plumbDashPass();harpDashPass();juggleDashPass();saintBowlingDashPass();lockDashPass();puntDashPass();rinkDashPass();saintTightropeDashPass();clepsydraDashPass();escalatorDashPass();
+P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();shuttleDashPass();potterDashPass();crucibleDashPass();pressDashPass();thresherDashPass();loomDashPass();dyevatDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();marionetteDashPass();knightDashPass();metronomeDashPass();topDashPass();anchorDashPass();loftDashPass();jackDashPass();crystalDashPass();ovenDashPass();dominoDashPass();maypoleDashPass();swingDashPass();hammockDashPass();scarecrowDashPass();vaneDashPass();greenhouseDashPass();tidepoolDashPass();fireflyDashPass();waterwheelDashPass();telescopeDashPass();rainBarrelDashPass();echoBellDashPass();compassDashPass();kaleidoDashPass();snowGlobeDashPass();thornCrownDashPass();wishWellDashPass();pergolaDashPass();saintLanternDashPass();cordDashPass();quiltDashPass();roseBirdBathDashPass();winnowDashPass();skipDashPass();croquetDashPass();saintTeaTrolleyDashPass();plumbDashPass();harpDashPass();juggleDashPass();saintBowlingDashPass();lockDashPass();puntDashPass();rinkDashPass();saintTightropeDashPass();ziplineDashPass();clepsydraDashPass();escalatorDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -12452,7 +12534,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
-briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);shuttleUpdate(dt);potterUpdate(dt);crucibleUpdate(dt);pressUpdate(dt);thresherUpdate(dt);loomUpdate(dt);dyevatUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);marionetteUpdate(dt);knightUpdate(dt);metronomeUpdate(dt);topUpdate(dt);anchorUpdate(dt);loftUpdate(dt);jackUpdate(dt);crystalUpdate(dt);ovenUpdate(dt);dominoUpdate(dt);maypoleUpdate(dt);swingUpdate(dt);hammockUpdate(dt);scarecrowUpdate(dt);vaneUpdate(dt);greenhouseUpdate(dt);tidepoolUpdate(dt);fireflyUpdate(dt);waterwheelUpdate(dt);telescopeUpdate(dt);rainBarrelUpdate(dt);echoBellUpdate(dt);compassUpdate(dt);kaleidoUpdate(dt);snowGlobeUpdate(dt);thornCrownUpdate(dt);wishWellUpdate(dt);pergolaUpdate(dt);saintLanternUpdate(dt);cordUpdate(dt);quiltUpdate(dt);roseBirdBathUpdate(dt);winnowUpdate(dt);skipUpdate(dt);croquetUpdate(dt);saintTeaTrolleyUpdate(dt);plumbUpdate(dt);harpUpdate(dt);juggleUpdate(dt);saintBowlingUpdate(dt);lockUpdate(dt);puntUpdate(dt);rinkUpdate(dt);saintTightropeUpdate(dt);clepsydraUpdate(dt);escalatorUpdate(dt);
+briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);shuttleUpdate(dt);potterUpdate(dt);crucibleUpdate(dt);pressUpdate(dt);thresherUpdate(dt);loomUpdate(dt);dyevatUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);marionetteUpdate(dt);knightUpdate(dt);metronomeUpdate(dt);topUpdate(dt);anchorUpdate(dt);loftUpdate(dt);jackUpdate(dt);crystalUpdate(dt);ovenUpdate(dt);dominoUpdate(dt);maypoleUpdate(dt);swingUpdate(dt);hammockUpdate(dt);scarecrowUpdate(dt);vaneUpdate(dt);greenhouseUpdate(dt);tidepoolUpdate(dt);fireflyUpdate(dt);waterwheelUpdate(dt);telescopeUpdate(dt);rainBarrelUpdate(dt);echoBellUpdate(dt);compassUpdate(dt);kaleidoUpdate(dt);snowGlobeUpdate(dt);thornCrownUpdate(dt);wishWellUpdate(dt);pergolaUpdate(dt);saintLanternUpdate(dt);cordUpdate(dt);quiltUpdate(dt);roseBirdBathUpdate(dt);winnowUpdate(dt);skipUpdate(dt);croquetUpdate(dt);saintTeaTrolleyUpdate(dt);plumbUpdate(dt);harpUpdate(dt);juggleUpdate(dt);saintBowlingUpdate(dt);lockUpdate(dt);puntUpdate(dt);rinkUpdate(dt);saintTightropeUpdate(dt);ziplineUpdate(dt);clepsydraUpdate(dt);escalatorUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -13273,7 +13355,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
-drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawShuttles();drawPotters();drawCrucibles();drawPresses();drawThreshers();drawRoseLooms();drawDyevats();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();drawMarionettes();drawKnights();drawMetronomes();drawTops();drawAnchors();drawLofts();drawJacks();drawCrystals();drawBreadOvens();drawDominoRuns();drawMaypoles();drawRoseSwings();drawHammocks();drawSaintWeathervanes();drawScarecrows();drawGreenhouses();drawTidepools();drawFireflyJars();drawWaterwheels();drawTelescopes();drawRainBarrels();drawEchoBells();drawCompassRoses();drawKaleidoscopes();drawSnowGlobes();drawThornCrowns();drawWishWells();drawPergolas();drawSaintLanternRings();drawRoseCords();drawQuiltFrames();drawRoseBirdBaths();drawWinnowFans();drawRoseSkipRopes();drawRoseCroquets();drawSaintTeaTrolleys();drawPlumbLines();drawRoseHarpsichords();drawSaintJugglePins();drawSaintBowlingLanes();drawRoseLockGates();drawRosePunts();drawRoseIceRinks();drawSaintTightropes();drawRoseClepsydras();drawSaintEscalators();
+drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawShuttles();drawPotters();drawCrucibles();drawPresses();drawThreshers();drawRoseLooms();drawDyevats();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();drawMarionettes();drawKnights();drawMetronomes();drawTops();drawAnchors();drawLofts();drawJacks();drawCrystals();drawBreadOvens();drawDominoRuns();drawMaypoles();drawRoseSwings();drawHammocks();drawSaintWeathervanes();drawScarecrows();drawGreenhouses();drawTidepools();drawFireflyJars();drawWaterwheels();drawTelescopes();drawRainBarrels();drawEchoBells();drawCompassRoses();drawKaleidoscopes();drawSnowGlobes();drawThornCrowns();drawWishWells();drawPergolas();drawSaintLanternRings();drawRoseCords();drawQuiltFrames();drawRoseBirdBaths();drawWinnowFans();drawRoseSkipRopes();drawRoseCroquets();drawSaintTeaTrolleys();drawPlumbLines();drawRoseHarpsichords();drawSaintJugglePins();drawSaintBowlingLanes();drawRoseLockGates();drawRosePunts();drawRoseIceRinks();drawSaintTightropes();drawSaintZiplines();drawRoseClepsydras();drawSaintEscalators();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -17060,6 +17142,40 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     ok('clepsydra-dash-cooldown',!clepsydraDashPass());
     V=[];drawRoseClepsydras();ok('clepsydra-drawn',V.length>50);V=[];
    }finally{room=sv.room;enemies=sv.enemies;roseClepsydras=sv.roseClepsydras;
+    score=sv.score;life=sv.life;P.x=sv.x;P.z=sv.z;P.vx=sv.vx;P.vz=sv.vz;P.face=sv.face;V=sv.V;
+    if(rr&&rs){Object.assign(rr,rs)}}}
+  {const sv={room,enemies,saintZiplines,score,life,x:P.x,z:P.z,vx:P.vx,vz:P.vz,face:P.face,V};
+   const rr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const rs=rr&&{spawned:rr.spawned,cleared:rr.cleared,seen:rr.seen,props:rr.props,
+    savedPickups:rr.savedPickups,kind:rr.kind,layout:rr.layout};
+   try{
+    if(rr){room=rr;rr.kind='fight';rr.layout=13;rr.spawned=false;rr.cleared=false;spawnRoom(rr)}
+    ok('zipline-spawn-13',saintZiplines.length===1&&saintZiplines[0].stage===0);
+    if(rr){rr.layout=30;rr.spawned=false;spawnRoom(rr)}
+    ok('zipline-spawn-30',saintZiplines.length===1);
+    if(rr){rr.layout=20;rr.spawned=false;spawnRoom(rr)}
+    ok('zipline-no-other-layout',saintZiplines.length===0);
+    saintZiplines=[{x:0,z:0,carX:0,dir:1,stage:0,quality:0,ang:1.2,cd:0,dashCd:0,dropT:0,dropX:0}];
+    P.x=0;P.z=0;P.face=0;P.vx=0;P.vz=0;enemies=[];
+    ok('zipline-stage',ziplineSlash()&&saintZiplines[0].stage===1);
+    ok('zipline-cooldown',!ziplineSlash());
+    saintZiplines[0].cd=0;saintZiplines[0].ang=0;
+    ok('zipline-clean',ziplineSlash()&&saintZiplines[0].quality===1);
+    const foe={x:.2,z:0,r:.3,hp:8,vx:0,vz:0,stun:0,dead:false};
+    enemies=[foe];saintZiplines[0].stage=3;ziplineUpdate(.2);
+    ok('zipline-hook-drags',foe.x>.2&&saintZiplines[0].carX>0);
+    foe.x=saintZiplines[0].carX+.4;foe.z=.3;
+    saintZiplines[0].stage=4;saintZiplines[0].quality=3;
+    saintZiplines[0].cd=0;score=0;life=4;
+    ok('zipline-full-drop',ziplineSlash()&&saintZiplines[0].stage===0&&
+     foe.hp<8&&foe.stun>0&&score>0&&life>4);
+    saintZiplines[0].stage=2;P.x=saintZiplines[0].carX;P.z=0;
+    P.vx=0;P.vz=0;score=0;life=4;
+    ok('zipline-dash-rides',ziplineDashPass()&&saintZiplines[0].stage===1&&
+     P.vx>4&&score>0&&life>4);
+    ok('zipline-dash-cooldown',!ziplineDashPass());
+    V=[];drawSaintZiplines();ok('zipline-drawn',V.length>50);V=[];
+   }finally{room=sv.room;enemies=sv.enemies;saintZiplines=sv.saintZiplines;
     score=sv.score;life=sv.life;P.x=sv.x;P.z=sv.z;P.vx=sv.vx;P.vz=sv.vz;P.face=sv.face;V=sv.V;
     if(rr&&rs){Object.assign(rr,rs)}}}
   {const sv={room,enemies,saintBowlingLanes,score,life,x:P.x,z:P.z,vx:P.vx,vz:P.vz,face:P.face,V};
