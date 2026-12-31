@@ -2189,6 +2189,137 @@ function drawLocos(){
    ell(lp.x,.55,lp.z,1.25,.06,1.25,0xffe7a1,0,0,
     l.whistleT*.75,16,4)}}
 
+/* ROSE BALLOON (debil): a striped hot-air balloon is tethered to
+   a winch in the corner of layouts 9 and 23. Slash the burner
+   to blast heat into the envelope: she climbs and her basket
+   swings wider around the anchor the higher she flies. At full
+   heat and altitude the next slash cuts a rose sandbag loose
+   over the nearest guardian; it falls and bursts in a splash
+   that wounds and stuns for score and life. Guardians caught
+   under the basket shadow are shoved outward by the downdraft
+   and slowed while she hangs over them. Heat leaks away, so
+   keep stoking or she settles back to the winch. Dash under
+   the shadow to ride the thermal for speed, score and life.
+   Envelope, basket, ropes, burner flame, falling sandbag,
+   floor shadow and heat studs are the whole interface. */
+let balloons=[];
+const BALLOON_SWAY=.85;
+function balloonBasket(b){
+ const r=b.alt*BALLOON_SWAY;
+ return{x:b.x+Math.cos(b.ang)*r,z:b.z+Math.sin(b.ang)*r,
+  y:.55+b.alt*2.15}}
+function balloonSlash(){
+ let hit=false;
+ for(const b of balloons){
+  if(b.cd>0||Math.hypot(P.x-b.x,P.z-b.z)>1.95)continue;
+  b.cd=.34;hit=true;
+  if(b.heat>=1&&b.alt>.68&&!b.bag){
+   const bk=balloonBasket(b);
+   let foe=null,bd=4.6;
+   for(const e of enemies){
+    if(e.dead||e.wisp||e.boss)continue;
+    const d=Math.hypot(e.x-bk.x,e.z-bk.z);
+    if(d<bd){bd=d;foe=e}}
+   b.bag={x:foe?foe.x:bk.x,z:foe?foe.z:bk.z,
+    y:bk.y-.35,vy:0};
+   b.heat=.35;
+   burst(bk.x,bk.y,bk.z,0xffd166,18,3.2);
+   beep(523,.14,'triangle');beep(392,.16,'sine');
+  }else{
+   b.heat=Math.min(1,b.heat+.36);
+   b.flameT=.45;
+   burst(b.x,.75,b.z,0xff9d5c,16,3);
+   beep(174,.16,'sawtooth')}}
+ return hit}
+function balloonDashPass(){
+ let hit=false;
+ for(const b of balloons){
+  const bk=balloonBasket(b);
+  if(b.dashCd>0||b.alt<.4||
+   Math.hypot(P.x-bk.x,P.z-bk.z)>.85)continue;
+  b.dashCd=1.2;
+  P.vx+=Math.sin(P.face)*4.4;
+  P.vz+=Math.cos(P.face)*4.4;
+  if(P.vy!==undefined)P.vy=Math.max(P.vy,2.2);
+  addScore(34);life=Math.min(maxLife,life+.2);
+  burst(P.x,.8,P.z,0xffc2dd,16,3.1);
+  beep(784,.13,'sine');hit=true}
+ return hit}
+function balloonUpdate(dt){
+ for(const b of balloons){
+  b.cd=Math.max(0,b.cd-dt);
+  b.dashCd=Math.max(0,b.dashCd-dt);
+  b.flameT=Math.max(0,b.flameT-dt);
+  b.heat=Math.max(0,b.heat-dt*.055);
+  b.alt+=(b.heat-b.alt)*Math.min(1,dt*1.15);
+  b.ang+=dt*(.32+b.alt*.55);
+  const bk=balloonBasket(b);
+  if(b.alt>.5){
+   for(const e of enemies){
+    if(e.dead||e.wisp||e.boss)continue;
+    const dx=e.x-bk.x,dz=e.z-bk.z,d=Math.hypot(dx,dz);
+    if(d>.85)continue;
+    e.stun=Math.max(e.stun||0,.2);
+    e.vx+=(dx/(d||1))*dt*5.2;
+    e.vz+=(dz/(d||1))*dt*5.2;
+    e.vx*=Math.max(0,1-dt*1.4);
+    e.vz*=Math.max(0,1-dt*1.4)}}
+  if(b.bag){
+   b.bag.vy+=dt*9.5;b.bag.y-=b.bag.vy*dt;
+   if(b.bag.y<=.18){
+    const bx=b.bag.x,bz=b.bag.z;b.bag=null;
+    burst(bx,.4,bz,0xff5d8f,30,4.4);
+    burst(bx,.7,bz,0xffd166,16,3.2);
+    let n=0;
+    for(const e of enemies){
+     if(e.dead||e.wisp||e.boss)continue;
+     const dx=e.x-bx,dz=e.z-bz,d=Math.hypot(dx,dz);
+     if(d>1.55)continue;
+     e.stun=Math.max(e.stun||0,1.0);
+     damageEnemy(e,1.5,(dx/(d||1))*3.4,(dz/(d||1))*3.4);
+     n++}
+    addScore(70+n*14);life=Math.min(maxLife,life+.35);
+    shake=Math.max(shake,.2);
+    beep(262,.2,'triangle');beep(659,.16,'sine')}}}}
+function drawBalloons(){
+ for(const b of balloons){
+  const bk=balloonBasket(b);
+  ell(bk.x,.06,bk.z,.95,.035,.95,0x2b2430,0,0,.34,16,4);
+  box(b.x,.28,b.z,.72,.5,.72,0x6b4a2f,b.ang*.2,0,.98);
+  cyl(b.x,.62,b.z,.3,.22,0xc7974e,0,0,.98);
+  tube([b.x,.66,b.z],[bk.x,bk.y-.28,bk.z],
+   .03,.03,0xd8cfc0,.9,5);
+  for(const[ox,oz]of[[-.3,-.3],[.3,-.3],[-.3,.3],[.3,.3]])
+   tube([bk.x+ox,bk.y+.22,bk.z+oz],
+    [bk.x+ox*.45,bk.y+1.05,bk.z+oz*.45],
+    .022,.022,0xd8cfc0,.92,4);
+  box(bk.x,bk.y,bk.z,.68,.5,.68,0x9a6742,b.ang,0,.98);
+  box(bk.x,bk.y+.28,bk.z,.76,.1,.76,0x70462f,b.ang,0,.98);
+  for(const[ox,oz]of[[-.42,0],[.42,0],[0,-.42],[0,.42]])
+   ell(bk.x+ox,bk.y-.12,bk.z+oz,.15,.2,.15,
+    0xb88749,0,0,.96,8,6);
+  if(b.flameT>0||b.heat>.55)
+   cone(bk.x,bk.y+.62,bk.z,.17+.13*b.heat,
+    .5+.45*b.heat,0xff9d5c,0,0,.8,9);
+  const ey=bk.y+1.72;
+  ell(bk.x,ey,bk.z,.92,1.02,.92,0xd94f70,0,0,.97,14,9);
+  ell(bk.x,ey+.12,bk.z,.94,.72,.94,0xf4f1ea,0,0,.5,14,7);
+  ell(bk.x,ey-.52,bk.z,.68,.5,.68,0x8e2f4f,0,0,.9,12,7);
+  cyl(bk.x,ey+1.04,bk.z,.2,.16,0xc7974e,0,0,.98);
+  for(let i=0;i<8;i++){
+   const a=i*Math.PI/4+b.ang*.15;
+   ell(bk.x+Math.cos(a)*.9,ey+.05,bk.z+Math.sin(a)*.9,
+    .13,.62,.13,i%2?0xffd166:0xfff3f8,0,0,.85,7,6)}
+  if(b.bag){
+   ell(b.bag.x,b.bag.y,b.bag.z,.24,.32,.24,
+    0xff5d8f,0,0,.98,9,7);
+   ell(b.bag.x,.06,b.bag.z,.55,.03,.55,
+    0xff5d8f,0,0,.4,12,4)}
+  for(let i=0;i<10;i++){
+   const a=2.25+i*.16;
+   cyl(b.x+Math.cos(a)*1.05,.07,b.z+Math.sin(a)*1.05,
+    .075,.09,i/9<=b.heat?0xff9d5c:0x695744,0,0,.92)}}}
+
 /* ROSE TREBUCHET (debil): a timber siege engine squats in throne
    and jail layouts 19 and 38. Slash beside the frame to winch
    the throwing arm down: each slash winds charge and slews the
@@ -5030,7 +5161,7 @@ function solvePuzzle(r){if(!r.props||r.props.solved)return;r.props.solved=true;
  if(r.props.gate)r.props.gate.open=true;addScore(250);
  toast={kind:'key',t:1.3};beep(1046,.3,'triangle');
  burst(r.props.gate?r.props.gate.x:0,1.2,-4.2,0xffd166,30,4)}
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];locos=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];boss=null;r.seen=true;
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];locos=[];balloons=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -5146,6 +5277,8 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
    cd:0,dashCd:0,flipT:0,lastEnd:-1,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[13,25].includes(r.layout||0))
   locos.push({ang:rnd()*6.28,vel:(r.gx+r.gy)%2?LOCO_IDLE:-LOCO_IDLE,steam:0,lap:0,cd:0,dashCd:0,whistleT:0,ph:rnd()*6});
+ if((r.kind==='fight'||r.kind==='key')&&[9,23].includes(r.layout||0))
+  balloons.push({x:2.55,z:2.55,heat:0,alt:0,ang:rnd()*6.28,cd:0,dashCd:0,flameT:0,bag:null,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[40,37].includes(r.layout||0))
   pendulums.push({x:0,z:-1.4,phase:rnd()*6,amp:.3,speed:1.15,ph:rnd()*6,dashCd:0,hurtCd:0});
  if((r.kind==='fight'||r.kind==='key')&&[33,6].includes(r.layout||0))
@@ -5528,7 +5661,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();locoSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();locoSlash();balloonSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -5558,7 +5691,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();locoDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();locoDashPass();balloonDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -5611,7 +5744,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);locoUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);locoUpdate(dt);balloonUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -6432,7 +6565,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawLocos();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawLocos();drawBalloons();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -9169,6 +9302,60 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     lor.seen=los.seen;lor.props=los.props;
     lor.savedPickups=los.savedPickups;lor.kind=los.kind;
     lor.layout=los.layout}
+  }
+  {const svBa={room,enemies,balloons,score,life,x:P.x,z:P.z,vx:P.vx,vz:P.vz};
+   const bar=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
+   const bas=bar&&{spawned:bar.spawned,cleared:bar.cleared,seen:bar.seen,
+    props:bar.props,savedPickups:bar.savedPickups,kind:bar.kind,
+    layout:bar.layout};
+   if(bar){room=bar;bar.kind='fight';bar.layout=9;bar.spawned=false;
+    bar.cleared=false;spawnRoom(bar)}
+   ok('balloon-spawn-nine',balloons.length===1&&
+    balloons[0].heat===0);
+   if(bar){bar.layout=23;bar.spawned=false;spawnRoom(bar)}
+   ok('balloon-spawn-twentythree',balloons.length===1);
+   if(bar){bar.layout=20;bar.spawned=false;spawnRoom(bar)}
+   ok('balloon-no-other-layout',balloons.length===0);
+   balloons=[{x:2.55,z:2.55,heat:0,alt:0,ang:0,cd:0,
+    dashCd:0,flameT:0,bag:null,ph:0}];
+   P.x=1.6;P.z=2.55;enemies=[];
+   ok('balloon-stoke',balloonSlash()===true&&
+    balloons[0].heat>.3&&balloons[0].flameT>0);
+   ok('balloon-slash-cooldown',balloonSlash()===false);
+   balloons[0].heat=1;
+   for(let i=0;i<20;i++)balloonUpdate(.1);
+   ok('balloon-climbs',balloons[0].alt>.68);
+   const foe={x:2.55,z:2.55,r:.35,hp:8,vx:0,vz:0,vy:0,
+    stun:0,ph:0,cd:1};
+   enemies=[foe];balloons[0].heat=1;balloons[0].cd=0;
+   ok('balloon-cuts-sandbag',balloonSlash()===true&&
+    balloons[0].bag!==null&&balloons[0].heat<1);
+   score=0;life=4;
+   for(let i=0;i<30&&balloons[0].bag;i++)balloonUpdate(.05);
+   ok('balloon-sandbag-bursts',balloons[0].bag===null&&
+    foe.hp<8&&score>0&&life>4);
+   balloons[0].alt=.9;balloons[0].heat=.9;
+   const bk=balloonBasket(balloons[0]);
+   foe.x=bk.x+.3;foe.z=bk.z;foe.vx=0;foe.vz=0;foe.stun=0;
+   balloonUpdate(.1);
+   ok('balloon-downdraft-shoves',foe.vx>0&&foe.stun>0);
+   const bk2=balloonBasket(balloons[0]);
+   P.x=bk2.x;P.z=bk2.z;P.face=0;P.vx=0;P.vz=0;
+   balloons[0].dashCd=0;score=0;life=4;
+   ok('balloon-dash-thermal',balloonDashPass()===true&&
+    P.vz>4&&score>0&&life>4);
+   ok('balloon-dash-cooldown',balloonDashPass()===false);
+   balloons[0].heat=0;
+   for(let i=0;i<30;i++)balloonUpdate(.1);
+   ok('balloon-settles-cold',balloons[0].alt<.25);
+   V=[];drawBalloons();ok('balloon-drawn',V.length>500);V=[];
+   room=svBa.room;enemies=svBa.enemies;balloons=svBa.balloons;
+   score=svBa.score;life=svBa.life;
+   P.x=svBa.x;P.z=svBa.z;P.vx=svBa.vx;P.vz=svBa.vz;
+   if(bas){bar.spawned=bas.spawned;bar.cleared=bas.cleared;
+    bar.seen=bas.seen;bar.props=bas.props;
+    bar.savedPickups=bas.savedPickups;bar.kind=bas.kind;
+    bar.layout=bas.layout}
   }
   {const svTr={room,enemies,trebuchets,score,life,x:P.x,z:P.z,vx:P.vx,vz:P.vz};
    const trr=rooms.find(r=>r.on&&r.kind==='fight')||rooms.find(r=>r.on);
