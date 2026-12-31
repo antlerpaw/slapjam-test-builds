@@ -12272,6 +12272,7 @@ const CREDITS_LINE_FIT={maxW:680};
 const BEST_CHIP_FIT={maxW:388};
 const SAINT_LINE_FIT={maxW:680,hintW:468};
 const MENU_LINE_FIT={kickerW:620,cardW:680};
+const SETTINGS_LINE_FIT={labelW:408,footW:680};
 const COMBO_PILL={w:txt=>Math.min(224,132+Math.max(0,txt.length-2)*20)};
 const HUD_RELICS_C10=true;const HUD_TOAST_PILL={maxW:452,left:134};
 const HUD_STATUS_WRAP={pill:88,plain:196};
@@ -12511,21 +12512,21 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
      x.fillStyle='rgba(255,255,255,.82)';hudFont(600,24,.2);x.fillText(r[1],360,ly+38)})}
    else{
     panel(360,335,440,82,26,muted?'rgba(70,55,95,.92)':'rgba(255,93,143,.94)','#ffd166');
-    x.fillStyle='#fff';hudFont(800,34,.5);x.fillText(muted?'SOUND: OFF':'SOUND: ON',360,349);
+    x.fillStyle='#fff';hudFont(800,34,.5);x.fillText(muted?'SOUND: OFF':'SOUND: ON',360,349,SETTINGS_LINE_FIT.labelW);
     panel(360,430,440,82,26,SAVE.settings.shake?'rgba(255,93,143,.94)':'rgba(70,55,95,.92)','#ffd166');
-    x.fillStyle='#fff';hudFont(800,34,.5);x.fillText(SAVE.settings.shake?'SHAKE: ON':'SHAKE: OFF',360,444);
+    x.fillStyle='#fff';hudFont(800,34,.5);x.fillText(SAVE.settings.shake?'SHAKE: ON':'SHAKE: OFF',360,444,SETTINGS_LINE_FIT.labelW);
     panel(360,525,440,82,26,SAVE.settings.haptics?'rgba(255,93,143,.94)':'rgba(70,55,95,.92)','#ffd166');
-    x.fillStyle='#fff';hudFont(800,34,.5);x.fillText(SAVE.settings.haptics?'VIBRATE: ON':'VIBRATE: OFF',360,539);
+    x.fillStyle='#fff';hudFont(800,34,.5);x.fillText(SAVE.settings.haptics?'VIBRATE: ON':'VIBRATE: OFF',360,539,SETTINGS_LINE_FIT.labelW);
     panel(360,620,440,82,26,motionFull()?'rgba(255,93,143,.94)':'rgba(70,55,95,.92)','#ffd166');
-    x.fillStyle='#fff';hudFont(800,34,.5);x.fillText(motionFull()?'MOTION: FULL':'MOTION: REDUCED',360,634);
+    x.fillStyle='#fff';hudFont(800,34,.5);x.fillText(motionFull()?'MOTION: FULL':'MOTION: REDUCED',360,634,SETTINGS_LINE_FIT.labelW);
     panel(360,715,440,82,26,leftHand()?'rgba(255,93,143,.94)':'rgba(70,55,95,.92)','#ffd166');
-    x.fillStyle='#fff';hudFont(800,34,.5);x.fillText(leftHand()?'HANDS: LEFT':'HANDS: RIGHT',360,729);
+    x.fillStyle='#fff';hudFont(800,34,.5);x.fillText(leftHand()?'HANDS: LEFT':'HANDS: RIGHT',360,729,SETTINGS_LINE_FIT.labelW);
     panel(360,810,440,82,26,isFullscreen()?'rgba(255,93,143,.94)':'rgba(70,55,95,.92)','#ffd166');
-    x.fillStyle='#fff';hudFont(800,34,.5);x.fillText(isFullscreen()?'FULLSCREEN: ON':'FULLSCREEN: OFF',360,824);
+    x.fillStyle='#fff';hudFont(800,34,.5);x.fillText(isFullscreen()?'FULLSCREEN: ON':'FULLSCREEN: OFF',360,824,SETTINGS_LINE_FIT.labelW);
     panel(360,905,440,82,26,null,'rgba(255,209,102,.72)');
-    x.fillStyle='#fff';hudFont(800,34,.5);x.fillText('HOW TO PLAY',360,919);
+    x.fillStyle='#fff';hudFont(800,34,.5);x.fillText('HOW TO PLAY',360,919,SETTINGS_LINE_FIT.labelW);
     x.fillStyle='rgba(255,255,255,.75)';hudFont(600,22,.2);
-    x.fillText('Drag to move. You die every 10s. Progress stays.',360,985)}
+    x.fillText('Drag to move. You die every 10s. Progress stays.',360,985,SETTINGS_LINE_FIT.footW)}
    drawBack();return}
   if(state==='how'){sparkles(14,130,1100);
    x.fillStyle='#ffd166';x.font='800 64px "Avenir Next","Nunito","SF Pro Rounded",system-ui,sans-serif';
@@ -13412,6 +13413,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   ok('best-chip-fit',BEST_CHIP_FIT.maxW===388&&(hud.toString().match(/BEST_CHIP_FIT\./g)||[]).length===2);
   ok('saint-line-fit',SAINT_LINE_FIT.maxW===680&&SAINT_LINE_FIT.hintW===468&&(hud.toString().match(/SAINT_LINE_FIT\./g)||[]).length===3);
   ok('menu-line-fit',MENU_LINE_FIT.kickerW===620&&MENU_LINE_FIT.cardW===680&&(hud.toString().match(/MENU_LINE_FIT\./g)||[]).length===2);
+  ok('settings-line-fit',SETTINGS_LINE_FIT.labelW===408&&SETTINGS_LINE_FIT.footW===680&&(hud.toString().match(/SETTINGS_LINE_FIT\./g)||[]).length===8);
   {life=5;maxLife=10;pickups=[];enemies=[];magnetT=0;applyReward('freeze',false);const l0=life;step(30);ok('gift-freeze-clock',fxT.freeze>0&&life===l0)}
   {fxT.freeze=0;life=.05;bellArmed=true;step(10);ok('gift-last-bell',life>3&&!bellArmed)}
   {const sk0=smallKeys;applyReward('keyring',false);ok('gift-keyring',smallKeys===sk0+2)}
