@@ -11419,6 +11419,7 @@ const ESHOP_TITLE_FIT={maxW:664};
 const SHOP_LABEL_FIT={nameW:236,descW:250,tapW:128,tapH:44};
 const SIN_LINE_FIT={maxW:680};
 const CREDITS_LINE_FIT={maxW:680};
+const BEST_CHIP_FIT={maxW:388};
 const COMBO_PILL={w:txt=>Math.min(224,132+Math.max(0,txt.length-2)*20)};
 const HUD_RELICS_C10=true;const HUD_TOAST_PILL={maxW:452,left:134};
 const HUD_STATUS_WRAP={pill:88,plain:196};
@@ -11577,7 +11578,7 @@ function hud(){x.setTransform(renderScale,0,0,renderScale,0,0);x.clearRect(0,0,W
    /* BEST is its own chip, never behind the title */
    pill(360,410,420,62);starIcon(192,398,.72);
    x.fillStyle='#ffd166';hudFont(800,22,1.6);
-   x.fillText('BEST '+best+' - '+bestRank(best),384,406);x.fillStyle=verdictBest()==='PURE SAINT'?'#9be7c4':'#ffd166';hudFont(800,18,1.2);x.fillText('TOP VERDICT: '+verdictBest()+(verdictTally()>1?' x'+verdictTally():'')+verdictSetLabel(),360,432);
+   x.fillText('BEST '+best+' - '+bestRank(best),384,406,BEST_CHIP_FIT.maxW);x.fillStyle=verdictBest()==='PURE SAINT'?'#9be7c4':'#ffd166';hudFont(800,18,1.2);x.fillText('TOP VERDICT: '+verdictBest()+(verdictTally()>1?' x'+verdictTally():'')+verdictSetLabel(),360,432,BEST_CHIP_FIT.maxW);
    const mb=[{id:'story',cx:360,cy:522,w:600,h:142,label:'PLAY  LV '+SAVE.unlocked},
     {id:'levels',cx:150,cy:680,w:196,h:126,label:'LEVELS'},
     {id:'arcade',cx:360,cy:680,w:196,h:126,label:'ARCADE'},
@@ -12556,6 +12557,7 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
   {const e0=essence;applyReward('essence',true);ok('gift-jackpot-exact',essence===e0+11+(up.luck||0)&&toast.label.includes('ROSE JACKPOT'))}
   ok('sin-line-fit',SIN_LINE_FIT.maxW===680&&(hud.toString().match(/SIN_LINE_FIT\./g)||[]).length===3);
   ok('credits-line-fit',CREDITS_LINE_FIT.maxW===680&&(hud.toString().match(/CREDITS_LINE_FIT\./g)||[]).length===4);
+  ok('best-chip-fit',BEST_CHIP_FIT.maxW===388&&(hud.toString().match(/BEST_CHIP_FIT\./g)||[]).length===2);
   {life=5;maxLife=10;pickups=[];enemies=[];magnetT=0;applyReward('freeze',false);const l0=life;step(30);ok('gift-freeze-clock',fxT.freeze>0&&life===l0)}
   {fxT.freeze=0;life=.05;bellArmed=true;step(10);ok('gift-last-bell',life>3&&!bellArmed)}
   {const sk0=smallKeys;applyReward('keyring',false);ok('gift-keyring',smallKeys===sk0+2)}
