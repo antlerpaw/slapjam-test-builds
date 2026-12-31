@@ -8493,7 +8493,261 @@ function drawGreenhouses(){
    ell(sx,1.62+Math.sin(f*Math.PI)*.8,sz,.045,.05,.045,
     0xff8fab,0,0,.96,7,5)}}}
 
-function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];sundials=[];fountains=[];apiarys=[];semaphores=[];icehouses=[];astrolabes=[];shuttles=[];potters=[];crucibles=[];presses=[];threshers=[];roseLooms=[];breadOvens=[];dominoRuns=[];maypoles=[];roseSwings=[];hammocks=[];saintWeathervanes=[];dyevats=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];marionettes=[];knights=[];metronomes=[];tops=[];anchors=[];lofts=[];jacks=[];crystals=[];scarecrows=[];greenhouses=[];boss=null;r.seen=true;
+/* ROSE TIDEPOOL (debil): layouts 25 and 3, a rock-rimmed pool
+   on the south edge with starfish, anemones and two crabs.
+   Slash beside it to stir the tide in: each stirring raises
+   the water a stage, and stirring as the swinging shell
+   marker crosses centre is a clean surge that raises a
+   quality stud. From stage two the pool breathes on its own,
+   sending a foam wave ring rolling outward that wounds,
+   stuns and shoves every guardian it passes, sooner and
+   stronger the higher the tide; the shallows drag at
+   guardians crowding the rim, and the crabs scuttle round
+   the edge pinching whoever stands close. Slash a full pool
+   to call the king tide: one great wave scaled by quality,
+   and the pool drains to start over. Dash through the foam
+   beside a risen pool to steal its rush for speed, score
+   and life, at the cost of one stage of tide. Water, foam,
+   crabs, marker and studs are the whole interface. */
+let tidepools=[];
+const TP_MAX=4,TP_CLEAN=.34;
+function tidepoolWave(t,pow,maxR,speed){
+ t.waves.push({r:.45,pow:pow,maxR:maxR,speed:speed,hit:[]});
+ burst(t.x,.55,t.z,0x9ad8f8,18,3.2);
+ burst(t.x,.4,t.z,0xffffff,12,2.6)}
+function tidepoolSlash(){
+ let hit=false;
+ for(const t of tidepools){
+  if(t.cd>0||Math.hypot(P.x-t.x,P.z-t.z)>2.15)continue;
+  t.cd=.4;hit=true;
+  if(t.tide>=TP_MAX){
+   const q=t.quality;
+   t.tide=0;t.quality=0;t.kingT=.9;
+   shake=Math.max(shake,.18+q*.06);
+   tidepoolWave(t,1.05+q*.55,3.4+q*.65,5.6);
+   burst(t.x,1.0,t.z,0xff8fab,24+q*8,4.0);
+   addScore(60+q*45);
+   life=Math.min(maxLife,life+.15+q*.08);
+   beep(392,.16,'triangle');beep(587,.16,'triangle');
+   beep(880,.2,'sine');continue}
+  const clean=Math.abs(Math.sin(t.ang))<TP_CLEAN;
+  t.tide++;t.stirT=.55;
+  if(clean)t.quality=Math.min(3,t.quality+1);
+  addScore(clean?35:20);
+  burst(t.x,.8,t.z,clean?0xffd166:0x6ab8e8,
+   clean?16:10,clean?2.8:2.1);
+  burst(t.x,.45,t.z,0xffffff,10,2.2);
+  beep(clean?587+t.quality*110:330+t.tide*70,
+   .12,clean?'sine':'triangle');
+  beep(880,.09,'sine')}
+ return hit}
+function tidepoolDashPass(){
+ let hit=false;
+ for(const t of tidepools){
+  if(t.dashCd>0||t.tide<1||
+   Math.hypot(P.x-t.x,P.z-t.z)>1.95)continue;
+  t.dashCd=1.2;t.tide--;
+  P.vx+=Math.sin(P.face||0)*5.4;
+  P.vz+=Math.cos(P.face||0)*5.4;
+  invuln=Math.max(invuln,.4);
+  addScore(30);
+  life=Math.min(maxLife,life+.16);
+  burst(P.x,.7,P.z,0x9ad8f8,16,3.1);
+  burst(P.x,.5,P.z,0xffffff,10,2.6);
+  beep(740,.1,'sine');beep(1108,.1,'triangle');
+  hit=true}
+ return hit}
+function tidepoolUpdate(dt){
+ for(const t of tidepools){
+  t.cd=Math.max(0,t.cd-dt);
+  t.dashCd=Math.max(0,t.dashCd-dt);
+  t.stirT=Math.max(0,t.stirT-dt);
+  t.kingT=Math.max(0,t.kingT-dt);
+  t.pinchCd=Math.max(0,t.pinchCd-dt);
+  t.pinchT=Math.max(0,t.pinchT-dt);
+  t.ang+=dt*(1.8+t.tide*.22);
+  t.ph+=dt*(.55+t.tide*.12);
+  /* the shallows drag at guardians crowding the rim */
+  if(t.tide>0)for(const e of enemies){
+   if(e.dead||e.wisp||e.boss)continue;
+   if(Math.hypot(e.x-t.x,e.z-t.z)<1.65){
+    const drag=Math.max(0,1-dt*(.7+t.tide*.25));
+    e.vx*=drag;e.vz*=drag}}
+  /* a risen pool breathes out a foam wave on its own */
+  t.waveT-=dt;
+  if(t.tide>=2&&t.waveT<=0){
+   t.waveT=Math.max(1.6,3.4-t.tide*.45);
+   tidepoolWave(t,.32+t.tide*.13,1.7+t.tide*.4,4.2);
+   beep(523,.1,'triangle')}
+  /* wave rings roll outward, catching each guardian once */
+  for(let i=t.waves.length-1;i>=0;i--){
+   const w=t.waves[i];w.r+=w.speed*dt;
+   for(const e of enemies){
+    if(e.dead||e.wisp||e.boss||w.hit.includes(e))continue;
+    const dx=e.x-t.x,dz=e.z-t.z,d=Math.hypot(dx,dz);
+    if(Math.abs(d-w.r)>.5)continue;
+    w.hit.push(e);
+    const ux=dx/(d||1),uz=dz/(d||1);
+    e.stun=Math.max(e.stun||0,.45+w.pow*.3);
+    e.vx+=ux*(2.4+w.pow*1.4);
+    e.vz+=uz*(2.4+w.pow*1.4);
+    burst(e.x,.7,e.z,0x9ad8f8,12,2.8);
+    damageEnemy(e,w.pow,ux*1.5,uz*1.5)}
+   if(w.r>w.maxR)t.waves.splice(i,1)}
+  /* crabs scuttle round the rim, pinching who stands close */
+  if(t.pinchCd<=0)for(let i=0;i<2;i++){
+   const ca=t.ph+i*Math.PI;
+   const cx=t.x+Math.sin(ca)*1.3,cz=t.z+Math.cos(ca)*1.3;
+   let done=false;
+   for(const e of enemies){
+    if(e.dead||e.wisp||e.boss)continue;
+    if(Math.hypot(e.x-cx,e.z-cz)>.85)continue;
+    t.pinchCd=1.5;t.pinchT=.4;t.pinchX=e.x;t.pinchZ=e.z;
+    e.stun=Math.max(e.stun||0,.3);
+    burst(e.x,.5,e.z,0xff7a59,10,2.4);
+    damageEnemy(e,.35,(e.x-t.x)*.8,(e.z-t.z)*.8);
+    beep(988,.07,'square');done=true;break}
+   if(done)break}}}
+function drawTideStar(x,z,hex,rot,sc){
+ /* five-armed starfish resting on the pool floor */
+ ell(x,.14,z,.16*sc,.07,.16*sc,hex,0,0,.96,10,6);
+ for(let i=0;i<5;i++){
+  const a=rot+i*1.257;
+  tube([x,.13,z],
+   [x+Math.sin(a)*.34*sc,.11,z+Math.cos(a)*.34*sc],
+   .075*sc,.03*sc,hex,.95,6);
+  ell(x+Math.sin(a)*.2*sc,.17,z+Math.cos(a)*.2*sc,
+   .045,.035,.045,0xffffff,0,0,.9,7,5)}}
+function drawTideCrab(x,z,face,ph,snap){
+ /* round shell, stalk eyes, two claws and scuttling legs */
+ const fx=Math.sin(face),fz=Math.cos(face);
+ const sx=fz,sz=-fx,bob=Math.abs(Math.sin(ph*7))*.05;
+ ell(x,.3+bob,z,.34,.17,.27,0xe85d3d,face,0,.97,13,8);
+ ell(x,.42+bob,z,.22,.1,.17,0xf07a52,face,0,.96,11,7);
+ for(const side of[-1,1]){
+  tube([x+fx*.2+sx*side*.12,.42+bob,z+fz*.2+sz*side*.12],
+   [x+fx*.3+sx*side*.15,.66+bob,z+fz*.3+sz*side*.15],
+   .03,.03,0xc74a2e,.95,5);
+  ell(x+fx*.32+sx*side*.16,.7+bob,z+fz*.32+sz*side*.16,
+   .055,.055,.055,0x2a1a22,0,0,.97,8,6);
+  const reach=.42+(snap>0?.22:0);
+  tube([x+fx*.22+sx*side*.26,.3+bob,z+fz*.22+sz*side*.26],
+   [x+fx*reach+sx*side*.42,.34+bob,z+fz*reach+sz*side*.42],
+   .06,.045,0xe85d3d,.96,6);
+  ell(x+fx*(reach+.14)+sx*side*.48,.38+bob,
+   z+fz*(reach+.14)+sz*side*.48,.14,.1,.11,
+   0xf07a52,face+side*.5,0,.97,9,6);
+  cone(x+fx*(reach+.28)+sx*side*.52,.42+bob,
+   z+fz*(reach+.28)+sz*side*.52,.06,.18,0xffd166,
+   face+side*.7,.9,.95,7);
+  for(let i=0;i<3;i++){
+   const lz=-.12+i*.14,kick=Math.sin(ph*9+i*2.1+side)*.09;
+   tube([x+sx*side*.3+fx*lz,.24+bob,z+sz*side*.3+fz*lz],
+    [x+sx*side*.58+fx*(lz+kick),.05,
+     z+sz*side*.58+fz*(lz+kick)],.035,.02,0xc74a2e,.95,5)}}}
+function drawTidepools(){
+ for(const t of tidepools){
+  const full=t.tide>=TP_MAX;
+  const waterR=.95+t.tide*.16,waterY=.1+t.tide*.07;
+  /* wet sand apron and the rock rim */
+  ell(t.x,.04,t.z,1.65,.045,1.65,0xd8b878,0,0,.55,28,5);
+  ell(t.x,.05,t.z,1.45,.04,1.45,0xb8945a,0,0,.5,28,5);
+  for(let i=0;i<11;i++){
+   const a=i/11*6.283+.3,rr=1.38+((i*37)%3)*.07;
+   ell(t.x+Math.sin(a)*rr,.2+((i*53)%3)*.07,
+    t.z+Math.cos(a)*rr,.3,.24,.26,
+    i%2?0x8a7a72:0x77665e,a,.2,.97,10,7);
+   ell(t.x+Math.sin(a)*rr,.4+((i*53)%3)*.07,
+    t.z+Math.cos(a)*rr,.17,.1,.15,0x9a8a80,a,0,.95,8,5)}
+  /* the water itself, deeper and wider with every stage */
+  ell(t.x,waterY,t.z,waterR,.09,waterR,0x2a7ab8,0,0,.82,30,6);
+  ell(t.x,waterY+.05,t.z,waterR*.78,.07,waterR*.78,
+   0x4aa8d8,0,0,.75,26,6);
+  ell(t.x+Math.sin(t.ph)*.2,waterY+.1,t.z+Math.cos(t.ph)*.15,
+   waterR*.45,.05,waterR*.45,0x9ad8f8,0,0,.55,22,5);
+  if(full)ell(t.x,.07,t.z,3.6,.035,3.6,0x4aa8d8,
+   0,0,.16+.1*Math.sin(t.ph*6),38,5);
+  if(t.kingT>0)ell(t.x,.09,t.z,4.2,.05,4.2,0x9ad8f8,
+   0,0,t.kingT*.5,38,5);
+  /* foam lace breathing round the waterline */
+  for(let i=0;i<16;i++){
+   const a=i/16*6.283+t.ph*.35;
+   const fr=waterR*(.92+.06*Math.sin(t.ph*3+i*1.7));
+   ell(t.x+Math.sin(a)*fr,waterY+.08,t.z+Math.cos(a)*fr,
+    .13,.045,.1,0xffffff,a,0,.85,8,5)}
+  if(t.stirT>0)for(let i=0;i<9;i++){
+   const a=i/9*6.283-t.ph*2;
+   ell(t.x+Math.sin(a)*.7,.35+Math.sin(i*2.4)*.14,
+    t.z+Math.cos(a)*.7,.07,.09,.07,0xffffff,0,0,.9,7,5)}
+  /* pool life: starfish, anemones, shells and seaweed */
+  drawTideStar(t.x-.55,t.z+.4,0xff9a3d,.7,1);
+  drawTideStar(t.x+.62,t.z-.35,0xff5d8f,2.2,.8);
+  drawTideStar(t.x+.15,t.z+.75,0xb87ae8,4.0,.65);
+  for(const[ax,az]of[[-.85,-.3],[.85,.55],[-.3,-.85]]){
+   cyl(t.x+ax,.2,t.z+az,.13,.24,0xd94f70,0,0,.96);
+   for(let i=0;i<7;i++){
+    const a=i/7*6.283+t.ph;
+    tube([t.x+ax,.3,t.z+az],
+     [t.x+ax+Math.sin(a)*.17,.52+Math.sin(t.ph*2+i)*.04,
+      t.z+az+Math.cos(a)*.17],.03,.015,0xff8fab,.95,5);
+    ell(t.x+ax+Math.sin(a)*.18,
+     .54+Math.sin(t.ph*2+i)*.04,t.z+az+Math.cos(a)*.18,
+     .04,.04,.04,0xffd166,0,0,.95,6,5)}}
+  for(let i=0;i<6;i++){
+   const a=i*1.13+.8;
+   ell(t.x+Math.sin(a)*1.12,.13,t.z+Math.cos(a)*1.12,
+    .11,.06,.09,i%2?0xffe8d8:0xffc8d8,a,.4,.96,8,5);
+   tube([t.x+Math.sin(a)*1.12,.16,t.z+Math.cos(a)*1.12],
+    [t.x+Math.sin(a)*1.12,.3,t.z+Math.cos(a)*1.12],
+    .02,.02,0xd8a878,.9,4)}
+  for(let i=0;i<5;i++){
+   const a=i*1.35+2.0,wx=t.x+Math.sin(a)*.95,
+    wz=t.z+Math.cos(a)*.95,sw=Math.sin(t.ph*2.4+i*1.9)*.14;
+   tube([wx,.1,wz],[wx+sw,.55,wz],.045,.02,0x3a9a5a,.95,6);
+   ell(wx+sw,.6,wz,.09,.14,.05,0x5ac878,.4,sw,.94,8,5)}
+  /* the two crabs on their rounds */
+  for(let i=0;i<2;i++){
+   const ca=t.ph+i*Math.PI;
+   drawTideCrab(t.x+Math.sin(ca)*1.3,t.z+Math.cos(ca)*1.3,
+    ca+Math.PI/2,t.ph+i*2.4,t.pinchT)}
+  if(t.pinchT>0)ell(t.pinchX,.55,t.pinchZ,.16,.12,.16,
+   0xffd166,0,0,t.pinchT*1.6,10,6);
+  /* driftwood post with the swinging shell marker */
+  tube([t.x-1.55,0,t.z-1.1],[t.x-1.45,1.7,t.z-1.05],
+   .07,.05,0x9a7a58,.97,7);
+  tube([t.x-1.45,1.7,t.z-1.05],[t.x-.55,1.95,t.z-.8],
+   .045,.035,0x9a7a58,.96,6);
+  const mx=t.x-.55+Math.sin(t.ang)*.75;
+  const clean=Math.abs(Math.sin(t.ang))<TP_CLEAN;
+  tube([t.x-.55,1.95,t.z-.8],[mx,1.35,t.z-.8],
+   .02,.02,0xd8c8a8,.9,4);
+  ell(mx,1.22,t.z-.8,.15,.11,.13,
+   clean?0xffd166:0xffe8d8,0,.5,.97,10,7);
+  for(let i=-2;i<=2;i++)
+   tube([mx,1.28,t.z-.8],
+    [mx+Math.sin(i*.5)*.16,1.1,t.z-.8+Math.cos(i*.5)*.1],
+    .018,.012,clean?0xd8a83d:0xd8a878,.92,4);
+  /* tide studs in front, quality studs behind */
+  for(let i=0;i<TP_MAX;i++)
+   cyl(t.x-.55+i*.37,.09,t.z+1.85,.11,.11,
+    i<t.tide?0x4aa8d8:0x55424a,0,0,.94);
+  for(let i=0;i<3;i++)
+   cyl(t.x-.37+i*.37,.09,t.z-1.8,.1,.1,
+    i<t.quality?0xffd166:0x695744,0,0,.94);
+  /* wave rings rolling out as foam crests */
+  for(const w of t.waves){
+   const fade=Math.max(0,1-w.r/w.maxR);
+   ell(t.x,.14,t.z,w.r,.05,w.r,0xffffff,0,0,.14+fade*.3,40,5);
+   ell(t.x,.2,t.z,w.r*.96,.04,w.r*.96,0x9ad8f8,
+    0,0,.2+fade*.35,40,5);
+   const n=Math.max(8,Math.round(w.r*7));
+   for(let i=0;i<n;i++){
+    const a=i/n*6.283+t.ph;
+    ell(t.x+Math.sin(a)*w.r,.3+Math.sin(a*3+t.ph*5)*.06,
+     t.z+Math.cos(a)*w.r,.13,.09,.1,0xffffff,a,0,
+     .35+fade*.5,8,5)}}}}
+
+function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smoke=[];briars=[];fonts=[];ash=[];vents=[];iceSheets=[];lanterns=[];winds=[];wells=[];rods=[];portals=[];moonPools=[];candles=[];wheels=[];sentinels=[];sandPits=[];bells=[];mirrors=[];honeyPools=[];mantraDrums=[];chimes=[];kites=[];trellises=[];sluices=[];scarabs=[];orreries=[];gargoyles=[];organs=[];bellows=[];cranes=[];seesaws=[];carousels=[];drawbridges=[];trebuchets=[];gondolas=[];hourglasses=[];cannons=[];abacuses=[];sundials=[];fountains=[];apiarys=[];semaphores=[];icehouses=[];astrolabes=[];shuttles=[];potters=[];crucibles=[];presses=[];threshers=[];roseLooms=[];breadOvens=[];dominoRuns=[];maypoles=[];roseSwings=[];hammocks=[];saintWeathervanes=[];dyevats=[];locos=[];balloons=[];hedges=[];prisms=[];shrooms=[];pendulums=[];gears=[];mills=[];millBales=[];lighthouses=[];hornRings=[];marionettes=[];knights=[];metronomes=[];tops=[];anchors=[];lofts=[];jacks=[];crystals=[];scarecrows=[];greenhouses=[];tidepools=[];boss=null;r.seen=true;
  if(firstVisit&&ROOM_BANNERS[r.kind]){const b=ROOM_BANNERS[r.kind];toast={kind:r.kind==='boss'?'star':'rose',t:3,label:b[0]+' - '+b[1]}}
  setupProps(r);projs=[];placedBombs=[];hook=null;
  pickups=r.savedPickups?r.savedPickups.slice():[];
@@ -8699,6 +8953,10 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
   greenhouses.push({x:-2.7,z:2.7,growth:0,quality:0,
    ang:rnd()*6,cd:0,dashCd:0,waterT:0,harvestT:0,
    seedT:1.4,seeds:[],ph:rnd()*6});
+ if((r.kind==='fight'||r.kind==='key')&&[25,3].includes(r.layout||0))
+  tidepools.push({x:0,z:3.0,tide:0,quality:0,ang:rnd()*6,cd:0,
+   dashCd:0,stirT:0,kingT:0,waveT:2.2,waves:[],pinchCd:0,
+   pinchT:0,pinchX:0,pinchZ:0,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[4,26].includes(r.layout||0))
   knights.push({x:r.layout===4?-2.6:2.6,z:2.6,fx:0,fz:0,tx:0,tz:0,
    hop:0,y:0,chain:0,cd:0,dashCd:0,ringT:0,face:Math.PI,ph:rnd()*6});
@@ -9076,7 +9334,7 @@ function slash(){if(slashCd>0||state!=='play')return;
  const heavy=chain===3,air=P.y>.25;
  for(const b of briars)if(b.hp>0&&Math.hypot(P.x-b.x,P.z-b.z)<2.15+(heavy?.75:0))
   trimBriar(b,.22);
- fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();shuttleSlash();potterSlash();crucibleSlash();pressSlash();thresherSlash();loomSlash();dyevatSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();marionetteSlash();knightSlash();metronomeSlash();topSlash();anchorSlash();loftSlash();jackSlash();crystalSlash();ovenSlash();dominoSlash();maypoleSlash();swingSlash();hammockSlash();scarecrowSlash();vaneSlash();greenhouseSlash();
+ fontSlash();iceSlash();lanternSlash();wellSlash();rodSlash();moonSlash();wheelSlash();sentinelSlash();sandSlash();bellSlash();mirrorSlash();honeySlash();mantraSlash(heavy);chimeSlash();kiteSlash();trellisSlash();sluiceSlash();scarabSlash();orrerySlash();gargoyleSlash();organSlash();bellowsSlash();craneSlash();seesawSlash();carouselSlash();drawbridgeSlash();trebSlash();gondolaSlash();hourglassSlash();cannonSlash();abacusSlash();shuttleSlash();potterSlash();crucibleSlash();pressSlash();thresherSlash();loomSlash();dyevatSlash();astrolabeSlash();icehouseSlash();semaphoreSlash();apiarySlash();fountainSlash();sundialSlash();locoSlash();balloonSlash();hedgeSlash();gearSlash();pendSlash();shroomSlash();prismSlash();millSlash();lighthouseSlash();marionetteSlash();knightSlash();metronomeSlash();topSlash();anchorSlash();loftSlash();jackSlash();crystalSlash();ovenSlash();dominoSlash();maypoleSlash();swingSlash();hammockSlash();scarecrowSlash();vaneSlash();greenhouseSlash();tidepoolSlash();
  const beatFrac=runTime%1,onBeat=room.layout===8&&(beatFrac<.28||beatFrac>.72);
  if(onBeat){beatSlashes++;combo+=2;comboT=2.2+up.combo*.5;addScore(70);
   burst(P.x,1.2+P.y,P.z,0xff5d8f,20,3.6);beep(196,.18,'sine')}
@@ -9106,7 +9364,7 @@ function dash(){if(dashCd>0||state!=='play')return;ashDashPass();dashCd=Math.max
  if(slashCd>0){slashCd=0;cancels++;chainT=Math.max(chainT,.8);
   burst(P.x,.8+P.y,P.z,0xffffff,14,2.6);beep(1240,.07,'sine')} /* dash cancel */
  if(Math.hypot(joy.dx,joy.dy)>.25)P.face=Math.atan2(joy.dx,joy.dy);
- P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();shuttleDashPass();potterDashPass();crucibleDashPass();pressDashPass();thresherDashPass();loomDashPass();dyevatDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();marionetteDashPass();knightDashPass();metronomeDashPass();topDashPass();anchorDashPass();loftDashPass();jackDashPass();crystalDashPass();ovenDashPass();dominoDashPass();maypoleDashPass();swingDashPass();hammockDashPass();scarecrowDashPass();vaneDashPass();greenhouseDashPass();
+ P.vx+=Math.sin(P.face)*11;P.vz+=Math.cos(P.face)*11;briarDashPass();mantraDashPass();iceDash();windDash();wellDash();candleDash();beep(420,.1,'sine');chimeDashPass();kiteDashPass();trellisDashPass();sluiceDashPass();scarabDashPass();orreryDashPass();gargoyleDashPass();organDashPass();bellowsDashPass();craneDashPass();seesawDashPass();carouselDashPass();drawbridgeDashPass();trebDashPass();gondolaDashPass();hourglassDashPass();cannonDashPass();abacusDashPass();shuttleDashPass();potterDashPass();crucibleDashPass();pressDashPass();thresherDashPass();loomDashPass();dyevatDashPass();astrolabeDashPass();icehouseDashPass();semaphoreDashPass();apiaryDashPass();fountainDashPass();sundialDashPass();locoDashPass();balloonDashPass();hedgeDashPass();gearDashPass();pendDashPass();shroomDashPass();prismDashPass();millDashPass();lighthouseDashPass();marionetteDashPass();knightDashPass();metronomeDashPass();topDashPass();anchorDashPass();loftDashPass();jackDashPass();crystalDashPass();ovenDashPass();dominoDashPass();maypoleDashPass();swingDashPass();hammockDashPass();scarecrowDashPass();vaneDashPass();greenhouseDashPass();tidepoolDashPass();
  burst(P.x,.6,P.z,eqHex('trail'),10,2)}
 function jump(){if(state==='play'&&P.y<=0.01){P.vy=6.4;beep(560,.09,'sine')}}
 function hurt(n,sx,sz){if(invuln>0||P.y>0.9)return;
@@ -9159,7 +9417,7 @@ function update(dt){t+=dt;
    toast={kind:'bolt',t:1};beep(1320,.18,'triangle');burst(P.x,1.1,P.z,0xffe14d,18,3)}}
  for(const sp of spikes)if(spikeCd<=0&&P.y<.35&&Math.hypot(sp.x-P.x,sp.z-P.z)<.55){
   spikeCd=1;hurt(1)}
- briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);shuttleUpdate(dt);potterUpdate(dt);crucibleUpdate(dt);pressUpdate(dt);thresherUpdate(dt);loomUpdate(dt);dyevatUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);marionetteUpdate(dt);knightUpdate(dt);metronomeUpdate(dt);topUpdate(dt);anchorUpdate(dt);loftUpdate(dt);jackUpdate(dt);crystalUpdate(dt);ovenUpdate(dt);dominoUpdate(dt);maypoleUpdate(dt);swingUpdate(dt);hammockUpdate(dt);scarecrowUpdate(dt);vaneUpdate(dt);greenhouseUpdate(dt);
+ briarUpdate(dt);fontUpdate(dt);honeyUpdate(dt);mirrorUpdate(dt);bellUpdate(dt);sandUpdate(dt);sentinelUpdate(dt);wheelUpdate(dt);candleUpdate(dt);moonUpdate(dt);portalUpdate(dt);rodUpdate(dt);wellUpdate(dt);windUpdate(dt);lanternUpdate(dt);iceUpdate(dt);ventUpdate(dt);mantraUpdate(dt);chimeUpdate(dt);kiteUpdate(dt);trellisUpdate(dt);sluiceUpdate(dt);scarabUpdate(dt);orreryUpdate(dt);gargoyleUpdate(dt);organUpdate(dt);bellowsUpdate(dt);craneUpdate(dt);seesawUpdate(dt);carouselUpdate(dt);drawbridgeUpdate(dt);trebUpdate(dt);gondolaUpdate(dt);hourglassUpdate(dt);cannonUpdate(dt);abacusUpdate(dt);shuttleUpdate(dt);potterUpdate(dt);crucibleUpdate(dt);pressUpdate(dt);thresherUpdate(dt);loomUpdate(dt);dyevatUpdate(dt);astrolabeUpdate(dt);icehouseUpdate(dt);semaphoreUpdate(dt);apiaryUpdate(dt);fountainUpdate(dt);sundialUpdate(dt);locoUpdate(dt);balloonUpdate(dt);hedgeUpdate(dt);gearUpdate(dt);pendUpdate(dt);shroomUpdate(dt);prismUpdate(dt);millUpdate(dt);lighthouseUpdate(dt);marionetteUpdate(dt);knightUpdate(dt);metronomeUpdate(dt);topUpdate(dt);anchorUpdate(dt);loftUpdate(dt);jackUpdate(dt);crystalUpdate(dt);ovenUpdate(dt);dominoUpdate(dt);maypoleUpdate(dt);swingUpdate(dt);hammockUpdate(dt);scarecrowUpdate(dt);vaneUpdate(dt);greenhouseUpdate(dt);tidepoolUpdate(dt);
  /* DECEM drum: one pad lights each second of the 10s life */
  if(room.props&&room.props.drums&&room.props.drums.length){
   const beat=Math.floor(runTime),lit=room.props.drums[beat%room.props.drums.length];
@@ -9980,7 +10238,7 @@ function scene(){V=[];
  drawBells();
  drawMirrors();
  drawHoney();
- drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawShuttles();drawPotters();drawCrucibles();drawPresses();drawThreshers();drawRoseLooms();drawDyevats();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();drawMarionettes();drawKnights();drawMetronomes();drawTops();drawAnchors();drawLofts();drawJacks();drawCrystals();drawBreadOvens();drawDominoRuns();drawMaypoles();drawRoseSwings();drawHammocks();drawSaintWeathervanes();drawScarecrows();drawGreenhouses();
+ drawAshFonts();drawMantraDrums();drawBambooChimes();drawKites();drawRoseTrellis();drawSluices();drawScarabs();drawOrreries();drawGargoyles();drawOrgans();drawBellows();drawCranes();drawSeesaw();drawCarousels();drawDrawbridges();drawTrebuchets();drawGondolas();drawHourglasses();drawCannons();drawAbacuses();drawShuttles();drawPotters();drawCrucibles();drawPresses();drawThreshers();drawRoseLooms();drawDyevats();drawAstrolabes();drawIcehouses();drawSemaphores();drawApiarys();drawFountains();drawSundials();drawLocos();drawBalloons();drawHedges();drawGears();drawPendulums();drawShrooms();drawPrisms();drawMills();drawLighthouses();drawMarionettes();drawKnights();drawMetronomes();drawTops();drawAnchors();drawLofts();drawJacks();drawCrystals();drawBreadOvens();drawDominoRuns();drawMaypoles();drawRoseSwings();drawHammocks();drawSaintWeathervanes();drawScarecrows();drawGreenhouses();drawTidepools();
  if(boss&&boss.slamT>0)for(let i=0;i<18;i++){const a=i/18*6.283,
    rr=1.75*(1-boss.slamT/.85*.45);
   box(boss.slamX+Math.cos(a)*rr,.09,boss.slamZ+Math.sin(a)*rr,.24,.16,.24,0xff3344,a,0,.9)}
@@ -14640,6 +14898,78 @@ if(qs.has('test')){const R=[];const ok=(n,c)=>R.push(n+':'+(c?'PASS':'FAIL'));
     ghr.seen=ghs.seen;ghr.props=ghs.props;
     ghr.savedPickups=ghs.savedPickups;ghr.kind=ghs.kind;
     ghr.layout=ghs.layout}
+  }
+
+  {const svTp={room,enemies,tidepools,score,life,x:P.x,z:P.z,
+    vx:P.vx,vz:P.vz,face:P.face};
+   const tpr=rooms.find(r=>r.on&&r.kind==='fight')||
+    rooms.find(r=>r.on);
+   const tps=tpr&&{spawned:tpr.spawned,cleared:tpr.cleared,
+    seen:tpr.seen,props:tpr.props,
+    savedPickups:tpr.savedPickups,kind:tpr.kind,
+    layout:tpr.layout};
+   if(tpr){room=tpr;tpr.kind='fight';tpr.layout=25;
+    tpr.spawned=false;tpr.cleared=false;spawnRoom(tpr)}
+   ok('tidepool-spawn-25',tidepools.length===1&&
+    tidepools[0].tide===0&&tidepools[0].z===3.0);
+   if(tpr){tpr.layout=3;tpr.spawned=false;spawnRoom(tpr)}
+   ok('tidepool-spawn-3',tidepools.length===1);
+   if(tpr){tpr.layout=20;tpr.spawned=false;spawnRoom(tpr)}
+   ok('tidepool-no-other-layout',tidepools.length===0);
+   tidepools=[{x:0,z:0,tide:0,quality:0,ang:1.2,cd:0,
+    dashCd:0,stirT:0,kingT:0,waveT:99,waves:[],pinchCd:99,
+    pinchT:0,pinchX:0,pinchZ:0,ph:0}];
+   const tpFoe={x:2,z:0,r:.35,hp:9,vx:0,vz:0,vy:0,
+    stun:0,ph:0,cd:1};
+   enemies=[tpFoe];P.x=0;P.z=1;P.face=0;score=0;life=4;
+   ok('tidepool-stir',tidepoolSlash()===true&&
+    tidepools[0].tide===1&&score>0);
+   ok('tidepool-stir-cooldown',tidepoolSlash()===false);
+   tidepools[0].cd=0;tidepools[0].ang=0;
+   ok('tidepool-clean-surge',tidepoolSlash()===true&&
+    tidepools[0].tide===2&&tidepools[0].quality===1);
+   tidepools[0].waveT=0;tidepoolUpdate(.01);
+   ok('tidepool-breathes-wave',tidepools[0].waves.length===1);
+   tpFoe.x=1.6;tpFoe.vx=0;tpFoe.hp=9;
+   tidepoolUpdate(.3);
+   ok('tidepool-wave-catches',tpFoe.hp<9&&tpFoe.vx>0&&
+    tpFoe.stun>0);
+   tidepools[0].waves=[];tidepools[0].waveT=99;
+   tpFoe.x=1;tpFoe.vx=4;tpFoe.vz=0;
+   tidepoolUpdate(.5);
+   ok('tidepool-shallows-drag',tpFoe.vx<4&&tpFoe.vx>0);
+   tidepools[0].tide=0;tidepools[0].ph=0;
+   tidepools[0].pinchCd=0;
+   tpFoe.x=0;tpFoe.z=1.3;tpFoe.hp=9;tpFoe.vx=0;
+   tidepoolUpdate(.01);
+   ok('tidepool-crab-pinch',tpFoe.hp<9&&
+    tidepools[0].pinchCd>0);
+   tidepools[0].tide=4;tidepools[0].quality=3;
+   tidepools[0].cd=0;tidepools[0].pinchCd=99;
+   tpFoe.x=2.5;tpFoe.z=0;tpFoe.vx=0;tpFoe.hp=9;
+   score=0;life=4;
+   ok('tidepool-king-tide',tidepoolSlash()===true&&
+    tidepools[0].tide===0&&tidepools[0].kingT>0&&
+    tidepools[0].waves.length===1&&score>0&&life>4);
+   tidepoolUpdate(.45);
+   ok('tidepool-king-wave-lands',tpFoe.hp<9&&tpFoe.vx>2);
+   tidepools[0].tide=2;P.x=0;P.z=0;P.vx=0;P.vz=0;
+   P.face=0;score=0;life=4;
+   ok('tidepool-dash-foam',
+    tidepoolDashPass()===true&&P.vz>4&&
+    tidepools[0].tide===1&&score>0&&life>4);
+   ok('tidepool-dash-cooldown',
+    tidepoolDashPass()===false);
+   V=[];drawTidepools();
+   ok('tidepool-drawn',V.length>200);V=[];
+   room=svTp.room;enemies=svTp.enemies;
+   tidepools=svTp.tidepools;
+   score=svTp.score;life=svTp.life;P.face=svTp.face;
+   P.x=svTp.x;P.z=svTp.z;P.vx=svTp.vx;P.vz=svTp.vz;
+   if(tps){tpr.spawned=tps.spawned;tpr.cleared=tps.cleared;
+    tpr.seen=tps.seen;tpr.props=tps.props;
+    tpr.savedPickups=tps.savedPickups;tpr.kind=tps.kind;
+    tpr.layout=tps.layout}
   }
 
   ok('hud-clean',HUD.barH<=64&&HUD.mapCell<=20&&HUD.mapY>HUD.barY+HUD.barH/2&&
