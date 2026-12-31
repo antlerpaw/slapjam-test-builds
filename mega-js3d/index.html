@@ -4204,8 +4204,8 @@ function drawRoseGazebos(){for(const o of roseGazebos){
    for(let v=0;v<3;v++){const va=a+v*.5;
     ell(px+Math.cos(va)*.16,.9+v*.75,pz+Math.sin(va)*.16,
      .15,.12,.15,v%2?0x3f7a4a:0xc7446f,0,0,.9,8,5)}}
-  ell(o.x,3.3,o.z,2.3,.5,2.3,0xc7446f,0,0,.96,20,7);
-  ell(o.x,3.78,o.z,1.45,.4,1.45,0xff7398,0,0,.97,16,6);
+  ell(o.x,3.05,o.z,2.05,.55,2.05,0xc7446f,0,0,.96,20,7);
+  ell(o.x,3.5,o.z,1.3,.42,1.3,0xff7398,0,0,.97,16,6);
   tube([o.x,3.9,o.z],[o.x,4.35,o.z],.035,.035,0xffd166,.95,4);
   ell(o.x,4.46,o.z,.15,.15,.15,0xffd166,0,0,.97,10,6);
   ell(o.x,3.05,o.z,.34,.3,.34,o.stage>=4?0xffd166:0xa8843c,
@@ -13642,7 +13642,7 @@ function spawnRoom(r){const firstVisit=!r.seen;enemies=[];orbs=[];spikes=[];smok
   roseBandstands.push({x:2.55,z:2.35,stage:0,quality:0,ang:rnd()*6,
    pulseA:rnd()*6,cd:0,dashCd:0,hitCd:0,waveT:0,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[8,17].includes(r.layout||0))
-  roseGazebos.push({x:-2.55,z:-2.35,stage:0,quality:0,ang:rnd()*6,
+  roseGazebos.push({x:-1.85,z:-1.85,stage:0,quality:0,ang:rnd()*6,
    swingA:rnd()*6,cd:0,dashCd:0,hitCd:0,waveT:0,ph:rnd()*6});
  if((r.kind==='fight'||r.kind==='key')&&[9,15].includes(r.layout||0))
   saintRoundabouts.push({x:r.layout===9?-1.4:1.4,z:r.layout===9?-.5:.5,stage:0,quality:0,ang:rnd()*6,cd:0,dashCd:0,hitCd:0,waveT:0});
